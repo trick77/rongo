@@ -94,8 +94,8 @@ services:
         required: false
     # Only what this file sets or defaults itself, which wins over .env.
     environment:
-      # The host's zone, from .env (TZ there), else Europe/Berlin.
-      TZ: ${TZ:-Europe/Berlin}
+      # The host's zone, from TIMEZONE in .env (the container's TZ).
+      TZ: ${TIMEZONE}
       BACKEND_ADDR: 0.0.0.0:8080
       # git and ctags need a writable home and temp dir, and the root
       # filesystem is read-only. Without these, cloning fails with an error
