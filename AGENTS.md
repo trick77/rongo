@@ -8,7 +8,7 @@ Numbers: `docs/measurements/`; bullet cites one → read it before overturning.
 - TDD: failing test first, then smallest implementation.
 - No test hits a real LLM, embeddings endpoint or git remote: `httptest` fakes, local fixture repo.
 - Gate = ship (`make check`, pre-push hook): coverage 75% both sides + changed lines. `ship init` files: fix in ship, never here.
-- Fresh clone: `ship hooks` before the first push (check, conform and init install it too); without the pre-push hook a push skips the gate.
+- Fresh clone: `make hooks` before the first push (no Makefile: `go run github.com/trick77/ship@master hooks`; check, conform and init install it too); without the pre-push hook a push skips the gate.
 - Commit subjects + PR titles: Go style `area: what`, gated by ship; release notes list them by area.
 - Env config: malformed refuses to start; empty = default.
 - Database: read `docs/schema.md` first; regenerate per its header. `TestSchemaDoc` fails on migrations, model.go struct docs (first paragraph), `Table:` lines, `Table: -` fields; skips table-bound fields, never checks a real column.
