@@ -24,6 +24,10 @@ export default defineConfig({
     // Globals let Testing Library register its own cleanup after each test.
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // Hang guards. testTimeout stays above setup.ts's asyncUtilTimeout, so a
+    // wait that never ends fails naming what it waited for.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     coverage: {
       provider: "v8",
       // lcov feeds ship's UI floor and patch gate; text-summary is for humans

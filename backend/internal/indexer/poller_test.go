@@ -13,6 +13,7 @@ import (
 	"github.com/trick77/rongo/internal/gitrepo/gittest"
 	"github.com/trick77/rongo/internal/repos"
 	"github.com/trick77/rongo/internal/store/storetest"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // recordingIndex captures what the poller asked to be indexed.
@@ -340,13 +341,9 @@ func TestRun_pollsOnTheFirstDelayNotTheInterval(t *testing.T) {
 	}()
 
 	// Then
-	select {
-	case <-indexed:
-	case <-time.After(30 * time.Second):
-		t.Fatal("Run did not index within 30s; it waited for the interval instead of the first delay")
-	}
+	waittest.Recv(t, "Run indexing on the first delay instead of the interval", indexed)
 	cancel()
-	<-done
+	waittest.Done(t, "Run returning after its context was cancelled", done)
 }
 
 func TestPollOnce_reClonesWhenTheCheckoutPointsAtAnotherRemote(t *testing.T) {
@@ -771,15 +768,11 @@ func TestRun_aNudgeStartsTheCycleNow(t *testing.T) {
 
 	p.Nudge()
 
-	select {
-	case <-ran:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the nudge did not start a cycle")
-	}
+	waittest.Recv(t, "the nudge starting a cycle", ran)
 	// The cycle still running would write into a database the cleanup is
 	// about to close; Run returns once the cycle has ended.
 	cancel()
-	<-done
+	waittest.Done(t, "Run returning after its context was cancelled", done)
 }
 
 func TestRequestReindex_throughThePollerRefusesWhatItDoesNotServeAndCountsAll(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/trick77/rongo/internal/threads"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // noFlush is a ResponseWriter that cannot flush. Behind kit's middleware it
@@ -152,7 +153,7 @@ func TestAsk_aStreamThatDiesCancelsTheTurn(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			cause = context.Cause(ctx)
-		case <-time.After(2 * time.Second):
+		case <-time.After(waittest.HangGuard):
 		}
 	}
 	deps, _ := askDeps(t, asker)

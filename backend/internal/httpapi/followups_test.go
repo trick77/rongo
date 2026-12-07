@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/trick77/rongo/internal/ask"
 	"github.com/trick77/rongo/internal/threads"
@@ -334,22 +333,21 @@ func TestAsk_deletingTheThreadStopsTheSuggestionCall(t *testing.T) {
 		}
 		srv.turns.cancel(list[0].ID)
 		// The stop travels through a context.AfterFunc, so it lands on its own
-		// goroutine rather than inside cancel().
-		select {
-		case <-call.Done():
-		case <-time.After(2 * time.Second):
-		}
+		// goroutine rather than inside cancel(). followupsCallTimeout ends this
+		// wait when the stop never comes.
+		<-call.Done()
 	}
 
 	// When it is asked
 	body := doSSE(t, srv, "/api/ask", `{"question":"how are citations stored?","audience":"ba","language":"en"}`)
 
-	// Then the call in flight was stopped
+	// Then the call in flight was stopped, by the delete: a call nobody stops
+	// ends too, on its own followupsCallTimeout, but as a deadline
 	if sp.calls != 1 {
 		t.Fatalf("suggester calls = %d, want 1", sp.calls)
 	}
-	if sp.ctxErr == nil {
-		t.Error("the suggestion call outlived the thread it was written for")
+	if !errors.Is(sp.ctxErr, context.Canceled) {
+		t.Errorf("ctx err = %v, want the call cancelled with its thread", sp.ctxErr)
 	}
 	if strings.Contains(body, "event: followups") {
 		t.Errorf("pills for a deleted thread:\n%s", body)

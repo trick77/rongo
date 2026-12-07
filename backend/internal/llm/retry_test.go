@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/trick77/toolkit/llmwire"
@@ -45,8 +46,29 @@ type attempt struct {
 // atomic because the server handles each request on its own goroutine.
 func attemptsUpstream(t *testing.T, attempts ...attempt) (*Client, *atomic.Int32) {
 	t.Helper()
+	h, calls := attemptsHandler(attempts)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return mustClient(t, Config{BaseURL: srv.URL, APIKey: "sk-secret"}, srv.Client()), calls
+}
+
+// inMemory serves requests from the handler without a socket, which is what
+// lets a test run on synctest's clock.
+type inMemory struct{ h http.Handler }
+
+func (m inMemory) RoundTrip(r *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	m.h.ServeHTTP(rec, r)
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	return rec.Result(), nil
+}
+
+// attemptsHandler is attemptsUpstream's endpoint.
+func attemptsHandler(attempts []attempt) (http.Handler, *atomic.Int32) {
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := int(calls.Add(1))
 		if n > len(attempts) {
 			http.Error(w, `{"error":{"message":"unexpected extra request"}}`, http.StatusTeapot)
@@ -94,9 +116,7 @@ func attemptsUpstream(t *testing.T, attempts ...attempt) (*Client, *atomic.Int32
 			panic(http.ErrAbortHandler)
 		}
 		writeSSE(w, a.content, a.finish, a.completion)
-	}))
-	t.Cleanup(srv.Close)
-	return mustClient(t, Config{BaseURL: srv.URL, APIKey: "sk-secret"}, srv.Client()), &calls
+	}), &calls
 }
 
 // stubSleep holds the clock still and records what the wait would have been.
@@ -482,24 +502,30 @@ func TestComplete_aTurnThatEndsDuringTheWaitIsNotCalledAgain(t *testing.T) {
 // A per-attempt window is what lets a stalled first call leave the retry any
 // time at all: without it one call that hangs spends the whole ceiling.
 func TestComplete_aStalledAttemptLeavesTheSecondOneAWindow(t *testing.T) {
-	c, calls := attemptsUpstream(t,
-		attempt{stall: time.Second, content: []string{"too late"}, finish: "stop", completion: 7},
-		attempt{content: []string{"the answer"}, finish: "stop", completion: 7},
-	)
 	stubSleep(t, true)
+	// The window bounds the second attempt too, so it runs on a fake clock:
+	// only the stall moves it, never a slow machine.
+	synctest.Test(t, func(t *testing.T) {
+		h, calls := attemptsHandler([]attempt{
+			{stall: time.Minute, content: []string{"too late"}, finish: "stop", completion: 7},
+			{content: []string{"the answer"}, finish: "stop", completion: 7},
+		})
+		c := mustClient(t, Config{BaseURL: "http://llm.invalid", APIKey: "sk-secret"},
+			&http.Client{Transport: inMemory{h}})
 
-	out, u, err := c.Complete(context.Background(), []Message{{Role: "user", Content: "hallo"}},
-		WithAttemptTimeout(30*time.Millisecond))
-	if err != nil {
-		t.Fatalf("Complete: %v", err)
-	}
+		out, u, err := c.Complete(t.Context(), []Message{{Role: "user", Content: "hallo"}},
+			WithAttemptTimeout(10*time.Second))
+		if err != nil {
+			t.Fatalf("Complete: %v", err)
+		}
 
-	if out != "the answer" || u.Attempts != 2 {
-		t.Errorf("content = %q attempts = %d, want the second attempt's reply", out, u.Attempts)
-	}
-	if n := calls.Load(); n != 2 {
-		t.Errorf("requests = %d, want two", n)
-	}
+		if out != "the answer" || u.Attempts != 2 {
+			t.Errorf("content = %q attempts = %d, want the second attempt's reply", out, u.Attempts)
+		}
+		if n := calls.Load(); n != 2 {
+			t.Errorf("requests = %d, want two", n)
+		}
+	})
 }
 
 // Without the option the caller's ceiling is the only bound, which is what the

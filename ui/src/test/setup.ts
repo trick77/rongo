@@ -1,4 +1,8 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
+
+// A hang guard, not a speed limit: a loaded machine must not turn a test red.
+configure({ asyncUtilTimeout: 30_000 });
 
 // jsdom hands out an empty object for localStorage here, not a Storage. The
 // open thread survives a reload through it, so a test asserting that has to run

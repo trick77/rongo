@@ -158,8 +158,9 @@ describe("loading the layout engine", () => {
     );
 
     const failed = fresh.drawPlantUml("@startuml\nA\n@enduml");
-    await vi.waitFor(() =>
-      expect(document.head.querySelector("script")).not.toBeNull(),
+    await vi.waitFor(
+      () => expect(document.head.querySelector("script")).not.toBeNull(),
+      { timeout: 30_000 },
     );
     const first = document.head.querySelector("script") as HTMLScriptElement;
     expect(first.src).toContain("viz-global");
@@ -170,8 +171,9 @@ describe("loading the layout engine", () => {
     expect(document.head.querySelector("script")).toBeNull();
 
     const drawn = fresh.drawPlantUml("@startuml\nA\n@enduml");
-    await vi.waitFor(() =>
-      expect(document.head.querySelector("script")).not.toBeNull(),
+    await vi.waitFor(
+      () => expect(document.head.querySelector("script")).not.toBeNull(),
+      { timeout: 30_000 },
     );
     const second = document.head.querySelector("script") as HTMLScriptElement;
     second.onload?.(new Event("load"));

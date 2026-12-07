@@ -3,10 +3,12 @@ package ask
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/trick77/rongo/internal/retrieve"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // oneSideFails fails the search of one repository and holds every other one
@@ -15,6 +17,8 @@ type oneSideFails struct {
 	*fakeSearch
 	failing string
 	err     error
+	// outlasted is set by a search nobody cancelled.
+	outlasted atomic.Bool
 }
 
 func (s *oneSideFails) Search(ctx context.Context, q retrieve.Query) ([]retrieve.Hit, error) {
@@ -24,7 +28,8 @@ func (s *oneSideFails) Search(ctx context.Context, q retrieve.Query) ([]retrieve
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-time.After(5 * time.Second):
+	case <-time.After(waittest.HangGuard):
+		s.outlasted.Store(true)
 		return nil, errors.New("still searching after a sibling failed")
 	}
 }
@@ -78,5 +83,8 @@ func TestAComparisonStopsItsOtherSearchesWhenOneFails(t *testing.T) {
 	// turn reports the failure that caused it, not a sibling's cancellation
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want the search failure itself", err)
+	}
+	if search.outlasted.Load() {
+		t.Error("a search was still running long after its sibling failed")
 	}
 }
