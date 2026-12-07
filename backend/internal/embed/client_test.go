@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/trick77/rongo/internal/usage"
+	"github.com/trick77/ship/kit/waittest"
 	"github.com/trick77/toolkit/llmwire"
 )
 
@@ -193,30 +194,35 @@ func TestEmbed_aTransportErrorNeverCarriesTheURL(t *testing.T) {
 func TestEmbed_contextCancellationReturnsPromptly(t *testing.T) {
 	// Given: an endpoint that never answers.
 	block := make(chan struct{})
+	entered := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
 		<-block
 	}))
 	defer srv.Close()
 	defer close(block)
 	testee := mustClient(t, Config{BaseURL: srv.URL}, srv.Client())
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	// When
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		cancel()
-	}()
 	done := make(chan error, 1)
 	go func() { _, err := testee.Embed(ctx, []string{"a"}); done <- err }()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("Embed() returned before its request reached the endpoint: err = %v", err)
+	case <-time.After(waittest.HangGuard):
+		t.Fatal("the request never reached the endpoint")
+	}
+	cancel()
 
 	// Then
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("Embed() err = nil, want the cancellation surfaced")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Embed() did not return after its context was cancelled")
+	if err := waittest.Recv(t, "Embed() returning after its context was cancelled", done); err == nil {
+		t.Fatal("Embed() err = nil, want the cancellation surfaced")
 	}
 }
 

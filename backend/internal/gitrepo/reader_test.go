@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/trick77/rongo/internal/gitrepo/gittest"
 	"github.com/trick77/rongo/internal/repos"
+	"github.com/trick77/ship/kit/waittest"
 )
 
 // clonedFixture is a checkout under the client's root with a handful of files
@@ -229,11 +229,7 @@ func TestReader_aProcessThatDiedIsALostReaderAndCloseReturns(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() { _ = r.Close(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("Close() did not return")
-	}
+	waittest.Done(t, "Close() returning", done)
 }
 
 func TestParseBatchHeader(t *testing.T) {

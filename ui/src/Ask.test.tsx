@@ -1667,8 +1667,6 @@ describe("Ask, the clarification and re-explaining", () => {
       (_, el) =>
         el?.tagName === "P" &&
         (el.textContent ?? "").includes("capped exponential backoff"),
-      {},
-      { timeout: 5000 },
     );
     // The panel stays, collapsed to what it narrowed to — the answer only
     // reads correctly beside the repositories it came from.
