@@ -563,6 +563,7 @@ export default function Ask({
   // Nothing asked yet and nothing on its way: the welcome, centred with the
   // composer under it.
   const fresh = turns.length === 0 && !loading && !gone;
+  const hasPastes = pastes.length > 0;
 
   // The composer grows with the question up to a few lines, so a multi-line
   // question can be read back before it is sent.
@@ -581,10 +582,11 @@ export default function Ask({
     if (!el.scrollHeight) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 200) + "px";
-    // fresh too: the empty composer is 76px on the unasked question and 56px
-    // under a thread, and a thread opened from the welcome otherwise kept the
-    // welcome's 76px written into the style.
-  }, [question, fresh]);
+    // Re-measured whenever a class the height depends on changes, not only
+    // the words: the empty composer is 76px on the unasked question and 56px
+    // under a thread (a thread opened from the welcome kept 76px), and a paste
+    // chip shrinks the textarea's top padding from pt-5 to pt-2.
+  }, [question, fresh, hasPastes]);
 
   /**
    * Streams one turn's SSE response into the LAST entry of `turns`. Shared by
@@ -1318,14 +1320,16 @@ export default function Ask({
                 // on the unasked question, 56px under a thread.
                 className={
                   "block w-full resize-none bg-transparent px-4 sm:px-6 pb-3 text-base/[1.4rem] text-elevated-ink outline-none placeholder:text-[#aaa79e] " +
-                  (pastes.length > 0 ? "pt-2 " : "pt-5 ") +
+                  (hasPastes ? "pt-2 " : "pt-5 ") +
                   (fresh ? "min-h-[76px]" : "min-h-[56px]")
                 }
               />
               {/* min-h, not h: on a touch screen the controls grow to 16px
                   text and the Ask pill to 44px, and a row that wraps on a
-                  narrow one must not clip its second line. */}
-              <div className="flex min-h-11 flex-wrap items-center gap-1.5 px-4 sm:gap-2 sm:px-6">
+                  narrow one must not clip its second line. py-1 keeps that
+                  line off the border; on one line at a desktop it sits inside
+                  the 44px. */}
+              <div className="flex min-h-11 flex-wrap items-center gap-1.5 px-4 py-1 sm:gap-2 sm:px-6">
                 <fieldset
                   className="inline-flex gap-0.5 rounded-full border border-border bg-bg p-0.5"
                   aria-label="Role"
