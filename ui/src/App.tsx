@@ -651,7 +651,6 @@ export default function App() {
         </div>
         <AccountRow
           email={session.me.email}
-          admin={session.me.is_admin}
           index={index}
           onLogout={() => void logout()}
         />

@@ -5,33 +5,21 @@ import { AccountRow, initialsFor } from "./AccountMenu";
 
 // ../loom's account row at the rail's foot: the reader, and the one way out.
 describe("AccountRow", () => {
-  it("shows initials, address and role, and keeps the menu shut", () => {
-    render(
-      <AccountRow email="ada.lovelace@example.com" admin onLogout={vi.fn()} />,
-    );
+  it("shows initials, address and loom's plan line, and keeps the menu shut", () => {
+    render(<AccountRow email="ada.lovelace@example.com" onLogout={vi.fn()} />);
     const trigger = screen.getByRole("button", { name: "Account menu" });
     expect(trigger.textContent).toContain("AL");
     expect(trigger.textContent).toContain("ada.lovelace@example.com");
-    expect(trigger.textContent).toContain("Admin");
+    expect(trigger.textContent).toContain("Unlimited Plan");
+    expect(trigger.textContent).not.toContain("Admin");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("menu")).toBeNull();
-  });
-
-  it("names a reader without admin rights a member", () => {
-    render(
-      <AccountRow email="bob@example.com" admin={false} onLogout={vi.fn()} />,
-    );
-    expect(
-      screen.getByRole("button", { name: "Account menu" }).textContent,
-    ).toContain("Member");
   });
 
   it("opens a menu whose one entry is Log out", async () => {
     const onLogout = vi.fn();
     const user = userEvent.setup();
-    render(
-      <AccountRow email="bob@example.com" admin={false} onLogout={onLogout} />,
-    );
+    render(<AccountRow email="bob@example.com" onLogout={onLogout} />);
 
     await user.click(screen.getByRole("button", { name: "Account menu" }));
     const items = screen.getAllByRole("menuitem");
@@ -47,7 +35,7 @@ describe("AccountRow", () => {
     render(
       <>
         <p>elsewhere</p>
-        <AccountRow email="bob@example.com" admin={false} onLogout={vi.fn()} />
+        <AccountRow email="bob@example.com" onLogout={vi.fn()} />
       </>,
     );
     const trigger = screen.getByRole("button", { name: "Account menu" });
@@ -75,7 +63,6 @@ describe("AccountRow, the index status", () => {
     render(
       <AccountRow
         email="bob@example.com"
-        admin={false}
         index={{ ok: true, when: "13 min ago" }}
         onLogout={vi.fn()}
       />,
@@ -95,7 +82,6 @@ describe("AccountRow, the index status", () => {
     render(
       <AccountRow
         email="bob@example.com"
-        admin={false}
         index={{ ok: false, when: "2 h ago" }}
         onLogout={vi.fn()}
       />,
@@ -113,9 +99,7 @@ describe("AccountRow, the index status", () => {
 
   it("says nothing about an index when there is no repo list", async () => {
     const user = userEvent.setup();
-    render(
-      <AccountRow email="bob@example.com" admin={false} onLogout={vi.fn()} />,
-    );
+    render(<AccountRow email="bob@example.com" onLogout={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Account menu" }));
     expect(screen.getByRole("menu").textContent).not.toContain("Index");
   });
@@ -128,5 +112,11 @@ describe("initialsFor", () => {
     expect(initialsFor("j_doe-x@example.com")).toBe("JD");
     // The session gate falls back to an empty address on a network error.
     expect(initialsFor("")).toBe("?");
+  });
+
+  it("takes an OpenShift username whole: it is the initials already", () => {
+    // oauth-proxy's synthetic address, <username>@cluster.local.
+    expect(initialsFor("sjh@cluster.local")).toBe("SJH");
+    expect(initialsFor("abcdef@cluster.local")).toBe("ABC");
   });
 });
