@@ -9,9 +9,10 @@ import { useMenuPlacement } from "./menuPlacement";
  * can be added without it; `enabled:` keeps a disabled entry flat, which
  * only matches on a <button>, so entries stay buttons.
  */
-const entry =
+export const entry =
   "mx-1 flex min-h-[30px] w-[calc(100%-0.5rem)] items-start gap-2.5 rounded-md px-3 py-1 text-left text-sm/5 transition-colors";
-const plainEntry = entry + " text-elevated-ink enabled:hover:bg-elevated-hover";
+export const plainEntry =
+  entry + " text-elevated-ink enabled:hover:bg-elevated-hover";
 /**
  * Delete is a light red word at rest and a solid red fill on hover — the one
  * entry that cannot be taken back, and the only place danger is a ground

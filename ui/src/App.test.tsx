@@ -125,11 +125,14 @@ describe("App", () => {
     render(<App />);
 
     await screen.findByRole("link", { name: "Sign in" });
+    expect(
+      screen.getByText(/^Logged out\. .*log out there as well/),
+    ).toBeTruthy();
     expect(href).not.toHaveBeenCalled();
   });
 
-  it("says only 'signed out' after a password-mode sign-out", async () => {
-    // No provider, so no "sign out there as well".
+  it("says only 'logged out' after a password-mode log-out", async () => {
+    // No provider, so no "log out there as well".
     const href = vi.fn();
     stubLocation(href, "?signed_out=local");
     vi.stubGlobal(
@@ -140,7 +143,7 @@ describe("App", () => {
     render(<App />);
 
     await screen.findByRole("link", { name: "Sign in" });
-    expect(screen.getByText("Signed out.")).toBeTruthy();
+    expect(screen.getByText("Logged out.")).toBeTruthy();
     expect(screen.queryByText(/provider/)).toBeNull();
   });
 
@@ -263,7 +266,9 @@ describe("App", () => {
     render(<App />);
     await screen.findByRole("heading", { level: 1 });
 
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    // ../loom's way out: the account row at the rail's foot opens a menu.
+    await user.click(screen.getByRole("button", { name: "Account menu" }));
+    await user.click(screen.getByRole("menuitem", { name: "Log out" }));
 
     await waitFor(() => expect(href).toHaveBeenCalledWith("/?signed_out=1"));
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", {
@@ -281,8 +286,11 @@ describe("App", () => {
     expect(window.location.pathname).toBe("/threads");
     expect(threads.getAttribute("aria-current")).toBe("page");
     expect(screen.getByLabelText("Search threads")).toBeTruthy();
-    // The header names the page.
-    expect(screen.getByRole("banner").textContent).toContain("Threads");
+    // A page has no head bar, loom's: its title stands in the column.
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Threads" }),
+    ).toBeTruthy();
   });
 
   it("keeps the running thread when switching to Projects", async () => {
@@ -725,16 +733,17 @@ describe("App, the rail on a phone", () => {
     ).toBe(false);
   });
 
-  // The cramped phone header hides the wordmark visually, never from the
-  // accessibility tree: the h1 is how a reader and every test above tell
-  // "signed in" from "not yet". `hidden` would keep jsdom green and break it
-  // in a browser.
-  it("keeps the wordmark readable to a screen reader when it is out of sight", async () => {
-    await renderSignedIn();
-    const h1 = screen.getByRole("heading", { level: 1 });
+  // ../loom's rail: the wordmark heads it, and a click on it is New question.
+  it("heads the rail with the wordmark, which starts a new question", async () => {
+    atPath("/thread/" + addr);
+    apiFetch(oneThread, []);
+    render(<App />);
+    const h1 = await screen.findByRole("heading", { level: 1 });
     expect(h1.textContent).toBe("Rongo");
-    expect(h1.className).toContain("sr-only");
-    expect(h1.className).toContain("sm:not-sr-only");
+    expect(rail().contains(h1)).toBe(true);
+
+    await userEvent.setup().click(screen.getByRole("link", { name: "Rongo" }));
+    expect(window.location.pathname).toBe("/new");
   });
 });
 

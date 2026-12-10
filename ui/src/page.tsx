@@ -15,22 +15,29 @@ export function PageShell({
   title,
   intro,
   children,
+  badge,
 }: {
   title: string;
   intro?: ReactNode;
+  /** A count beside the title ("2 rules"); null while it is not known. */
+  badge?: string | null;
   children: ReactNode;
 }) {
+  // pt-12 below lg: the shell pins the way to the rail into the page's
+  // top-left corner, and the title must clear it.
   return (
     <div className="h-full overflow-auto">
-      <div className={`${pageColumn} px-4 py-6 sm:px-6 lg:px-10 lg:py-8`}>
-        <h2
-          className={
-            "font-serif text-[22px] font-medium leading-tight tracking-tight text-ink sm:text-[28px]" +
-            (intro ? "" : " mb-6")
-          }
-        >
-          {title}
-        </h2>
+      <div className={`${pageColumn} px-4 pt-12 pb-6 sm:px-6 lg:px-10 lg:py-8`}>
+        <div className={"flex items-center gap-2.5" + (intro ? "" : " mb-6")}>
+          <h2 className="font-serif text-[22px] font-medium leading-tight tracking-tight text-ink sm:text-[28px]">
+            {title}
+          </h2>
+          {badge != null && (
+            <span className="rounded-full bg-active px-2.5 py-0.5 text-xs text-muted">
+              {badge}
+            </span>
+          )}
+        </div>
         {intro && <p className="mt-1 mb-6 text-[14.5px] text-muted">{intro}</p>}
         {children}
       </div>
