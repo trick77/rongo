@@ -74,6 +74,21 @@ password is stored as a bcrypt hash made with `rongo -hash-password`, see
 secret signs everyone out. Logs are text on stderr; successful requests show
 at `BACKEND_LOG_LEVEL=debug`.
 
+Everything from info up is also kept in the database for 14 days (about
+50,000 records at most), credentials masked, and served by `GET /api/logs` to an
+admin's session or to the bearer of `BACKEND_LOG_TOKEN`, which opens nothing
+else:
+
+```sh
+curl -H "Authorization: Bearer $RONGO_LOG_TOKEN" 'https://rongo.example.com/api/logs?level=warn&q=clone'
+```
+
+The answer is `{records: [{id, at, level, msg, attrs}], more}`, newest first;
+`before=<id>` pages back. `after=<id>` turns it around, oldest first: page
+forward from the last id seen until `more` is false to follow the log.
+`limit` is 200 by default and at most 500; `level` is `info`, `warn` or
+`error`, that level and above; `q` matches the message or any attr value.
+
 ## Development
 
 ```
