@@ -13,7 +13,7 @@ func TestSetFeedback_aSecondVerdictReplacesTheFirst(t *testing.T) {
 	if ok, err := s.SetFeedback(ctx, testSubject, th, 1, ""); err != nil || !ok {
 		t.Fatalf("SetFeedback up: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.SetFeedback(ctx, testSubject, th, -1, "incomplete"); err != nil || !ok {
+	if ok, err := s.SetFeedback(ctx, testSubject, th, -1, "Name the handler."); err != nil || !ok {
 		t.Fatalf("SetFeedback down: ok=%v err=%v", ok, err)
 	}
 
@@ -21,7 +21,7 @@ func TestSetFeedback_aSecondVerdictReplacesTheFirst(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("Feedback: found=%v err=%v", found, err)
 	}
-	if fb.Verdict != -1 || fb.Reason != "incomplete" {
+	if fb.Verdict != -1 || fb.Expected != "Name the handler." {
 		t.Errorf("feedback = %+v, want the second verdict", fb)
 	}
 }
@@ -108,7 +108,7 @@ func TestClearFeedback_takesTheVerdictAway(t *testing.T) {
 func TestDelete_takesTheFeedbackWithTheThread(t *testing.T) {
 	s, ctx, th, db := newThreadStore(t)
 	answeredTurn(t, s, th, "How?", "Like so.", ask.Citation{Marker: 1, Repo: "r", Path: "a.go", StartLine: 1, EndLine: 2})
-	_, _ = s.SetFeedback(ctx, testSubject, th, -1, "wrong")
+	_, _ = s.SetFeedback(ctx, testSubject, th, -1, "Name the handler.")
 
 	if _, err := s.Delete(ctx, testSubject, th); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -139,15 +139,40 @@ func TestFeedback_aDatabaseThatCannotAnswerIsAnError(t *testing.T) {
 	}
 }
 
-func TestFeedbackReasons_isTheClosedSet(t *testing.T) {
-	for _, r := range []string{"", "wrong", "incomplete", "missed_code", "too_long", "wrong_repo"} {
-		if !ValidFeedbackReason(r) {
-			t.Errorf("%q refused", r)
-		}
+// A thumbs up says nothing was missing, so it takes the text of an earlier
+// thumbs down away with it.
+func TestSetFeedback_aThumbsUpEmptiesTheText(t *testing.T) {
+	s, ctx, th, _ := newThreadStore(t)
+	answeredTurn(t, s, th, "How?", "Like so.", ask.Citation{Marker: 1, Repo: "r", Path: "a.go", StartLine: 1, EndLine: 2})
+
+	if ok, err := s.SetFeedback(ctx, testSubject, th, -1, "Name the handler."); err != nil || !ok {
+		t.Fatalf("SetFeedback down: ok=%v err=%v", ok, err)
 	}
-	for _, r := range []string{"Wrong", "other", "too long"} {
-		if ValidFeedbackReason(r) {
-			t.Errorf("%q accepted", r)
-		}
+	if ok, err := s.SetFeedback(ctx, testSubject, th, 1, ""); err != nil || !ok {
+		t.Fatalf("SetFeedback up: ok=%v err=%v", ok, err)
+	}
+
+	fb, _, _ := s.Feedback(ctx, testSubject, th)
+	if fb.Verdict != 1 || fb.Expected != "" {
+		t.Errorf("feedback = %+v, want a thumbs up with no text", fb)
+	}
+}
+
+// The table holds the rule: a thumbs down without what was expected is
+// refused, and the verdict that was there stays.
+func TestSetFeedback_aThumbsDownWithNoTextIsRefused(t *testing.T) {
+	s, ctx, th, _ := newThreadStore(t)
+	answeredTurn(t, s, th, "How?", "Like so.", ask.Citation{Marker: 1, Repo: "r", Path: "a.go", StartLine: 1, EndLine: 2})
+	if _, err := s.SetFeedback(ctx, testSubject, th, 1, ""); err != nil {
+		t.Fatalf("SetFeedback up: %v", err)
+	}
+
+	if _, err := s.SetFeedback(ctx, testSubject, th, -1, ""); err == nil {
+		t.Error("a thumbs down with no text was stored")
+	}
+
+	fb, found, _ := s.Feedback(ctx, testSubject, th)
+	if !found || fb.Verdict != 1 || fb.Expected != "" {
+		t.Errorf("feedback = %+v found=%v, want the thumbs up untouched", fb, found)
 	}
 }

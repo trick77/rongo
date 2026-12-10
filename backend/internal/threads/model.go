@@ -232,8 +232,9 @@ type Share struct {
 type Feedback struct {
 	// Verdict is 1 for helpful, -1 for not.
 	Verdict int `json:"verdict"`
-	// Reason is one of feedbackReasons; empty when none was given.
-	Reason string `json:"reason"`
+	// Expected is what the answer should have done instead, in the reader's
+	// words. Set with every thumbs down, empty for a thumbs up.
+	Expected string `json:"expected"`
 	// UpToMessageID is the newest finished answer the verdict covered. Turns
 	// asked after it are not part of the verdict until the reader gives it
 	// again.

@@ -47,7 +47,7 @@ type Threads interface {
 	SetStarred(ctx context.Context, subject string, id int64, starred bool) (bool, error)
 	// SetFeedback, ClearFeedback and Feedback are the reader's verdict on a
 	// thread. Owner inside the statement, like SetStarred.
-	SetFeedback(ctx context.Context, subject string, id int64, verdict int, reason string) (bool, error)
+	SetFeedback(ctx context.Context, subject string, id int64, verdict int, expected string) (bool, error)
 	ClearFeedback(ctx context.Context, subject string, id int64) (bool, error)
 	Feedback(ctx context.Context, subject string, id int64) (threads.Feedback, bool, error)
 	AddQuestion(ctx context.Context, threadID int64, audience, language, question string, headID int64) (threads.Message, error)

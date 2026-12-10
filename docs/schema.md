@@ -527,7 +527,7 @@ Go types:
 | --- | --- | --- | --- | --- |
 | `thread_id` | INTEGER | no |  | 1 |
 | `verdict` | INTEGER | no |  |  |
-| `reason` | TEXT | no | `''` |  |
+| `expected` | TEXT | no | `''` |  |
 | `up_to_message_id` | INTEGER | no |  |  |
 | `updated_at` | TEXT | no | `datetime('now')` |  |
 
@@ -539,7 +539,7 @@ Foreign keys:
 Checks:
 
 - `CHECK (verdict IN (-1, 1))`
-- `CHECK (reason IN ('', 'wrong', 'incomplete', 'missed_code', 'too_long', 'wrong_repo'))`
+- `CHECK ((verdict = -1) = (expected != ''))`
 
 ## thread_fts
 
@@ -866,7 +866,7 @@ erDiagram
     thread_feedback {
         INTEGER thread_id PK, FK
         INTEGER verdict
-        TEXT reason
+        TEXT expected
         INTEGER up_to_message_id FK
         TEXT updated_at
     }

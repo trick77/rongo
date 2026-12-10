@@ -7,31 +7,25 @@ import (
 	"github.com/trick77/rongo/internal/sqlutil"
 )
 
-// feedbackReasons is the closed set the schema's CHECK holds too.
-var feedbackReasons = map[string]bool{
-	"": true, "wrong": true, "incomplete": true, "missed_code": true, "too_long": true, "wrong_repo": true,
-}
-
-// ValidFeedbackReason reports whether r is one of the reasons a verdict may carry.
-func ValidFeedbackReason(r string) bool { return feedbackReasons[r] }
-
 // SetFeedback records the reader's verdict, replacing any earlier one, and
-// pins it to the thread's newest finished answer. Reports false for a thread
-// that is not this reader's or holds no finished answer: there is nothing of
-// theirs to judge, and the edge answers 404 to both.
-func (s *Store) SetFeedback(ctx context.Context, subject string, threadID int64, verdict int, reason string) (bool, error) {
+// pins it to the thread's newest finished answer. expected goes with a thumbs
+// down and is empty for a thumbs up; the table refuses any other pairing.
+// Reports false for a thread that is not this reader's or holds no finished
+// answer: there is nothing of theirs to judge, and the edge answers 404 to
+// both.
+func (s *Store) SetFeedback(ctx context.Context, subject string, threadID int64, verdict int, expected string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO thread_feedback (thread_id, verdict, reason, up_to_message_id, updated_at)
+		INSERT INTO thread_feedback (thread_id, verdict, expected, up_to_message_id, updated_at)
 		SELECT t.id, ?, ?, MAX(m.id), datetime('now')
 		  FROM threads t JOIN messages m ON m.thread_id = t.id
 		 WHERE t.id = ? AND t.user_subject = ? AND m.answer != '' AND m.error = ''
 		 GROUP BY t.id
 		ON CONFLICT (thread_id) DO UPDATE SET
 		   verdict = excluded.verdict,
-		   reason = excluded.reason,
+		   expected = excluded.expected,
 		   up_to_message_id = excluded.up_to_message_id,
 		   updated_at = excluded.updated_at`,
-		verdict, reason, threadID, subject)
+		verdict, expected, threadID, subject)
 	return sqlutil.Affected(res, err, "set feedback")
 }
 
@@ -53,10 +47,10 @@ func (s *Store) ClearFeedback(ctx context.Context, subject string, threadID int6
 func (s *Store) Feedback(ctx context.Context, subject string, threadID int64) (Feedback, bool, error) {
 	var f Feedback
 	found, err := sqlutil.ScanOne(s.db.QueryRowContext(ctx, `
-		SELECT f.verdict, f.reason, f.up_to_message_id
+		SELECT f.verdict, f.expected, f.up_to_message_id
 		  FROM thread_feedback f JOIN threads t ON t.id = f.thread_id
 		 WHERE f.thread_id = ? AND t.user_subject = ?`, threadID, subject),
-		&f.Verdict, &f.Reason, &f.UpToMessageID)
+		&f.Verdict, &f.Expected, &f.UpToMessageID)
 	if err != nil {
 		return Feedback{}, false, fmt.Errorf("read feedback: %w", err)
 	}
