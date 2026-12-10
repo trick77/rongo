@@ -221,6 +221,37 @@ func TestAsk_noMemoryOffersNothing(t *testing.T) {
 	}
 }
 
+// TestDeclineMemory_thenTheWordsAreAnsweredAsAnotherAttemptOfTheTurn is the
+// page's whole No on a turn that was only the instruction: the card goes,
+// and the same words are asked again on the turn that answered with it.
+func TestDeclineMemory_thenTheWordsAreAnsweredAsAnotherAttemptOfTheTurn(t *testing.T) {
+	f := &fakeAsker{tokens: []string{"x"}, proposal: flowchartProposal()}
+	srv, st, ms, _ := memoryServer(t, f)
+	doSSE(t, srv, "/api/ask", `{"question":"Zeig mir nie wieder Flowcharts.","audience":"ba"}`)
+	first := askedTurn(t, st)
+	list, _ := st.List(context.Background(), testSubject)
+	if rec := act(srv, http.MethodDelete, fmt.Sprintf("/api/messages/%d/memory", first.ID), ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("no = %d", rec.Code)
+	}
+
+	body := doSSE(t, srv, "/api/ask", fmt.Sprintf(
+		`{"question":"Zeig mir nie wieder Flowcharts.","audience":"ba","thread_id":%q,"head_message_id":%d,"no_memory":true}`,
+		list[0].PublicID, first.ID))
+
+	for _, ev := range events(body) {
+		if ev[0] == "error" || ev[0] == "memory_proposal" {
+			t.Fatalf("%s event on the No path:\n%s", ev[0], body)
+		}
+	}
+	again := askedTurn(t, st)
+	if again.ID == first.ID || again.Head() != first.ID || again.Proposal != nil {
+		t.Fatalf("second attempt = %+v, want a new row under %d with no card", again, first.ID)
+	}
+	if rows, _ := ms.List(context.Background(), testSubject); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
 func TestAsk_theTurnReadsTheReadersRulesAndTheNextTurnSeesAKeptOne(t *testing.T) {
 	f := &fakeAsker{tokens: []string{"x"}, proposal: &memory.Proposal{Text: "Keep it short."}}
 	srv, st, ms, _ := memoryServer(t, f)

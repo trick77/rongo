@@ -73,7 +73,7 @@ func proposingDetail(p memory.Proposal) map[string]any {
 // call. The rule itself is quoted in English, the language it is kept in.
 // German is written Swiss by hand.
 type memoryText struct {
-	keep, forget, replaces, removes, scoped, decide, full string
+	keep, forget, replaces, removes, scoped, full string
 }
 
 var memoryTexts = map[Language]memoryText{
@@ -83,7 +83,6 @@ var memoryTexts = map[Language]memoryText{
 		replaces: "It would replace %s.",
 		removes:  "And forget %s.",
 		scoped:   "It would apply to %s.",
-		decide:   "Decide on the card below.",
 		full:     "Memory is full: %d instructions are saved. Delete one on the Memory page to add this one.",
 	},
 	LanguageDE: {
@@ -92,7 +91,6 @@ var memoryTexts = map[Language]memoryText{
 		replaces: "Das ersetzt %s.",
 		removes:  "Und vergisst %s.",
 		scoped:   "Es gilt für %s.",
-		decide:   "Entscheide auf der Karte unten.",
 		full:     "Das Memory ist voll: %d Anweisungen sind gespeichert. Lösche eine auf der Seite Memory, um diese hinzuzufügen.",
 	},
 	LanguageFR: {
@@ -101,7 +99,6 @@ var memoryTexts = map[Language]memoryText{
 		replaces: "Cela remplacerait %s.",
 		removes:  "Et oublierait %s.",
 		scoped:   "Cela s'appliquerait à %s.",
-		decide:   "Décidez sur la carte ci-dessous.",
 		full:     "La mémoire est pleine : %d instructions sont enregistrées. Supprimez-en une sur la page Memory pour ajouter celle-ci.",
 	},
 	LanguageIT: {
@@ -110,14 +107,14 @@ var memoryTexts = map[Language]memoryText{
 		replaces: "Sostituirebbe %s.",
 		removes:  "E dimenticherebbe %s.",
 		scoped:   "Varrebbe per %s.",
-		decide:   "Decidi nella scheda qui sotto.",
 		full:     "La memoria è piena: sono salvate %d istruzioni. Eliminane una nella pagina Memory per aggiungere questa.",
 	},
 }
 
 // ProposalAnswer is the answer of a turn that was only an instruction: the
 // question the card under it asks, in words. The card is where it is
-// decided; the answer is what a reload, a copy and a share still read.
+// decided; the answer is what a reload, a copy and a share still read, so it
+// never points at a card that is gone once decided and never on a link.
 func ProposalAnswer(lang Language, p memory.Proposal) string {
 	t := memoryTexts[ParseLanguage(string(lang))]
 	var parts []string
@@ -135,7 +132,7 @@ func ProposalAnswer(lang Language, p memory.Proposal) string {
 	} else {
 		parts = append(parts, fmt.Sprintf(t.forget, quoted(append(append([]string{}, p.Replaced...), p.Removed...))))
 	}
-	return strings.Join(append(parts, t.decide), " ")
+	return strings.Join(parts, " ")
 }
 
 // MemoryFull is the refusal of Remember on a memory that holds MaxRows.
