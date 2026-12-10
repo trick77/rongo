@@ -1054,7 +1054,6 @@ export default function Ask({
     // arrives — which is still the reader's own click, one step removed.
     <div className={threadGrid(showSources)}>
       <div className="relative flex min-h-0 min-w-0 flex-col">
-        {busy && <div className="busybar" aria-hidden="true" />}
         <div
           ref={view}
           // The reader's own intent, caught as it happens: a scroll event is

@@ -521,29 +521,6 @@ body {
   background: var(--color-muted);
 }
 
-/* The bar under the top edge of the thread column while a turn is in flight,
-   visible even when the running turn is scrolled out of view. */
-.busybar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 2px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    var(--color-accent-strong) 50%,
-    transparent
-  );
-  background-size: 35% 100%;
-  background-repeat: no-repeat;
-  animation: slide 1.3s ease-in-out infinite;
-  /* Above the head fade, which runs along this very same edge at z-20 and
-     comes later in the tree: the bar is 2px, and the strip's opaque end
-     would swallow it whole. */
-  z-index: 30;
-}
-
 /* A streaming answer carries the `streaming` class, which nothing here styles:
    the text fade is Markdown's own (its fade prop). It used to draw a blinking
    caret on its last block as well; that is gone - the fade already says where
@@ -652,14 +629,6 @@ body {
     transform: rotate(360deg);
   }
 }
-@keyframes slide {
-  from {
-    background-position: -35% 0;
-  }
-  to {
-    background-position: 135% 0;
-  }
-}
 @keyframes skeleton-fade {
   50% {
     opacity: 0.45;
@@ -667,7 +636,6 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .node-now::before,
-  .busybar,
   .skeleton,
   .stream-seg {
     animation: none;
