@@ -1251,7 +1251,9 @@ export default function Ask({
                 a thread, as loom's StartPanel and ThreadPanel have it. */}
             <div
               className={
-                "mx-auto w-full rounded-[20px] border border-[#4b4a46] bg-[#2a2a28] px-5 pt-3 pb-3 shadow-[0_14px_24px_rgba(0,0,0,0.22)] " +
+                // The one departure from loom: a border that lightens on
+                // focus, since the textarea has no outline of its own.
+                "mx-auto w-full rounded-[20px] border border-[#4b4a46] bg-[#2a2a28] px-5 pt-3 pb-3 shadow-[0_14px_24px_rgba(0,0,0,0.22)] focus-within:border-[#77736a] " +
                 (fresh ? "max-w-[674px]" : "max-w-[754px]")
               }
             >

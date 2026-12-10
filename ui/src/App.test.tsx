@@ -740,9 +740,15 @@ describe("App, the rail on a phone", () => {
     render(<App />);
     const h1 = await screen.findByRole("heading", { level: 1 });
     expect(h1.textContent).toBe("Rongo");
-    expect(rail().contains(h1)).toBe(true);
+    // The h1 stays out of the drawer: shut below lg, the drawer is
+    // `invisible`, out of the accessibility tree, and the page would have no
+    // heading. jsdom ignores visibility, so the place is what is checked.
+    expect(rail().contains(h1)).toBe(false);
+    expect(h1.className).toContain("sr-only");
 
-    await userEvent.setup().click(screen.getByRole("link", { name: "Rongo" }));
+    const mark = screen.getByRole("link", { name: "Rongo" });
+    expect(rail().contains(mark)).toBe(true);
+    await userEvent.setup().click(mark);
     expect(window.location.pathname).toBe("/new");
   });
 });
