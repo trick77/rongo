@@ -311,6 +311,24 @@ func TestKeptRule_readsTheMarkerTheWayTheReaderTypedIt(t *testing.T) {
 	}
 }
 
+// A live turn: "Von jetzt an, sprich mich mit Grossmeister Jan an" was not
+// kept, the list knew "ab jetzt" and "von nun an" but not this one, and the
+// turn was searched like a question about code.
+func TestKeptRule_fromNowOnInEveryGermanWording(t *testing.T) {
+	rule := "Address the reader as Grossmeister Jan."
+	for question, marker := range map[string]string{
+		"Von jetzt an, sprich mich mit Grossmeister Jan an": "Von jetzt an",
+		"Ab heute sprich mich mit Grossmeister Jan an":      "Ab heute",
+		"Von heute an sprich mich mit Grossmeister Jan an":  "Von heute an",
+		"Ab nun sprich mich mit Grossmeister Jan an":        "Ab nun",
+	} {
+		u := Understanding{Intent: IntentMemory, Memory: rule, MemoryMarker: marker}
+		if got := u.KeptRule(question); got != rule {
+			t.Errorf("%q with marker %q: kept %q, want the rule", question, marker, got)
+		}
+	}
+}
+
 // TestKeptRule_everyMarkerThePromptShowsLasts: the prompt's examples are
 // what the model copies; each one, typed by a reader, must keep the rule.
 func TestKeptRule_everyMarkerThePromptShowsLasts(t *testing.T) {
