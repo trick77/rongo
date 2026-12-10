@@ -377,7 +377,9 @@ describe("The thread badge", () => {
 
     const button = screen.getByRole("button", { name: "Thread token stats" });
     expect(button.textContent).toContain("25,916 tok");
-    expect(button.textContent).toContain("$0.013");
+    // Two places always, at the head: a third digit there was noise.
+    expect(button.textContent).toContain("$0.01");
+    expect(button.textContent).not.toContain("$0.013");
     await user.click(button);
     expect(onOpen).toHaveBeenCalledTimes(1);
 
