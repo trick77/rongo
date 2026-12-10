@@ -2550,6 +2550,19 @@ describe("Ask, the composer on a phone", () => {
     expect((lang as HTMLButtonElement).style.fontSize).toBe("");
   });
 
+  // On a touch screen the role pills and the language select go to 16px at
+  // 38px; Ask at 14px and 40px stood out beside them. Its tap area still
+  // reaches 44px through an invisible inset.
+  it("sizes Ask like the pills beside it on a touch screen", () => {
+    render(<Ask />);
+    const ask = screen.getByRole("button", { name: "Ask" });
+    expect(ask.className).toContain("pointer-coarse:text-base");
+    expect(ask.className).toContain("pointer-coarse:py-1.75");
+    expect(ask.className).toContain("pointer-coarse:before:-inset-y-0.75");
+    const role = screen.getByRole("button", { name: "Analyst" });
+    expect(role.className).toContain("pointer-coarse:text-base");
+  });
+
   it("wraps the controls instead of crushing them", () => {
     const { container } = render(<Ask />);
     const row = container.querySelector("form .flex.flex-wrap");

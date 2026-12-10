@@ -1419,7 +1419,7 @@ export default function Ask({
                 }
               />
               {/* min-h, not h: on a touch screen the controls grow to 16px
-                  text and the Ask pill to 44px, and a row that wraps on a
+                  text and 38px pills, and a row that wraps on a
                   narrow one must not clip its second line. py-1 keeps that
                   line off the border; on one line at a desktop it sits inside
                   the 44px. */}
@@ -1472,10 +1472,15 @@ export default function Ask({
                   <span className="hidden text-xs text-faint sm:inline">
                     Shift+Enter for a new line
                   </span>
+                  {/* On a touch screen the role pills and the language select
+                      go to text-base at 38px; the button follows, else it
+                      stands taller with smaller type than the controls it
+                      lines up with. 24px line + 2x7px = 38px. An invisible
+                      inset 3px above and below keeps the tap area at 44px. */}
                   <button
                     type="submit"
                     disabled={busy}
-                    className="rounded-full bg-accent-fill px-4 py-1.5 sm:px-4.5 text-sm font-medium text-ink hover:bg-accent-strong disabled:opacity-50 pointer-coarse:py-2.5"
+                    className="relative rounded-full bg-accent-fill px-4 py-1.5 sm:px-4.5 text-sm font-medium text-ink hover:bg-accent-strong disabled:opacity-50 pointer-coarse:py-1.75 pointer-coarse:text-base pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-0.75"
                   >
                     Ask
                   </button>
