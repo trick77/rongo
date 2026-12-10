@@ -101,16 +101,17 @@ check_alpha "$OUT/icon-maskable-512.png" true
 # still ramping.
 #
 # All four coordinates are in the 512 render. The glyph's 0..100 box maps to
-# 32..291 (translate(4 3) scale(0.56), times 8), so its vertical stem runs
-# x=272..320 and the two ramp samples sit at x=400 and x=64,y=448 — both outside
-# that box.
+# 72..440 (translate(9 9) scale(0.46), times 8), so its vertical stem runs
+# x=236..276, and y=152 is the stretch of it between the head bar and the arms,
+# where nothing else is drawn. The two ramp samples sit at y=64 and at x=64 —
+# above and left of the ink, which starts at 90 and 81.
 rsvg-convert -b none -w 512 -h 512 "$OUT/icon.svg" -o "$TMP/icon-favicon.png"
 # -alpha on before every read. Without it an image that happens to be fully
 # opaque carries no alpha channel, and then %[hex:...] returns six digits
 # instead of eight and %[fx:...a] does not report 1 — the comparisons below
 # would be measuring ImageMagick's channel bookkeeping rather than the icon.
 fav_corner="$(magick "$TMP/icon-favicon.png" -alpha on -format '%[fx:p{0,0}.a]' info:)"
-fav_stem="$(magick "$TMP/icon-favicon.png" -alpha on -format '%[hex:p{296,200}]' info: | tr '[:upper:]' '[:lower:]')"
+fav_stem="$(magick "$TMP/icon-favicon.png" -alpha on -format '%[hex:p{256,152}]' info: | tr '[:upper:]' '[:lower:]')"
 fav_tl="$(magick "$TMP/icon-favicon.png" -alpha on -format '%[hex:p{400,64}]' info: | tr '[:upper:]' '[:lower:]')"
 fav_br="$(magick "$TMP/icon-favicon.png" -alpha on -format '%[hex:p{64,448}]' info: | tr '[:upper:]' '[:lower:]')"
 if [[ "$fav_corner" != "0" ]]; then
