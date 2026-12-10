@@ -10,6 +10,7 @@ const offer: TurnProposal = {
   replaced: ["Always draw one."],
   removed: [],
   alone: true,
+  scopeDropped: "",
 };
 
 describe("MemoryProposal", () => {
@@ -34,6 +35,22 @@ describe("MemoryProposal", () => {
     fireEvent.click(screen.getByRole("button", { name: "No" }));
     expect(onRemember).toHaveBeenCalledOnce();
     expect(onDecline).toHaveBeenCalledOnce();
+  });
+
+  it("says before the reader decides that an unindexed scope holds everywhere", () => {
+    render(
+      <MemoryProposal
+        proposal={{ ...offer, scope: "", scopeDropped: "warehouse" }}
+        busy={false}
+        onRemember={() => {}}
+        onDecline={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "warehouse is not indexed, so it would apply everywhere",
+      ),
+    ).toBeTruthy();
   });
 
   it("asks about forgetting when the turn only forgets", () => {

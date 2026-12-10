@@ -66,6 +66,31 @@ type Proposal struct {
 	Removed  []string `json:"removed,omitempty"`
 	Marker   string   `json:"marker,omitempty"`
 	Alone    bool     `json:"alone,omitempty"`
+	// ScopeDropped is a scope the reader named that the index does not
+	// carry: Remember would keep the rule for everywhere, and the card says
+	// so before the reader decides (see ResolveScope).
+	ScopeDropped string `json:"scope_dropped,omitempty"`
+}
+
+// ResolveScope gives p the scope Add would store: the index's own spelling
+// of the project or repository named, or none, with the name the index
+// lacks in ScopeDropped. Done when the rule is offered, so "would apply to
+// warehouse" is never shown for a rule Remember keeps everywhere.
+func (s *Store) ResolveScope(ctx context.Context, p Proposal) (Proposal, error) {
+	named := strings.TrimSpace(p.Scope)
+	if named == "" {
+		p.Scope = ""
+		return p, nil
+	}
+	pm, err := projects.Load(ctx, s.db)
+	if err != nil {
+		return p, fmt.Errorf("resolve memory scope: %w", err)
+	}
+	p.Scope = canonicalScope(pm, named)
+	if p.Scope == "" {
+		p.ScopeDropped = named
+	}
+	return p, nil
 }
 
 // Propose is d as the reader would be asked about it: the text sanitized, and

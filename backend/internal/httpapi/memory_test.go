@@ -84,6 +84,26 @@ func TestAsk_aDirectiveIsOfferedOnTheTurnNotKept(t *testing.T) {
 	}
 }
 
+// TestAsk_anOfferNamesTheScopeItWouldBeKeptUnder: the model's scope is
+// resolved against the index before the card is drawn, so a scope the index
+// lacks is said now — Remember would store the rule for everywhere.
+func TestAsk_anOfferNamesTheScopeItWouldBeKeptUnder(t *testing.T) {
+	f := &fakeAsker{tokens: []string{"x"}, proposal: &memory.Proposal{Text: "Skip the tests.", Scope: "warehouse", Alone: true}}
+	srv, st, _, _ := memoryServer(t, f)
+
+	body := doSSE(t, srv, "/api/ask", `{"question":"Ab jetzt ohne Tests im warehouse.","audience":"ba"}`)
+
+	if !strings.Contains(body, `"scope_dropped":"warehouse"`) || strings.Contains(body, `"scope":"warehouse"`) {
+		t.Fatalf("offer not resolved:\n%s", body)
+	}
+	if f.resolved.ScopeDropped != "warehouse" || f.resolved.Scope != "" {
+		t.Fatalf("the pipeline was handed %+v", f.resolved)
+	}
+	if m := askedTurn(t, st); m.Proposal == nil || m.Proposal.ScopeDropped != "warehouse" {
+		t.Fatalf("stored = %+v", m.Proposal)
+	}
+}
+
 func TestAcceptMemory_keepsTheRuleLinksItAndDecidesOnce(t *testing.T) {
 	f := &fakeAsker{tokens: []string{"x"}, proposal: flowchartProposal()}
 	srv, st, ms, _ := memoryServer(t, f)
@@ -514,7 +534,7 @@ func TestOnProposal_saysNothingWhenTheThreadWasDeletedMidTurn(t *testing.T) {
 	// When
 	var sent []string
 	onProposal := srv.onProposal(turn, record, msg.ID, func(name string, _ any) { sent = append(sent, name) })
-	if err := onProposal(*flowchartProposal()); err == nil {
+	if _, err := onProposal(*flowchartProposal()); err == nil {
 		t.Fatal("an offer that was not stored reported success")
 	}
 

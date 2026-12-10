@@ -37,7 +37,8 @@ func (p *Pipeline) propose(ctx context.Context, u Understanding, ev Events, alon
 	}
 	prop.Marker, prop.Alone = u.MemoryMarker, alone
 	ev.status("proposing")
-	if err := ev.OnProposal(prop); err != nil {
+	prop, err := ev.OnProposal(prop)
+	if err != nil {
 		ev.detail("proposing", map[string]any{"refused": "failed"})
 		return memory.Proposal{}, false, fmt.Errorf("offer the instruction: %w", err)
 	}
@@ -58,6 +59,9 @@ func proposingDetail(p memory.Proposal) map[string]any {
 		if p.Scope != "" {
 			d["scope"] = p.Scope
 		}
+		if p.ScopeDropped != "" {
+			d["scope_dropped"] = p.ScopeDropped
+		}
 	}
 	if len(p.Replaced) > 0 {
 		d["replaced"] = p.Replaced
@@ -73,41 +77,45 @@ func proposingDetail(p memory.Proposal) map[string]any {
 // call. The rule itself is quoted in English, the language it is kept in.
 // German is written Swiss by hand.
 type memoryText struct {
-	keep, forget, replaces, removes, scoped, full string
+	keep, forget, replaces, removes, scoped, scopeDropped, full string
 }
 
 var memoryTexts = map[Language]memoryText{
 	LanguageEN: {
-		keep:     "Should I remember \"%s\" for every answer from now on?",
-		forget:   "Should I forget %s?",
-		replaces: "It would replace %s.",
-		removes:  "And forget %s.",
-		scoped:   "It would apply to %s.",
-		full:     "Memory is full: %d instructions are saved. Delete one on the Memory page to add this one.",
+		keep:         "Should I remember \"%s\" for every answer from now on?",
+		forget:       "Should I forget %s?",
+		replaces:     "It would replace %s.",
+		removes:      "And forget %s.",
+		scoped:       "It would apply to %s.",
+		scopeDropped: "No project or repository called \"%s\" is indexed, so it would apply everywhere.",
+		full:         "Memory is full: %d instructions are saved. Delete one on the Memory page to add this one.",
 	},
 	LanguageDE: {
-		keep:     "Soll ich mir \"%s\" für jede weitere Antwort merken?",
-		forget:   "Soll ich %s vergessen?",
-		replaces: "Das ersetzt %s.",
-		removes:  "Und vergisst %s.",
-		scoped:   "Es gilt für %s.",
-		full:     "Das Memory ist voll: %d Anweisungen sind gespeichert. Lösche eine auf der Seite Memory, um diese hinzuzufügen.",
+		keep:         "Soll ich mir \"%s\" für jede weitere Antwort merken?",
+		forget:       "Soll ich %s vergessen?",
+		replaces:     "Das ersetzt %s.",
+		removes:      "Und vergisst %s.",
+		scoped:       "Es gilt für %s.",
+		scopeDropped: "Kein Projekt oder Repository namens \"%s\" ist indexiert, deshalb gälte es überall.",
+		full:         "Das Memory ist voll: %d Anweisungen sind gespeichert. Lösche eine auf der Seite Memory, um diese hinzuzufügen.",
 	},
 	LanguageFR: {
-		keep:     "Dois-je retenir \"%s\" pour chaque réponse à partir de maintenant ?",
-		forget:   "Dois-je oublier %s ?",
-		replaces: "Cela remplacerait %s.",
-		removes:  "Et oublierait %s.",
-		scoped:   "Cela s'appliquerait à %s.",
-		full:     "La mémoire est pleine : %d instructions sont enregistrées. Supprimez-en une sur la page Memory pour ajouter celle-ci.",
+		keep:         "Dois-je retenir \"%s\" pour chaque réponse à partir de maintenant ?",
+		forget:       "Dois-je oublier %s ?",
+		replaces:     "Cela remplacerait %s.",
+		removes:      "Et oublierait %s.",
+		scoped:       "Cela s'appliquerait à %s.",
+		scopeDropped: "Aucun projet ou dépôt nommé \"%s\" n'est indexé, donc cela s'appliquerait partout.",
+		full:         "La mémoire est pleine : %d instructions sont enregistrées. Supprimez-en une sur la page Memory pour ajouter celle-ci.",
 	},
 	LanguageIT: {
-		keep:     "Devo ricordare \"%s\" per ogni risposta da ora in poi?",
-		forget:   "Devo dimenticare %s?",
-		replaces: "Sostituirebbe %s.",
-		removes:  "E dimenticherebbe %s.",
-		scoped:   "Varrebbe per %s.",
-		full:     "La memoria è piena: sono salvate %d istruzioni. Eliminane una nella pagina Memory per aggiungere questa.",
+		keep:         "Devo ricordare \"%s\" per ogni risposta da ora in poi?",
+		forget:       "Devo dimenticare %s?",
+		replaces:     "Sostituirebbe %s.",
+		removes:      "E dimenticherebbe %s.",
+		scoped:       "Varrebbe per %s.",
+		scopeDropped: "Nessun progetto o repository chiamato \"%s\" è indicizzato, quindi varrebbe ovunque.",
+		full:         "La memoria è piena: sono salvate %d istruzioni. Eliminane una nella pagina Memory per aggiungere questa.",
 	},
 }
 
@@ -122,6 +130,9 @@ func ProposalAnswer(lang Language, p memory.Proposal) string {
 		parts = append(parts, fmt.Sprintf(t.keep, unstopped(p.Text)))
 		if p.Scope != "" {
 			parts = append(parts, fmt.Sprintf(t.scoped, p.Scope))
+		}
+		if p.ScopeDropped != "" {
+			parts = append(parts, fmt.Sprintf(t.scopeDropped, p.ScopeDropped))
 		}
 		if len(p.Replaced) > 0 {
 			parts = append(parts, fmt.Sprintf(t.replaces, quoted(p.Replaced)))

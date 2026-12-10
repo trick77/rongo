@@ -320,6 +320,9 @@ func (lockedMemory) Add(context.Context, string, memory.Directive, int64) (memor
 	return memory.Added{}, errLocked
 }
 func (lockedMemory) Remove(context.Context, string, int64) (bool, error) { return false, errLocked }
+func (lockedMemory) ResolveScope(context.Context, memory.Proposal) (memory.Proposal, error) {
+	return memory.Proposal{}, errLocked
+}
 
 // TestReads_aFailedReadIsABare500: whichever read a route cannot do, the
 // reader gets a 500 that says nothing about the database.

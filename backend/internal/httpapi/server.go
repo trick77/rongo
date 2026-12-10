@@ -204,6 +204,7 @@ type Memories interface {
 	List(ctx context.Context, subject string) ([]memory.Row, error)
 	Add(ctx context.Context, subject string, d memory.Directive, sourceMessageID int64) (memory.Added, error)
 	Remove(ctx context.Context, subject string, id int64) (bool, error)
+	ResolveScope(ctx context.Context, p memory.Proposal) (memory.Proposal, error)
 }
 
 // OIDCService is the login half of authentication, as the HTTP layer needs it.
