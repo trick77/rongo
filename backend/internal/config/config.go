@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/trick77/ship/kit/env"
 	"golang.org/x/crypto/bcrypt"
@@ -162,6 +163,10 @@ type Config struct {
 	AdminUser         string
 	AdminPasswordHash string
 	LogLevel          string
+	// LogToken is the bearer that reads GET /api/logs and nothing else, in
+	// every auth mode: a coding agent reading the remote instance's log gets
+	// no session and no write. Empty means only an admin's session reads it.
+	LogToken string
 	// The OIDC block, all required when AuthMode is oidc. The issuer carries no
 	// path and no trailing slash for Authelia (https://auth.example.com);
 	// anything else fails discovery.
@@ -197,6 +202,10 @@ type Config struct {
 // minSessionSecret is the shortest BACKEND_SESSION_SECRET accepted, kit's
 // floor for the HMAC key.
 const minSessionSecret = 32
+
+// minLogToken is the shortest BACKEND_LOG_TOKEN accepted: it opens the log
+// from the internet, so it gets the session secret's floor.
+const minLogToken = 32
 
 // DefaultLLMTimeout bounds one model call, body included. The answer call is
 // the longest: it streams its whole cap, which is ask's 16384-token answer
@@ -267,6 +276,7 @@ func Load() (Config, error) {
 		AdminUser:         r.String("BACKEND_ADMIN_USER", ""),
 		AdminPasswordHash: r.String("BACKEND_ADMIN_PASSWORD_HASH", ""),
 		LogLevel:          logLevel(r),
+		LogToken:          r.String("BACKEND_LOG_TOKEN", ""),
 		// The issuer is trimmed of its trailing slash for the same reason the
 		// endpoint URLs above are: a discovery URL built from
 		// "https://auth.example.com/" gets a double slash and 404s.
@@ -287,6 +297,14 @@ func Load() (Config, error) {
 		if strings.TrimSpace(os.Getenv(name)) != "" {
 			return Config{}, fmt.Errorf("%s is no longer read: gate reasoning follows each call's intent, rendered for the model by llmwire; remove it", name)
 		}
+	}
+	// kit's Bearer never yields a token with whitespace, so such a value
+	// would sit there looking set and refuse every request.
+	if cfg.LogToken != "" && strings.ContainsFunc(cfg.LogToken, unicode.IsSpace) {
+		return Config{}, fmt.Errorf("BACKEND_LOG_TOKEN must not contain whitespace")
+	}
+	if cfg.LogToken != "" && len(cfg.LogToken) < minLogToken {
+		return Config{}, fmt.Errorf("BACKEND_LOG_TOKEN must be at least %d bytes, e.g. openssl rand -hex 32", minLogToken)
 	}
 	if cfg.LLMModel == "" {
 		return Config{}, fmt.Errorf("BACKEND_LLM_MODEL is required: the llmwire profile id that answers")

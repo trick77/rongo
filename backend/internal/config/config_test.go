@@ -19,6 +19,7 @@ var allBackendEnvVars = []string{
 	"BACKEND_REPO_ROOT",
 	"BACKEND_AUTH_MODE",
 	"BACKEND_ADMIN_TOKEN",
+	"BACKEND_LOG_TOKEN",
 	"BACKEND_ADMIN_USER",
 	"BACKEND_ADMIN_PASSWORD_HASH",
 	"BACKEND_COOKIE_SECURE",
@@ -344,6 +345,37 @@ func TestLoad_trimsAdminToken(t *testing.T) {
 	}
 	if cfg.AdminToken != "s3cret-token" {
 		t.Errorf("AdminToken = %q, want %q", cfg.AdminToken, "s3cret-token")
+	}
+}
+
+func TestLoad_logToken(t *testing.T) {
+	cases := []struct {
+		name, value, want, err string
+	}{
+		{"empty is off", "", "", ""},
+		{"trimmed", " " + testSecret + "\n", testSecret, ""},
+		{"too short", "short-token", "", "at least 32"},
+		{"inner whitespace", "0123456789abcdef 0123456789abcdef", "", "whitespace"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			setEnv(t, map[string]string{"BACKEND_LOG_TOKEN": c.value})
+
+			cfg, err := Load()
+
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Fatalf("Load() err = %v, want one naming %q", err, c.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() err = %v", err)
+			}
+			if cfg.LogToken != c.want {
+				t.Errorf("LogToken = %q, want %q", cfg.LogToken, c.want)
+			}
+		})
 	}
 }
 

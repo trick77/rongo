@@ -182,6 +182,12 @@ type Deps struct {
 	// simply ends, which is what it did before the pills existed.
 	Suggester func(ctx context.Context, question, answer string, audience ask.Audience,
 		sources []ask.Source, scope ask.Scope, lang ask.Language) []string
+	// Logs answers GET /api/logs, the stored server log (*logstore.Store).
+	// Nil means none is kept here, which the route says with a 503.
+	Logs http.Handler
+	// LogToken is BACKEND_LOG_TOKEN: a bearer that reads the log and nothing
+	// else. Empty means only an admin's session reads it.
+	LogToken string
 }
 
 // Memories is the reader's standing instructions, as the HTTP layer needs
@@ -273,6 +279,10 @@ func (s *Server) routes() {
 	s.authed("POST /api/threads/{id}/share/update", s.handleShareUpdate)
 	s.authed("DELETE /api/threads/{id}/share", s.handleRevokeShare)
 	s.authed("GET /api/shares", s.handleShares)
+
+	// The server log, for an operator or a coding agent reading the remote
+	// instance: its own bearer or an admin's session, logsRoute decides.
+	s.mux.Handle("GET /api/logs", s.logsRoute())
 
 	// The only unauthenticated output path in rongo. Registered with
 	// HandleFunc, so they never enter the middleware at all: an anonymous

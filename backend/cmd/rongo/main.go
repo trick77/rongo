@@ -33,6 +33,7 @@ import (
 	"github.com/trick77/rongo/internal/httpapi"
 	"github.com/trick77/rongo/internal/indexer"
 	"github.com/trick77/rongo/internal/llm"
+	"github.com/trick77/rongo/internal/logstore"
 	"github.com/trick77/rongo/internal/memory"
 	"github.com/trick77/rongo/internal/modules"
 	"github.com/trick77/rongo/internal/release"
@@ -110,6 +111,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "config: %v\n", err)
 		os.Exit(1)
 	}
+	// Every record from info up is also kept for GET /api/logs, whatever the
+	// stderr level. It queues from here and is written once the database is
+	// attached below; the process's own tokens are masked in it.
+	logs := logstore.New(logstore.Options{Secrets: []string{cfg.LogToken, cfg.AdminToken, cfg.OIDCClientSecret,
+		string(cfg.SessionKey)}})
+	slog.SetDefault(slog.New(logs.Handler(slog.Default().Handler())))
 
 	tools, err := exttools.Resolve()
 	if err != nil {
@@ -148,20 +155,31 @@ func main() {
 		slog.Error("prepare database", "err", err)
 		os.Exit(1)
 	}
+	// Deferred after db.Close, so it runs first: the final flush still has
+	// its database.
+	logs.Attach(ctx, db)
+	defer logs.Close()
+	// fail ends the boot or the run from here on. os.Exit skips the deferred
+	// Close, and the record saying why is the one a reader of the stored log
+	// is after.
+	fail := func() {
+		logs.Close()
+		os.Exit(1)
+	}
 	// A title call cannot outlive the process that started it, so a thread
 	// still waiting for one was orphaned by the last shutdown. Left pending it
 	// would hold "New question" in its header for good.
 	threadStore := threads.NewStore(db)
 	if err := threadStore.SettleTitles(ctx); err != nil {
 		slog.Error("settle orphaned thread titles", "err", err)
-		os.Exit(1)
+		fail()
 	}
 	// The same for the turns themselves: a row still unfinished now was left
 	// by a crash, and a share's ceiling sits below the oldest unfinished row,
 	// so an orphan would hold every later turn off the public page for good.
 	if n, err := threadStore.FailOrphaned(ctx); err != nil {
 		slog.Error("fail orphaned turns", "err", err)
-		os.Exit(1)
+		fail()
 	} else if n > 0 {
 		slog.Warn("marked turns left unfinished by the last shutdown as failed", "turns", n)
 	}
@@ -172,14 +190,14 @@ func main() {
 	if cfg.SessionKey != nil {
 		if sessions, err = auth.NewSessions(cfg.SessionKey, cfg.CookieSecure, cfg.OIDCAdminGroup); err != nil {
 			slog.Error("session cookie", "err", err)
-			os.Exit(1)
+			fail()
 		}
 		authSvc.SetSessions(sessions)
 	}
 	if cfg.AuthMode == config.AuthModePassword {
 		if err := authSvc.SetPasswordAccount(cfg.AdminUser, cfg.AdminPasswordHash); err != nil {
 			slog.Error("password account", "err", err)
-			os.Exit(1)
+			fail()
 		}
 	}
 	authSvc.SetOIDCAdminGroup(cfg.OIDCAdminGroup)
@@ -233,10 +251,10 @@ func main() {
 	} else if err != nil {
 		slog.Error("repository list is invalid; refusing to start rather than run on a stale one",
 			"path", cfg.ReposFile, "err", err)
-		os.Exit(1)
+		fail()
 	} else if synced, err := state.SyncSpecs(ctx, specs); err != nil {
 		slog.Error("recording the repository list failed", "err", err)
-		os.Exit(1)
+		fail()
 	} else {
 		// The checkout is left to the poller: its origin check re-clones one
 		// that points at the old remote.
@@ -372,6 +390,8 @@ func main() {
 		Commit:   source,
 		Sessions: sessions,
 		Ready:    []httpx.Check{{Name: "database", Run: db.PingContext}},
+		Logs:     logs,
+		LogToken: cfg.LogToken,
 	}
 	// Discovery talks to the provider, so a rongo that cannot reach Authelia
 	// fails here rather than coming up healthy and rejecting every login. The
@@ -383,7 +403,7 @@ func main() {
 		cancelDiscover()
 		if err != nil {
 			slog.Error("oidc provider discovery failed", "issuer", cfg.OIDCIssuer, "err", err)
-			os.Exit(1)
+			fail()
 		}
 		deps.OIDC = oidcSvc
 	}
@@ -468,7 +488,7 @@ func main() {
 		slog.Warn("answers still streaming were cut short", "limit", shutdownTimeout.String())
 	case err != nil:
 		slog.Error("server stopped", "err", err)
-		os.Exit(1)
+		fail()
 	}
 }
 
