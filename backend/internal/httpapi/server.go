@@ -189,8 +189,8 @@ type Deps struct {
 	// Nil means none is kept here, which the route says with a 503.
 	Logs http.Handler
 	// LogToken is BACKEND_LOG_TOKEN: a bearer that reads the log and, by its
-	// address, one thread in full. Empty means only an admin's session reads
-	// the log, and nobody reads a thread that way.
+	// address, one thread in full; nothing else reads either. Empty means
+	// nobody does.
 	LogToken string
 }
 
@@ -285,10 +285,9 @@ func (s *Server) routes() {
 	s.authed("GET /api/shares", s.handleShares)
 
 	// The server log, for an operator or a coding agent reading the remote
-	// instance: its own bearer or an admin's session, logsRoute decides.
-	s.mux.Handle("GET /api/logs", s.logsRoute())
-	// One thread in full, for the same agent: the log token alone, no
-	// session, so registered past the middleware.
+	// instance, and one thread in full for the same agent: the log token
+	// alone, no session, so both registered past the middleware.
+	s.mux.HandleFunc("GET /api/logs", s.handleLogs)
 	s.mux.HandleFunc("GET /api/logs/threads/{id}", s.handleLogThread)
 
 	// The only unauthenticated output path in rongo. Registered with

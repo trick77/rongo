@@ -75,9 +75,11 @@ secret signs everyone out. Logs are text on stderr; successful requests show
 at `BACKEND_LOG_LEVEL=debug`.
 
 Everything from info up is also kept in the database for 14 days (about
-50,000 records at most), credentials masked, and served by `GET /api/logs` to an
-admin's session or to the bearer of `BACKEND_LOG_TOKEN`, which opens nothing
-else but one thread at a time (below):
+50,000 records at most), credentials masked, and served by `GET /api/logs` to
+the bearer of `BACKEND_LOG_TOKEN`, which opens nothing else but one thread at a
+time (below). No session reads either path, not even an admin's: behind an
+authenticating proxy both have to skip its login for the bearer to arrive,
+and there `X-Forwarded-User` is whatever the client sent.
 
 ```sh
 curl -H "Authorization: Bearer $RONGO_LOG_TOKEN" 'https://rongo.example.com/api/logs?level=warn&q=clone'
