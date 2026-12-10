@@ -154,7 +154,7 @@ const TurnHeader = memo(function TurnHeader({
         stood in the composer. Folded: the reader knows what
         they pasted, and the answer is what they came for. */}
       {matched.some(Boolean) && (
-        <div className="mt-2 flex max-w-[68ch] flex-wrap gap-1.5 border-l-2 border-elevated pl-4">
+        <div className="mt-2 flex flex-wrap gap-1.5 border-l-2 border-elevated pl-4">
           {pastes.map((p, i) =>
             matched[i] ? (
               <PasteChip key={i} text={p.text} lines={p.lines} />

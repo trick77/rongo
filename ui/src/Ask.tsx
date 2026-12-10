@@ -12,8 +12,8 @@ import ThreadView, {
   SourcesPane,
 } from "./ThreadView";
 import CitationViewer from "./CitationViewer";
+import { threadRail } from "./page";
 import { copyText, serverMessage } from "./http";
-import { pageColumn } from "./page";
 import { StatsPane } from "./StatsPane";
 import LanguageSelect from "./LanguageSelect";
 import PasteChip from "./PasteChip";
@@ -560,6 +560,10 @@ export default function Ask({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turns]);
 
+  // Nothing asked yet and nothing on its way: the welcome, centred with the
+  // composer under it.
+  const fresh = turns.length === 0 && !loading && !gone;
+
   // The composer grows with the question up to a few lines, so a multi-line
   // question can be read back before it is sent.
   const box = useRef<HTMLTextAreaElement>(null);
@@ -577,7 +581,10 @@ export default function Ask({
     if (!el.scrollHeight) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 200) + "px";
-  }, [question]);
+    // fresh too: the empty composer is 76px on the unasked question and 56px
+    // under a thread, and a thread opened from the welcome otherwise kept the
+    // welcome's 76px written into the style.
+  }, [question, fresh]);
 
   /**
    * Streams one turn's SSE response into the LAST entry of `turns`. Shared by
@@ -722,9 +729,6 @@ export default function Ask({
   // What the next question will actually be answered in.
   const asking = threadLanguage ?? language;
   const words = welcome[asking] ?? welcome.en;
-  // Nothing asked yet and nothing on its way: the welcome, centred with the
-  // composer under it.
-  const fresh = turns.length === 0 && !loading && !gone;
   const invite = words[turns.length > 0 ? "followUp" : "placeholder"];
 
   /**
@@ -1118,87 +1122,94 @@ export default function Ask({
               className="min-h-8 w-full shrink basis-[clamp(2rem,calc((100svh_-_300px)/2),22.7svh)]"
             />
           )}
+          {/* ../loom's transcript rail: 720px, centred, the padding outside
+              it. The composer below sits on the same axis at 754px, so it
+              stands out past the text by the same 17px on either side; the
+              text runs the rail's full width, no measure of its own. pb-8 and
+              the form's pt-4 are loom's gap from the last line to the
+              composer. */}
           <div
             className={
-              `${pageColumn} w-full px-4 sm:px-6 lg:px-10 ` +
+              "w-full px-4 sm:px-6 lg:px-10 " +
               (fresh
                 ? "flex-none pb-6"
-                : "flex-1 pt-5 pb-8 lg:pt-8 lg:pb-10 [@media(max-height:500px)]:pt-3")
+                : "flex-1 pt-5 pb-8 lg:pt-8 [@media(max-height:500px)]:pt-3")
             }
           >
-            {gone && !loading && (
-              <div className="max-w-[52ch]" role="alert">
-                <h2 className="font-serif text-[22px] font-medium leading-tight tracking-tight text-ink sm:text-[28px]">
-                  This thread is no longer available.
-                </h2>
-                <p className="mt-3 text-muted">
-                  It was deleted, or the address leads nowhere. Your other
-                  threads are in the rail.
-                </p>
-              </div>
-            )}
+            <div className={threadRail}>
+              {gone && !loading && (
+                <div className="max-w-[52ch]" role="alert">
+                  <h2 className="font-serif text-[22px] font-medium leading-tight tracking-tight text-ink sm:text-[28px]">
+                    This thread is no longer available.
+                  </h2>
+                  <p className="mt-3 text-muted">
+                    It was deleted, or the address leads nowhere. Your other
+                    threads are in the rail.
+                  </p>
+                </div>
+              )}
 
-            {fresh && (
-              <div className="mx-auto max-w-[52ch] text-center">
-                {/* loom's greeting: 32px serif at weight 300, centred. */}
-                <h2 className="font-serif text-[26px] leading-[1.2] font-light text-ink-dim sm:text-[32px]">
-                  {words.title}
-                </h2>
-                <p className="mt-3 text-muted">{words.body}</p>
-              </div>
-            )}
+              {fresh && (
+                <div className="mx-auto max-w-[52ch] text-center">
+                  {/* loom's greeting: 32px serif at weight 300, centred. */}
+                  <h2 className="font-serif text-[26px] leading-[1.2] font-light text-ink-dim sm:text-[32px]">
+                    {words.title}
+                  </h2>
+                  <p className="mt-3 text-muted">{words.body}</p>
+                </div>
+              )}
 
-            {/* The thread that is being fetched, in outline: the eyebrow, the
+              {/* The thread that is being fetched, in outline: the eyebrow, the
                 question and a few lines of answer, in the places they will
                 land in. It is the shape of a turn, not a spinner — the column
                 does not move again when the text replaces it. */}
-            {loading && (
-              // role="status": a bare div may carry no accessible name, so a
-              // reader who does not see the shape would be told nothing at all
-              // while the thread is on its way.
-              <div
-                className="max-w-[68ch]"
-                role="status"
-                aria-busy="true"
-                aria-label="Opening the thread"
-              >
-                <div className="skeleton h-3 w-[7ch] rounded-ui-sm" />
-                <div className="skeleton mt-2.5 h-7 w-[24ch] rounded-ui-sm" />
-                <div className="mt-4 flex gap-1.5">
-                  <div className="skeleton h-5 w-[8ch] rounded-full" />
-                  <div className="skeleton h-5 w-[6ch] rounded-full" />
+              {loading && (
+                // role="status": a bare div may carry no accessible name, so a
+                // reader who does not see the shape would be told nothing at all
+                // while the thread is on its way.
+                <div
+                  role="status"
+                  aria-busy="true"
+                  aria-label="Opening the thread"
+                >
+                  <div className="skeleton h-3 w-[7ch] rounded-ui-sm" />
+                  <div className="skeleton mt-2.5 h-7 w-[24ch] rounded-ui-sm" />
+                  <div className="mt-4 flex gap-1.5">
+                    <div className="skeleton h-5 w-[8ch] rounded-full" />
+                    <div className="skeleton h-5 w-[6ch] rounded-full" />
+                  </div>
+                  <div className="mt-6 space-y-2.5">
+                    <div className="skeleton h-3.5 w-full rounded-ui-sm" />
+                    <div className="skeleton h-3.5 w-full rounded-ui-sm" />
+                    <div className="skeleton h-3.5 w-[86%] rounded-ui-sm" />
+                    <div className="skeleton h-3.5 w-[62%] rounded-ui-sm" />
+                  </div>
                 </div>
-                <div className="mt-6 space-y-2.5">
-                  <div className="skeleton h-3.5 w-full rounded-ui-sm" />
-                  <div className="skeleton h-3.5 w-full rounded-ui-sm" />
-                  <div className="skeleton h-3.5 w-[86%] rounded-ui-sm" />
-                  <div className="skeleton h-3.5 w-[62%] rounded-ui-sm" />
-                </div>
-              </div>
-            )}
+              )}
 
-            <ThreadView
-              turns={turns}
-              busy={busy}
-              actions={actions}
-              onOpenSource={showSource}
-              onHot={setHot}
-              sourceTurn={listedTurn}
-              sourcesOpen={showSources}
-              onToggleSources={toggleSources}
-              threadKey={openThread}
-            />
-            {(turnStats !== null || threadStatsOpen) && (
-              <StatsPane
-                target={
-                  turnStats !== null
-                    ? { kind: "turn", index: turnStats }
-                    : { kind: "thread" }
-                }
+              <ThreadView
                 turns={turns}
-                onClose={closeStats}
+                busy={busy}
+                actions={actions}
+                onOpenSource={showSource}
+                onHot={setHot}
+                sourceTurn={listedTurn}
+                sourcesOpen={showSources}
+                onToggleSources={toggleSources}
+                threadKey={openThread}
               />
-            )}
+              {(turnStats !== null || threadStatsOpen) && (
+                <StatsPane
+                  target={
+                    turnStats !== null
+                      ? { kind: "turn", index: turnStats }
+                      : { kind: "thread" }
+                  }
+                  turns={turns}
+                  onClose={closeStats}
+                />
+              )}
+            </div>
           </div>
           {/* The composer lives INSIDE the scroller, stuck to its foot: the
               scrollbar then runs the full height of the column instead of
@@ -1209,14 +1220,13 @@ export default function Ask({
               is shorter than the window. z-10 against the diagram card's own
               z-10 toolbar, settled by tree order in the form's favour.
 
-              w-full is not redundant beside max-w: a flex item with an auto
-              cross-axis margin loses align-items: stretch. Without it mx-auto
-              shrink-wraps the form to its controls and the composer comes out
-              a third of the column wide. ../loom writes the same three
-              classes together (ThreadPanel.tsx). pb-3 matches the footer's
-              mt-3 below, so under a thread the line under the composer sits
-              with the same gap above it as below it; on the new question,
-              which has no line, it is the only gap under the form.
+              The form spans the scroller with the column's padding, and the
+              composer inside it is centred on the rail's axis; a width of its
+              own on the form put the composer on another axis than the text.
+              pb-3 matches the footer's mt-3 below, so under a thread the line
+              under the composer sits with the same gap above it as below it;
+              on the new question, which has no line, it is the only gap under
+              the form.
 
               Inside the scroller, the composer's pointer and touch events
               would bubble to the column's own handlers: a click into the
@@ -1228,7 +1238,7 @@ export default function Ask({
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
             onTouchMove={(e) => e.stopPropagation()}
-            className={`sticky bottom-0 z-10 ${pageColumn} w-full bg-bg px-4 pt-3 pb-3 sm:px-6 lg:px-10 [@media(max-height:500px)]:pt-1.5 [@media(max-height:500px)]:pb-2`}
+            className="sticky bottom-0 z-10 w-full bg-bg px-4 pt-4 pb-3 sm:px-6 lg:px-10 [@media(max-height:500px)]:pt-1.5 [@media(max-height:500px)]:pb-2"
           >
             {/* The foot of the column, ../loom's way round: the composer is
                 opaque and the fade is a strip immediately above it, so prose
@@ -1242,7 +1252,7 @@ export default function Ask({
             {!fresh && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-full z-10 h-8 bg-gradient-to-t from-bg to-transparent lg:h-10"
+                className="pointer-events-none absolute inset-x-0 bottom-full z-10 h-8 bg-gradient-to-t from-bg to-transparent"
               />
             )}
             {/* The question gets the whole width; the controls sit under it in
@@ -1250,12 +1260,15 @@ export default function Ask({
                 for the same line. */}
             {/* ../loom's Composer: 20px round, its border, ground and cast,
                 no focus ring; 674px wide on the unasked question, 754px under
-                a thread, as loom's StartPanel and ThreadPanel have it. */}
+                a thread, as loom's StartPanel and ThreadPanel have it. Its
+                geometry too: no padding on the box, the textarea and the
+                controls row carry their own px-6 (px-4 on a phone, so the row fits one line), the row 44px, so
+                the empty composer is loom's 102px under a thread. */}
             <div
               className={
                 // The one departure from loom: a border that lightens on
                 // focus, since the textarea has no outline of its own.
-                "mx-auto w-full rounded-[20px] border border-[#4b4a46] bg-[#2a2a28] px-5 pt-3 pb-3 shadow-[0_14px_24px_rgba(0,0,0,0.22)] focus-within:border-[#77736a] " +
+                "mx-auto w-full rounded-[20px] border border-[#4b4a46] bg-[#2a2a28] shadow-[0_14px_24px_rgba(0,0,0,0.22)] focus-within:border-[#77736a] " +
                 (fresh ? "max-w-[674px]" : "max-w-[754px]")
               }
             >
@@ -1264,7 +1277,7 @@ export default function Ask({
                   is sent typed text first, and the composer reads in that
                   order too. */}
               {pastes.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 px-1 pt-1.5">
+                <div className="flex flex-wrap gap-1.5 px-4 sm:px-6 pt-4">
                   {pastes.map((p, i) => (
                     <PasteChip
                       key={pasteKey(p)}
@@ -1304,11 +1317,15 @@ export default function Ask({
                 // loom's composer text, 16/22.4, and its empty heights: 76px
                 // on the unasked question, 56px under a thread.
                 className={
-                  "block w-full resize-none bg-transparent px-1 pt-2 pb-2 text-base/[1.4rem] text-elevated-ink outline-none placeholder:text-[#aaa79e] " +
+                  "block w-full resize-none bg-transparent px-4 sm:px-6 pb-3 text-base/[1.4rem] text-elevated-ink outline-none placeholder:text-[#aaa79e] " +
+                  (pastes.length > 0 ? "pt-2 " : "pt-5 ") +
                   (fresh ? "min-h-[76px]" : "min-h-[56px]")
                 }
               />
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              {/* min-h, not h: on a touch screen the controls grow to 16px
+                  text and the Ask pill to 44px, and a row that wraps on a
+                  narrow one must not clip its second line. */}
+              <div className="flex min-h-11 flex-wrap items-center gap-1.5 px-4 sm:gap-2 sm:px-6">
                 <fieldset
                   className="inline-flex gap-0.5 rounded-full border border-border bg-bg p-0.5"
                   aria-label="Role"
@@ -1325,7 +1342,7 @@ export default function Ask({
                         // never triggers that, but so the two pills stay the same
                         // control on a touch screen instead of matching only on a
                         // desktop.
-                        "rounded-full px-3 py-1 text-xs font-medium pointer-coarse:text-base " +
+                        "rounded-full px-2.5 py-1 sm:px-3 text-xs font-medium pointer-coarse:text-base " +
                         (audience === role
                           ? "bg-accent-fill text-ink"
                           : "text-muted hover:text-ink")
@@ -1360,7 +1377,7 @@ export default function Ask({
                   <button
                     type="submit"
                     disabled={busy}
-                    className="rounded-full bg-accent-fill px-4.5 py-1.5 text-sm font-medium text-ink hover:bg-accent-strong disabled:opacity-50 pointer-coarse:py-2.5"
+                    className="rounded-full bg-accent-fill px-4 py-1.5 sm:px-4.5 text-sm font-medium text-ink hover:bg-accent-strong disabled:opacity-50 pointer-coarse:py-2.5"
                   >
                     Ask
                   </button>
@@ -1372,7 +1389,7 @@ export default function Ask({
                   change is about. Only when the answer is out of sight: in the
                   thread being written, the running turn is right above. */}
               {busy && liveThread.current !== shown.current && (
-                <p className="mt-2 px-1 text-xs text-muted">
+                <p className="px-4 sm:px-6 pb-3 text-xs text-muted">
                   Another thread is still being answered — the next question
                   waits for it.
                 </p>
@@ -1381,7 +1398,10 @@ export default function Ask({
                   figure is the cap the server holds too, in the unit it
                   counts: a paste this size is a file, not a question. */}
               {tooLong && (
-                <p role="alert" className="mt-2 px-1 text-xs text-ochre">
+                <p
+                  role="alert"
+                  className="px-4 sm:px-6 pb-3 text-xs text-ochre"
+                >
                   That is too much to ask at once — a question and its pasted
                   text can be {MAX_QUESTION_BYTES / 1024} KB in all.
                 </p>

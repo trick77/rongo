@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import ThreadView, { useSourcesPane, SourcesPane } from "../ThreadView";
-import { pageColumn } from "../page";
+import { threadRail } from "../page";
 
 import { type SourceRef } from "../SourceView";
 import CitationViewer from "../CitationViewer";
@@ -185,19 +185,19 @@ export default function SharePage({ token }: { token: string }) {
             at rest. */}
         <div className="relative min-h-0 min-w-0">
           <div className="h-full overflow-auto">
-            <div
-              className={`${pageColumn} px-4 pt-5 pb-8 sm:px-6 lg:px-10 lg:pt-8 lg:pb-10`}
-            >
-              <ThreadView
-                turns={state.turns}
-                actions={null}
-                onOpenSource={setViewing}
-                onHot={setHot}
-                sourceTurn={listedTurn}
-                sourcesOpen={showSources}
-                onToggleSources={toggleSources}
-                threadKey={token}
-              />
+            <div className="px-4 pt-5 pb-8 sm:px-6 lg:px-10 lg:pt-8 lg:pb-10">
+              <div className={threadRail}>
+                <ThreadView
+                  turns={state.turns}
+                  actions={null}
+                  onOpenSource={setViewing}
+                  onHot={setHot}
+                  sourceTurn={listedTurn}
+                  sourcesOpen={showSources}
+                  onToggleSources={toggleSources}
+                  threadKey={token}
+                />
+              </div>
             </div>
           </div>
           {/* Both strips AFTER the scroller: at z-10 they tie with the diagram

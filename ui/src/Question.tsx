@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState } from "react";
  * Shift+Enter and the server only trims — so a question can run to several
  * paragraphs, and setting those in the 26px accent serif the turn used to
  * wear filled a screen before the answer started. It reads as prose at the
- * answer's own 68ch measure instead, against a quiet rule, with the eyebrow
+ * answer's own measure instead, against a quiet rule, with the eyebrow
  * above saying whose words they are.
  *
  * whitespace-pre-wrap because the breaks are the reader's: the text is stored
@@ -57,7 +57,7 @@ export default function Question({ text }: { text: string }) {
   }, [open, text]);
 
   return (
-    <div className="mt-2 max-w-[68ch] border-l-2 border-elevated pl-4">
+    <div className="mt-2 border-l-2 border-elevated pl-4">
       <div className="relative">
         <div
           ref={box}
