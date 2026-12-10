@@ -2,7 +2,7 @@
 
 # Database schema
 
-28 tables; the diagram is at the end. Go types are the `model.go` structs whose rows they hold.
+29 tables; the diagram is at the end. Go types are the `model.go` structs whose rows they hold.
 
 ## chunks
 
@@ -222,6 +222,28 @@ Indexes:
 
 - `idx_integration_tokens_file` (`file_id`)
 - `idx_integration_tokens_value` (`kind`, `value`)
+
+## log_records
+
+Go types:
+
+- `logstore.Record` (internal/logstore): Record is one stored server log record, redacted. Attrs holds the record's attrs flattened, groups as a.b.
+
+| Column | Type | Null | Default | PK |
+| --- | --- | --- | --- | --- |
+| `id` | INTEGER | no |  | 1 |
+| `at` | TEXT | no |  |  |
+| `level` | TEXT | no |  |  |
+| `msg` | TEXT | no |  |  |
+| `attrs` | TEXT | no | `'{}'` |  |
+
+Indexes:
+
+- `idx_log_records_at` (`at`)
+
+Checks:
+
+- `CHECK (level IN ('INFO', 'WARN', 'ERROR'))`
 
 ## memories
 
@@ -718,6 +740,13 @@ erDiagram
         TEXT kind
         TEXT value
         INTEGER line
+    }
+    log_records {
+        INTEGER id PK
+        TEXT at
+        TEXT level
+        TEXT msg
+        TEXT attrs
     }
     memories {
         INTEGER id PK
