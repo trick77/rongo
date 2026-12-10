@@ -175,6 +175,8 @@ func TestPipeline_aRuleWithoutTheReadersWordForItIsNotKept(t *testing.T) {
 		"no marker": `{"intent":"rework","terms":[],"code_terms":[],"repos":[],"memory":"Draw a diagram for the answer."}`,
 		"a marker the question does not hold": `{"intent":"rework","terms":[],"code_terms":[],"repos":[],
 			"memory":"Draw a diagram for the answer.","memory_marker":"ab jetzt"}`,
+		"a rule alone, invented": `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
+			"memory":"Draw a diagram for the answer.","memory_marker":""}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, up := twoStep(t, reply, "So [1].")
