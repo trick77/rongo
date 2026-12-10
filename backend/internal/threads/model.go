@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/trick77/rongo/internal/ask"
+	"github.com/trick77/rongo/internal/memory"
 	"github.com/trick77/rongo/internal/timeline"
 	"github.com/trick77/rongo/internal/usage"
 )
@@ -136,6 +137,15 @@ type Message struct {
 	// so a rule deleted since simply is not there: the record says
 	// "forgotten" by saying nothing. Never on a shared link.
 	Memory *MemoryRef `json:"memory,omitempty"`
+	// Proposal is the rule this turn offers to keep, while the reader has
+	// not said Remember or No: the card under the answer. Never on a shared
+	// link, where nobody can decide it.
+	Proposal *memory.Proposal `json:"memory_proposal,omitempty"`
+	// Instruction is a turn that was only a standing instruction, nothing
+	// asked: read off the scope's intent. The page labels the attempt after
+	// it an answer, not a re-explain, once the reader declined the rule and
+	// had the words asked as a question.
+	Instruction bool `json:"instruction,omitempty"`
 }
 
 // Head is the turn this message belongs to: its head, or its own id when it

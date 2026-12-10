@@ -144,6 +144,8 @@ func (s *Server) handlePublicShare(w http.ResponseWriter, r *http.Request) {
 		// The rule a turn saved is the owner's, and the link's audience was
 		// not the one who gave it.
 		msgs[i].Memory = nil
+		// The card asking whether to keep one is the owner's to decide.
+		msgs[i].Proposal = nil
 		// PastedTexts stays: it is the question's own fold, not machinery,
 		// and the text is on the link inside the question either way.
 	}

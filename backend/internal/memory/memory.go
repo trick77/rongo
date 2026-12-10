@@ -50,6 +50,57 @@ func (d Directive) Empty() bool {
 	return Sanitize(d.Text) == "" && len(d.Replaces) == 0 && len(d.Removes) == 0
 }
 
+// Proposal is a directive offered to the reader instead of applied: rongo
+// never keeps a rule on its own. The card under the turn reads it, Remember
+// applies it, No drops it. Replaced and Removed are the texts of the reader's
+// own rules that Replaces and Removes name, read when it was proposed, so the
+// card says what Remember would take away. Marker is the reader's word the
+// rule was read off, for the trace. Alone is a turn that was only the
+// instruction: there, No asks the question as an ordinary one.
+type Proposal struct {
+	Text     string   `json:"text,omitempty"`
+	Scope    string   `json:"scope,omitempty"`
+	Replaces []int64  `json:"replaces,omitempty"`
+	Removes  []int64  `json:"removes,omitempty"`
+	Replaced []string `json:"replaced,omitempty"`
+	Removed  []string `json:"removed,omitempty"`
+	Marker   string   `json:"marker,omitempty"`
+	Alone    bool     `json:"alone,omitempty"`
+}
+
+// Propose is d as the reader would be asked about it: the text sanitized, and
+// only the ids of rows, the reader's rules, kept, each with its text. An id
+// the model made up or one deleted since is not offered: Remember would
+// skip it anyway, and the card would name a rule that is not there.
+func Propose(d Directive, rows []Row) Proposal {
+	texts := make(map[int64]string, len(rows))
+	for _, r := range rows {
+		texts[r.ID] = r.Text
+	}
+	p := Proposal{Text: Sanitize(d.Text), Scope: strings.TrimSpace(d.Scope)}
+	for _, id := range d.Replaces {
+		if t, ok := texts[id]; ok {
+			p.Replaces, p.Replaced = append(p.Replaces, id), append(p.Replaced, t)
+		}
+	}
+	for _, id := range d.Removes {
+		if t, ok := texts[id]; ok {
+			p.Removes, p.Removed = append(p.Removes, id), append(p.Removed, t)
+		}
+	}
+	return p
+}
+
+// Directive is what Remember applies.
+func (p Proposal) Directive() Directive {
+	return Directive{Text: p.Text, Scope: p.Scope, Replaces: p.Replaces, Removes: p.Removes}
+}
+
+// Empty reports whether the proposal offers nothing.
+func (p Proposal) Empty() bool {
+	return p.Directive().Empty()
+}
+
 // Added is what applying a directive left behind.
 type Added struct {
 	// Row is the rule written, zero when the directive only forgot.

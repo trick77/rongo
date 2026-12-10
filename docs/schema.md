@@ -365,6 +365,7 @@ Go types:
 | `steps` | TEXT | no | `''` |  |
 | `pasted_texts` | TEXT | no | `'[]'` |  |
 | `memory_id` | INTEGER | yes |  |  |
+| `memory_proposal` | TEXT | no | `''` |  |
 
 Foreign keys:
 
@@ -806,6 +807,7 @@ erDiagram
         TEXT steps
         TEXT pasted_texts
         INTEGER memory_id FK
+        TEXT memory_proposal
     }
     repo_deps {
         INTEGER id PK
