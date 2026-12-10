@@ -3325,8 +3325,20 @@ describe("the composer's own box", () => {
     expect(box.style.height).toBe("200px");
   });
 
-  it("says which build answered, under the composer", () => {
+  // The new question carries no footer: it is the one place no answer has been
+  // given yet, so there is nothing to caveat and no build to name. Under a
+  // thread the line stays, where an answer is on screen to be doubted.
+  it("says nothing under the composer on the new question", () => {
     strict(<Ask version="0.0.77" />);
+
+    expect(screen.queryByText(/Rongo can make mistakes/)).toBeNull();
+    expect(screen.queryByText(/You're talking to/)).toBeNull();
+  });
+
+  it("says which build answered, under a thread's composer", async () => {
+    routedFetch([storedTurn]);
+    strict(<Ask threadId="7" version="0.0.77" />);
+    await screen.findByText(/Through a grant/);
 
     expect(
       screen.getByText(
@@ -3337,8 +3349,10 @@ describe("the composer's own box", () => {
 
   // An unstamped binary, and the session App fabricates when /api/me cannot be
   // reached: the caveat still stands, the version does not.
-  it.each(["", "dev"])("drops the version sentence for %o", (version) => {
-    strict(<Ask version={version} />);
+  it.each(["", "dev"])("drops the version sentence for %o", async (version) => {
+    routedFetch([storedTurn]);
+    strict(<Ask threadId="7" version={version} />);
+    await screen.findByText(/Through a grant/);
 
     expect(
       screen.getByText(
