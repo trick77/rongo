@@ -5,6 +5,7 @@ import Clarify from "./Clarify";
 import Narrow from "./Narrow";
 import Trace from "./Trace";
 import MemoryChip from "./memory/MemoryChip";
+import MemoryProposal from "./memory/MemoryProposal";
 import { clock, traceState, type Turn } from "./turns";
 import type { ThreadActions } from "./ThreadView";
 
@@ -226,6 +227,19 @@ function TurnAttempt({
                     a shared page never carries it anyway. */}
           {turn.memory && (
             <MemoryChip memory={turn.memory} readOnly={!actions} />
+          )}
+
+          {/* The rule this turn offers to keep, where the chip lands once
+                    the reader says Remember. Only on a finished turn: No may
+                    ask the words again, which waits on the stream. Never on a
+                    page without actions: nobody there can decide it. */}
+          {turn.proposal && actions && turn.done && !turn.error && (
+            <MemoryProposal
+              proposal={turn.proposal}
+              busy={busy}
+              onRemember={() => actions.onRemember(i)}
+              onDecline={() => actions.onDeclineRule(i)}
+            />
           )}
 
           {/* The way into the pane, under every answer that cites. The

@@ -134,10 +134,36 @@ export type Turn = {
   // the answer. Null on every other turn. A stored turn carries only the rule
   // it saved, and only while that rule exists: a deleted rule leaves no chip.
   memory: TurnMemory | null;
+  // The rule this turn offers to keep, while the reader has not said
+  // Remember or No: the ochre card under the answer. rongo never keeps one
+  // on its own. Null on every other turn and once decided.
+  proposal: TurnProposal | null;
+  // True for a turn that was only a standing instruction, nothing asked.
+  // Its answer is the question the card asks; an attempt after it — the
+  // reader said No and had the words asked as a question — is the turn's
+  // answer, not a re-explain of it.
+  instruction: boolean;
 };
 
-/** What a turn did to the reader's memory, as the memory event and the
+/** The rule a turn offers to keep, as the memory_proposal event and the
  * record carry it. */
+export type TurnProposal = {
+  text: string;
+  // The project or repository the rule would be limited to; empty is
+  // everywhere.
+  scope: string;
+  // The reader's rules Remember would take away: contradicted, or asked to
+  // be forgotten.
+  replaced: string[];
+  removed: string[];
+  // The turn was only this instruction: No asks it as a question.
+  alone: boolean;
+  // Why the last Remember was refused (a full memory), shown on the card.
+  error?: string;
+};
+
+/** What a turn did to the reader's memory, as Remember answers it and the
+ * record carries it. */
 export type TurnMemory = {
   // The rule's id, for the undo; null when the turn only forgot rules.
   id: number | null;
@@ -280,6 +306,17 @@ export type Message = {
   // The rule this turn saved, while it exists. Absent on every other turn
   // and on a shared thread.
   memory?: { id: number; text: string } | null;
+  // The rule this turn offers to keep, until the reader decides. Absent on
+  // every other turn and on a shared thread.
+  memory_proposal?: {
+    text?: string;
+    scope?: string;
+    replaced?: string[];
+    removed?: string[];
+    alone?: boolean;
+  } | null;
+  // A turn that was only a standing instruction, nothing asked.
+  instruction?: boolean;
   // Absent on a turn that has sources: only the templated turns say it.
   sourceless?: boolean;
   // The activity timeline this turn was watched through, as the server timed
@@ -354,6 +391,21 @@ export function storedTurn(m: Message): Turn {
           scopeDropped: "",
         }
       : null,
+    proposal: m.memory_proposal ? toProposal(m.memory_proposal) : null,
+    instruction: m.instruction === true,
+  };
+}
+
+/** The proposal as the event and the record carry it, read field by field:
+ * a newer or older backend must not break the card. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- read defensively, field by field, see above
+export function toProposal(p: any): TurnProposal {
+  return {
+    text: p?.text ?? "",
+    scope: p?.scope ?? "",
+    replaced: p?.replaced ?? [],
+    removed: p?.removed ?? [],
+    alone: p?.alone === true,
   };
 }
 
@@ -400,6 +452,8 @@ export function freshTurn(
     followups: [],
     sourceless: false,
     memory: null,
+    proposal: null,
+    instruction: false,
   };
 }
 /**
@@ -552,6 +606,9 @@ export function roleName(a: Audience): string {
 export function stageLabel(turn: Turn, first: boolean): string {
   if (turn.clarification) return "Clarification";
   if (turn.error) return "Failed";
+  // A turn that was only a standing instruction answered with the card's
+  // question; what follows it is the turn's own answer, not a re-explain.
+  if (turn.instruction) return "Instruction";
   if (!first) return `Re-explained · ${roleName(turn.audience)}`;
   return `Answer · ${roleName(turn.audience)}`;
 }

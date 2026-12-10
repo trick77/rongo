@@ -1,16 +1,17 @@
 import { StrictMode } from "react";
 import { ev, streamFrames } from "./__tests__/helpers";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Ask from "./Ask";
 import Trace from "./Trace";
 import { storedTurn } from "./turns";
 
 /**
- * A standing instruction given in chat: the stream announces what was kept,
- * the turn carries it as a chip, and the record brings it back on a reload
- * for as long as the rule exists.
+ * A standing instruction given in chat: rongo never keeps it on its own. The
+ * stream offers it, the turn draws an ochre card, Remember turns the card into
+ * the chip, No drops it — and on a turn that was only the instruction asks
+ * the words again as a question.
  */
 
 afterEach(() => {
@@ -18,74 +19,182 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe("memory in the thread", () => {
-  it("draws the rule the turn kept, under the answer, with an undo", async () => {
-    streamFrames(
-      [
-        ev("thread", { thread_id: "1", title: "x", message_id: 5 }),
-        ev("status", { step: "understanding" }),
-        ev("status", { step: "remembering" }),
-        ev("memory", {
-          id: 7,
-          text: "Never draw flowchart diagrams.",
-          replaced: ["Always draw one."],
-        }),
-        ev("token", { text: 'Noted: "Never draw flowchart diagrams."' }),
-        ev("citations", []),
-        ev("done", { message_id: 5 }),
-      ],
-      { threads: [] },
-    );
-    const user = userEvent.setup();
-    render(
-      <StrictMode>
-        <Ask />
-      </StrictMode>,
-    );
-    await user.type(
-      screen.getByLabelText("Question"),
-      "Zeig mir nie wieder Flowcharts.",
-    );
-    await user.click(screen.getByRole("button", { name: "Ask" }));
+/** One SSE body, the way the stream reads it. */
+function sse(frames: string[]) {
+  const encoder = new TextEncoder();
+  return {
+    ok: true,
+    status: 200,
+    body: {
+      getReader() {
+        let i = 0;
+        return {
+          async read() {
+            if (i >= frames.length) return { done: true, value: undefined };
+            return { done: false, value: encoder.encode(frames[i++]) };
+          },
+        };
+      },
+    },
+  };
+}
 
-    expect(await screen.findByText("Remembered")).toBeTruthy();
+const offered = [
+  ev("thread", { thread_id: "1", title: "x", message_id: 5 }),
+  ev("status", { step: "understanding" }),
+  ev("status", { step: "proposing" }),
+  ev("memory_proposal", {
+    text: "Never draw flowchart diagrams.",
+    replaced: ["Always draw one."],
+    alone: true,
+  }),
+  ev("token", {
+    text: 'Soll ich mir "Never draw flowchart diagrams" merken? Entscheide auf der Karte unten.',
+  }),
+  ev("citations", []),
+  ev("done", { message_id: 5, sourceless: true }),
+];
+
+/** A fetch that streams the offer for the first ask, then the answer of the
+ * second, and answers the card's requests as the server would. */
+function server(card: (method: string) => unknown) {
+  const asked: Record<string, unknown>[] = [];
+  const mock = vi.fn(async (url: string, init?: RequestInit) => {
+    const u = String(url);
+    if (u.startsWith("/api/threads/"))
+      return { ok: true, status: 200, json: async () => [] };
+    if (u === "/api/messages/5/memory") return card(init?.method ?? "GET");
+    asked.push(JSON.parse(String(init?.body ?? "{}")));
+    if (asked.length === 1) return sse(offered);
+    return sse([
+      ev("thread", { thread_id: "1", title: "x", message_id: 6 }),
+      ev("token", { text: "Grossmeister, so geht das [1]." }),
+      ev("citations", []),
+      ev("done", { message_id: 6 }),
+    ]);
+  });
+  vi.stubGlobal("fetch", mock);
+  return { mock, asked };
+}
+
+async function askRule() {
+  const user = userEvent.setup();
+  render(
+    <StrictMode>
+      <Ask />
+    </StrictMode>,
+  );
+  await user.type(
+    screen.getByLabelText("Question"),
+    "Zeig mir nie wieder Flowcharts.",
+  );
+  await user.click(screen.getByRole("button", { name: "Ask" }));
+  return user;
+}
+
+describe("memory in the thread", () => {
+  it("offers the rule on an ochre card and keeps nothing on its own", async () => {
+    server(() => ({ ok: true, status: 204 }));
+    await askRule();
+
+    const remember = await screen.findByRole("button", { name: "Remember" });
+    expect(screen.getByText("Remember this rule?")).toBeTruthy();
     expect(screen.getByText(/replaces "Always draw one\."/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(remember.closest(".border-ochre")).toBeTruthy();
+    expect(screen.queryByText("Remembered")).toBeNull();
     // The step is on the timeline by its label.
-    expect(screen.getByText("Remembering the instruction")).toBeTruthy();
+    expect(
+      screen.getByText("Offering to remember the instruction"),
+    ).toBeTruthy();
   });
 
-  it("a turn that only forgot draws the chip with nothing to undo", async () => {
-    streamFrames(
-      [
-        ev("thread", { thread_id: "1", title: "x", message_id: 5 }),
-        ev("memory", {
-          removed: ["Keep it short."],
-          scope: "shop",
-          scope_dropped: "",
-        }),
-        ev("token", { text: 'Forgotten: "Keep it short."' }),
-        ev("citations", []),
-        ev("done", { message_id: 5 }),
-      ],
-      { threads: [] },
-    );
-    const user = userEvent.setup();
-    render(
-      <StrictMode>
-        <Ask />
-      </StrictMode>,
-    );
-    await user.type(
-      screen.getByLabelText("Question"),
-      "Forget the rule about length.",
-    );
-    await user.click(screen.getByRole("button", { name: "Ask" }));
+  it("Remember keeps the rule and the chip with its undo takes the card's place", async () => {
+    const { mock } = server((method) => ({
+      ok: method === "POST",
+      status: 200,
+      json: async () => ({
+        id: 7,
+        text: "Never draw flowchart diagrams.",
+        replaced: ["Always draw one."],
+      }),
+    }));
+    const user = await askRule();
 
-    const chip = await screen.findByRole("note", { name: "Memory" });
-    expect(chip.textContent).toContain("Forgotten");
-    expect(chip.textContent).toContain('"Keep it short."');
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Remember" }));
+
+    expect(await screen.findByText("Remembered")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(screen.queryByText("Remember this rule?")).toBeNull();
+    expect(mock).toHaveBeenCalledWith("/api/messages/5/memory", {
+      method: "POST",
+    });
+  });
+
+  it("a full memory says so on the card, which stays", async () => {
+    server(() => ({
+      ok: false,
+      status: 409,
+      text: async () =>
+        JSON.stringify({ error: "Das Memory ist voll: 40 Anweisungen." }),
+    }));
+    const user = await askRule();
+
+    await user.click(await screen.findByRole("button", { name: "Remember" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Das Memory ist voll",
+    );
+    expect(screen.getByRole("button", { name: "Remember" })).toBeTruthy();
+  });
+
+  it("No on a turn that was only the instruction asks it as a question", async () => {
+    const { mock, asked } = server(() => ({ ok: true, status: 204 }));
+    const user = await askRule();
+
+    await user.click(await screen.findByRole("button", { name: "No" }));
+
+    expect(await screen.findByText(/Grossmeister/)).toBeTruthy();
+    expect(mock).toHaveBeenCalledWith("/api/messages/5/memory", {
+      method: "DELETE",
+    });
+    expect(asked[1]).toMatchObject({
+      question: "Zeig mir nie wieder Flowcharts.",
+      head_message_id: 5,
+      no_memory: true,
+    });
+    expect(screen.queryByText("Remember this rule?")).toBeNull();
+    // The answer is the turn's answer, not a re-explain of the card.
+    expect(screen.getByText(/^Answer/)).toBeTruthy();
+    expect(screen.getByText("Instruction")).toBeTruthy();
+    expect(screen.queryByText(/Re-explained/)).toBeNull();
+  });
+
+  it("No beside a question only drops the card", async () => {
+    const frames = offered.map((f) =>
+      f.startsWith("event: memory_proposal")
+        ? ev("memory_proposal", { text: "Never draw flowchart diagrams." })
+        : f,
+    );
+    const asked: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).startsWith("/api/threads/"))
+          return { ok: true, status: 200, json: async () => [] };
+        if (String(url) === "/api/messages/5/memory")
+          return { ok: true, status: 204 };
+        asked.push(init?.body);
+        return sse(frames);
+      }),
+    );
+    const user = await askRule();
+
+    await user.click(await screen.findByRole("button", { name: "No" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("Remember this rule?")).toBeNull(),
+    );
+    expect(asked).toHaveLength(1);
   });
 
   it("a turn answered by a template shows its text live and offers no re-explain", async () => {
@@ -93,7 +202,9 @@ describe("memory in the thread", () => {
       [
         ev("thread", { thread_id: "1", title: "x", message_id: 5 }),
         ev("status", { step: "understanding" }),
-        ev("token", { text: 'Noted: "Never draw flowchart diagrams".' }),
+        ev("token", {
+          text: "I found nothing about this in the indexed code.",
+        }),
         ev("citations", []),
         ev("done", { message_id: 5, sourceless: true }),
       ],
@@ -105,13 +216,10 @@ describe("memory in the thread", () => {
         <Ask />
       </StrictMode>,
     );
-    await user.type(
-      screen.getByLabelText("Question"),
-      "Zeig mir nie wieder Flowcharts.",
-    );
+    await user.type(screen.getByLabelText("Question"), "Warp drives?");
     await user.click(screen.getByRole("button", { name: "Ask" }));
 
-    await screen.findByText(/Noted:/);
+    await screen.findByText(/found nothing/);
     await screen.findByRole("button", { name: "Copy as Markdown" });
     expect(screen.queryByRole("button", { name: /Explain as/ })).toBeNull();
   });
@@ -154,6 +262,37 @@ describe("memory in the thread", () => {
     });
     expect(none.memory).toBeNull();
     expect(none.sourceless).toBe(false);
+    expect(none.proposal).toBeNull();
+    expect(none.instruction).toBe(false);
+  });
+
+  it("a stored turn brings its open card back on a reload", () => {
+    const t = storedTurn({
+      id: 5,
+      ordinal: 0,
+      audience: "ba",
+      question: "Von jetzt an, sprich mich mit Grossmeister Jan an",
+      answer: "Soll ich mir das merken?",
+      error: "",
+      citations: [],
+      clarification: null,
+      from_candidate_idx: -1,
+      from_clarification_id: 0,
+      memory_proposal: {
+        text: "Address the reader as Grossmeister Jan.",
+        alone: true,
+      },
+      instruction: true,
+      sourceless: true,
+    });
+    expect(t.proposal).toEqual({
+      text: "Address the reader as Grossmeister Jan.",
+      scope: "",
+      replaced: [],
+      removed: [],
+      alone: true,
+    });
+    expect(t.instruction).toBe(true);
   });
 });
 
@@ -268,6 +407,59 @@ describe("Trace, the remembering step", () => {
       </StrictMode>,
     );
     expect(screen.getByText(/the memory is full/)).toBeTruthy();
+  });
+
+  it("says what was offered, never that it was kept", () => {
+    const { container } = render(
+      <StrictMode>
+        <Trace
+          steps={[
+            {
+              step: "proposing",
+              at: t0,
+              detail: {
+                memory: "Never draw flowchart diagrams.",
+                scope: "shop",
+                replaced: ["Always draw one."],
+                removed: ["Keep it short."],
+              },
+            },
+          ]}
+          state="done"
+          startedAt={t0}
+          endedAt={t0 + 100}
+        />
+      </StrictMode>,
+    );
+    const text = container.querySelector(".trace-detail")?.textContent ?? "";
+    expect(text).toContain("Offered");
+    expect(text).toContain("for shop");
+    expect(text).toContain("would replace");
+    expect(text).toContain("would forget");
+    expect(text).not.toContain("Kept");
+  });
+
+  it("says an offer that could not be stored, and one of forgetting alone", () => {
+    const { container } = render(
+      <StrictMode>
+        <Trace
+          steps={[
+            { step: "proposing", at: t0, detail: { refused: "failed" } },
+            {
+              step: "proposing",
+              at: t0 + 1,
+              detail: { removed: ["Keep it short."] },
+            },
+          ]}
+          state="done"
+          startedAt={t0}
+          endedAt={t0 + 2}
+        />
+      </StrictMode>,
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("could not be stored");
+    expect(text).toContain("would forget");
   });
 
   it("counts the standing instructions the answer was written under", () => {

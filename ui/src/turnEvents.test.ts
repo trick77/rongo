@@ -177,22 +177,32 @@ describe("applyEvent", () => {
     });
   });
 
-  it("records what the turn did to the reader's memory", () => {
+  it("records the rule the turn offers to keep, and keeps nothing", () => {
     const t = applyEvent(
       turn(),
-      "memory",
-      { id: 4, text: "Answer briefly.", scope_dropped: "nope" },
+      "memory_proposal",
+      { text: "Answer briefly.", replaced: ["Answer at length."], alone: true },
       1,
     );
 
-    expect(t.memory).toEqual({
-      id: 4,
+    expect(t.proposal).toEqual({
       text: "Answer briefly.",
       scope: "",
-      replaced: [],
+      replaced: ["Answer at length."],
       removed: [],
-      scopeDropped: "nope",
+      alone: true,
     });
+    expect(t.instruction).toBe(true);
+    expect(t.memory).toBeNull();
+
+    // Beside a question, the turn is still the question's answer.
+    const beside = applyEvent(
+      turn(),
+      "memory_proposal",
+      { text: "Answer briefly." },
+      1,
+    );
+    expect(beside.instruction).toBe(false);
   });
 
   it("takes notice, citations, follow-ups and usage as sent", () => {

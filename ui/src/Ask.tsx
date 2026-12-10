@@ -43,6 +43,7 @@ import {
   turnsFromRecord,
 } from "./turns";
 import { applyEvent, endsTurn } from "./turnEvents";
+import { acceptMemory, declineMemory } from "./memory/api";
 
 /** What the empty page and the composer say, in the language the select is
  * set to: the two pieces of chrome a reader meets before any answer, so they
@@ -975,6 +976,81 @@ export default function Ask({
     );
   }
 
+  /** Patches one turn of the thread on screen, if the reader is still on
+   * the thread the request was made in: turnIndex means nothing in another. */
+  function patchTurn(
+    thread: string | null,
+    turnIndex: number,
+    patch: (t: Turn) => Turn,
+  ) {
+    if (shown.current !== thread) return;
+    setTurns((prev) => prev.map((t, i) => (i === turnIndex ? patch(t) : t)));
+  }
+
+  /**
+   * Remember on the card a turn offered: the rule is kept, and the chip with
+   * its undo takes the card's place. A refusal (a full memory) stays on the
+   * card, which stays open for the reader to make room and try again.
+   */
+  async function remember(turnIndex: number) {
+    if (busy) return;
+    const turn = turns[turnIndex];
+    if (!turn.proposal || !turn.messageId) return;
+    const thread = threadId.current;
+    let got: Awaited<ReturnType<typeof acceptMemory>>;
+    try {
+      got = await acceptMemory(turn.messageId);
+    } catch {
+      return;
+    }
+    patchTurn(thread, turnIndex, (t) =>
+      "memory" in got
+        ? { ...t, proposal: null, memory: got.memory }
+        : t.proposal
+          ? { ...t, proposal: { ...t.proposal, error: got.error } }
+          : t,
+    );
+  }
+
+  /**
+   * No on the card: nothing is kept and the card goes. A turn that was only
+   * the instruction is then asked again as a question — another attempt of
+   * the same turn, with no_memory so the same rule is not offered twice.
+   */
+  async function declineRule(turnIndex: number) {
+    if (busy) return;
+    const turn = turns[turnIndex];
+    if (!turn.proposal || !turn.messageId) return;
+    const thread = threadId.current;
+    let gone: boolean;
+    try {
+      gone = await declineMemory(turn.messageId);
+    } catch {
+      return;
+    }
+    if (!gone || shown.current !== thread) return;
+    if (!turn.proposal.alone) {
+      patchTurn(thread, turnIndex, (t) => ({ ...t, proposal: null }));
+      return;
+    }
+    const head = headOf(turn);
+    retireLoad();
+    appendTurn(
+      freshTurn(turn.question, turn.audience, turn.language, head, turn.pastes),
+      (list) =>
+        list.map((t, i) => (i === turnIndex ? { ...t, proposal: null } : t)),
+    );
+    await stream("/api/ask", {
+      question: turn.question,
+      audience: turn.audience,
+      language: turn.language,
+      thread_id: threadId.current ?? "",
+      head_message_id: head,
+      no_memory: true,
+      ...pastedField(turn.pastes),
+    });
+  }
+
   // The six things a reader can do to a turn. ThreadView draws the turns and
   // knows nothing about the stream; this is the whole of what it can set off.
   // One object for the life of the page, so no turn re-renders because of it.
@@ -1007,6 +1083,8 @@ export default function Ask({
     askFollowup,
     chooseCandidate,
     narrowTo,
+    remember,
+    declineRule,
   });
   useLayoutEffect(() => {
     handlers.current = {
@@ -1015,6 +1093,8 @@ export default function Ask({
       askFollowup,
       chooseCandidate,
       narrowTo,
+      remember,
+      declineRule,
     };
   });
 
@@ -1035,6 +1115,8 @@ export default function Ask({
         handlers.current.chooseCandidate(i, idx),
       onNarrow: (i: number, repos: string[]) =>
         handlers.current.narrowTo(i, repos),
+      onRemember: (i: number) => handlers.current.remember(i),
+      onDeclineRule: (i: number) => handlers.current.declineRule(i),
     }),
     [],
   );

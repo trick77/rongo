@@ -55,6 +55,10 @@ export type ThreadActions = {
   onChoose: (i: number, idx: number) => void;
   // The too-broad panel's move: the repositories the reader picked off it.
   onNarrow: (i: number, repos: string[]) => void;
+  // The rule card's two moves: keep the rule the turn offered, or not —
+  // which on a turn that was only the instruction asks it as a question.
+  onRemember: (i: number) => void;
+  onDeclineRule: (i: number) => void;
 };
 
 type ThreadViewProps = {
@@ -424,11 +428,14 @@ export default function ThreadView({
                 // is the only way on from there.
                 const superseded = !!turn.error && k < group.length - 1;
                 // The turn's own answer: the first attempt that neither
-                // asked back nor broke. Everything answered after it is a
-                // re-explain of it.
+                // asked back, broke, nor only offered a rule. Everything
+                // answered after it is a re-explain of it.
                 const firstAnswer =
                   group.find(
-                    (j) => !turns[j].clarification && !turns[j].error,
+                    (j) =>
+                      !turns[j].clarification &&
+                      !turns[j].error &&
+                      !turns[j].instruction,
                   ) === i;
                 const folded = superseded && !openFailure.has(i);
                 return (
