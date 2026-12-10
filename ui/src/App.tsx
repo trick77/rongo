@@ -688,8 +688,8 @@ export default function App() {
             {/* The thread's own head, ../loom's ThreadPanel: 36px on the
                 page's ground, a rule a step darker than the rail's border,
                 the title in the plain sans. The handle on the record sits
-                right against the title it acts on; the figure goes to the
-                far end, where loom keeps its Share. */}
+                right against the title it acts on; the figure and Share go
+                to the far end, the figure first, as in loom. */}
             <header className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-seam px-4 text-sm text-head">
               <div className="flex min-w-0 items-center gap-2">
                 {/*
@@ -744,12 +744,34 @@ export default function App() {
                     )}
                 </span>
               </div>
-              {total && (
-                <ThreadUsageBadge
-                  total={total}
-                  onOpen={() => setThreadStats(true)}
-                />
-              )}
+              <div className="flex shrink-0 items-center gap-2">
+                {total && (
+                  <ThreadUsageBadge
+                    total={total}
+                    onOpen={() => setThreadStats(true)}
+                  />
+                )}
+                {/* ../loom's Share: a plain pill at the far end, the same
+                    dialog the menus open. Withheld with the chevron, while
+                    the answer is still being written: a link made then
+                    would be refused as unfinished. */}
+                {openThread &&
+                  openTitle !== null &&
+                  !(busy && busyThread === threadId) && (
+                    <button
+                      type="button"
+                      aria-label={
+                        openThread.shared
+                          ? "Shared, manage sharing"
+                          : "Share thread"
+                      }
+                      onClick={() => headerActions.startShare(openThread)}
+                      className="rounded-md bg-[#46453f] px-2.5 py-0.5 text-[#d6d3ca] transition-colors hover:bg-[#52514a] hover:text-[#f3f0e8]"
+                    >
+                      {openThread.shared ? "Shared" : "Share"}
+                    </button>
+                  )}
+              </div>
             </header>
             <div className="min-h-0 flex-1">
               <Ask
