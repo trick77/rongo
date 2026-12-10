@@ -976,6 +976,11 @@ export default function Ask({
     );
   }
 
+  // A rule card being decided. busy covers a stream, not the card's own
+  // request: a second click on No while the first was in flight answered
+  // 404, read as "gone", and asked the question twice.
+  const deciding = useRef(false);
+
   /** Patches one turn of the thread on screen, if the reader is still on
    * the thread the request was made in: turnIndex means nothing in another. */
   function patchTurn(
@@ -993,23 +998,31 @@ export default function Ask({
    * card, which stays open for the reader to make room and try again.
    */
   async function remember(turnIndex: number) {
-    if (busy) return;
+    if (busy || deciding.current) return;
     const turn = turns[turnIndex];
     if (!turn.proposal || !turn.messageId) return;
     const thread = threadId.current;
+    deciding.current = true;
     let got: Awaited<ReturnType<typeof acceptMemory>>;
     try {
       got = await acceptMemory(turn.messageId);
     } catch {
       return;
+    } finally {
+      deciding.current = false;
     }
-    patchTurn(thread, turnIndex, (t) =>
-      "memory" in got
-        ? { ...t, proposal: null, memory: got.memory }
-        : t.proposal
+    patchTurn(thread, turnIndex, (t) => {
+      if ("error" in got)
+        return t.proposal
           ? { ...t, proposal: { ...t.proposal, error: got.error } }
-          : t,
-    );
+          : t;
+      // A rule deleted elsewhere since the offer: Remember had nothing left
+      // to do, and an empty chip would say something happened.
+      const m = got.memory;
+      const changed =
+        m.id !== null || m.replaced.length > 0 || m.removed.length > 0;
+      return { ...t, proposal: null, memory: changed ? m : t.memory };
+    });
   }
 
   /**
@@ -1018,15 +1031,18 @@ export default function Ask({
    * the same turn, with no_memory so the same rule is not offered twice.
    */
   async function declineRule(turnIndex: number) {
-    if (busy) return;
+    if (busy || deciding.current) return;
     const turn = turns[turnIndex];
     if (!turn.proposal || !turn.messageId) return;
     const thread = threadId.current;
+    deciding.current = true;
     let gone: boolean;
     try {
       gone = await declineMemory(turn.messageId);
     } catch {
       return;
+    } finally {
+      deciding.current = false;
     }
     if (!gone || shown.current !== thread) return;
     if (!turn.proposal.alone) {

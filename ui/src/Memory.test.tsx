@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { ev, streamFrames } from "./__tests__/helpers";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Ask from "./Ask";
 import Trace from "./Trace";
@@ -167,6 +167,41 @@ describe("memory in the thread", () => {
     expect(screen.getByText(/^Answer/)).toBeTruthy();
     expect(screen.getByText("Instruction")).toBeTruthy();
     expect(screen.queryByText(/Re-explained/)).toBeNull();
+  });
+
+  it("decides once: clicks while the card is being decided do nothing", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const { mock, asked } = server(async () => {
+      await held;
+      return { ok: true, status: 204 };
+    });
+    await askRule();
+
+    const no = await screen.findByRole("button", { name: "No" });
+    fireEvent.click(no);
+    fireEvent.click(no);
+    fireEvent.click(screen.getByRole("button", { name: "Remember" }));
+    release();
+
+    expect(await screen.findByText(/Grossmeister/)).toBeTruthy();
+    expect(asked).toHaveLength(2);
+    const card = mock.mock.calls.filter(
+      ([url]) => String(url) === "/api/messages/5/memory",
+    );
+    expect(card).toHaveLength(1);
+  });
+
+  it("a Remember that changed nothing leaves no empty chip", async () => {
+    server(() => ({ ok: true, status: 200, json: async () => ({}) }));
+    const user = await askRule();
+
+    await user.click(await screen.findByRole("button", { name: "Remember" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText("Remember this rule?")).toBeNull(),
+    );
+    expect(screen.queryByRole("note", { name: "Memory" })).toBeNull();
   });
 
   it("No beside a question only drops the card", async () => {
