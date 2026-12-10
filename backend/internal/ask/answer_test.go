@@ -605,6 +605,20 @@ func TestAnswer_aCutAnswerKeepsWhatTheReaderAlreadySaw(t *testing.T) {
 	}
 }
 
+func TestAnswer_aCutAnswerLogsItsThread(t *testing.T) {
+	// The cut is looked for in the thread read, GET /api/logs/threads/{id};
+	// without the thread attr it is not there.
+	records := captureLog(t)
+	c, _, _ := streamUpstreamEnding(t, "length", []string{"The grant ", "is created in store.go [1]."})
+
+	if _, err := NewAnswerer(c).Answer(llm.WithThreadID(context.Background(), 42), "How?", AudienceDev, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil); err != nil {
+		t.Fatalf("Answer: %v", err)
+	}
+	if got := only(t, records(), "answer cut short")["thread"]; got != "42" {
+		t.Errorf("thread = %v, want \"42\"", got)
+	}
+}
+
 func TestAnswer_aCutAnswerWithNoTextIsStillAnError(t *testing.T) {
 	c, _, _ := streamUpstreamEnding(t, "length", nil)
 

@@ -1469,7 +1469,11 @@ func (a *Answerer) stream(ctx context.Context, lang Language, sources []Source,
 		// reason was read at all; failing the turn here would drop the text
 		// from the record while the browser still shows it. The cut is logged
 		// with the number that says whether the budget was the cause.
-		slog.Warn("answer cut short", "finish_reason", cut.Reason, "completion_tokens", cut.Completion)
+		attrs := []any{"finish_reason", cut.Reason, "completion_tokens", cut.Completion}
+		if id := llm.ThreadID(ctx); id != "" {
+			attrs = append([]any{"thread", id}, attrs...)
+		}
+		slog.Warn("answer cut short", attrs...)
 		err = nil
 	}
 	if err != nil {

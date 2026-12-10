@@ -46,16 +46,18 @@ func (s *Store) ClearFeedback(ctx context.Context, subject string, threadID int6
 // none was given or the thread is not theirs.
 func (s *Store) Feedback(ctx context.Context, subject string, threadID int64) (Feedback, bool, error) {
 	var f Feedback
+	var updated string
 	found, err := sqlutil.ScanOne(s.db.QueryRowContext(ctx, `
-		SELECT f.verdict, f.expected, f.up_to_message_id
+		SELECT f.verdict, f.expected, f.up_to_message_id, f.updated_at
 		  FROM thread_feedback f JOIN threads t ON t.id = f.thread_id
 		 WHERE f.thread_id = ? AND t.user_subject = ?`, threadID, subject),
-		&f.Verdict, &f.Expected, &f.UpToMessageID)
+		&f.Verdict, &f.Expected, &f.UpToMessageID, &updated)
 	if err != nil {
 		return Feedback{}, false, fmt.Errorf("read feedback: %w", err)
 	}
 	if !found {
 		return Feedback{}, false, nil
 	}
+	f.UpdatedAt = sqlutil.ParseStamp(updated)
 	return f, true, nil
 }

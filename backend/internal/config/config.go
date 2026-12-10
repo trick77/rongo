@@ -163,9 +163,11 @@ type Config struct {
 	AdminUser         string
 	AdminPasswordHash string
 	LogLevel          string
-	// LogToken is the bearer that reads GET /api/logs and nothing else, in
-	// every auth mode: a coding agent reading the remote instance's log gets
-	// no session and no write. Empty means only an admin's session reads it.
+	// LogToken is the bearer that reads the server log (GET /api/logs) and,
+	// by its address, one thread in full: questions, answers, feedback
+	// (GET /api/logs/threads/{id}). Nothing else, in every auth mode: a coding
+	// agent reading the remote instance gets no session and no write. Empty
+	// means only an admin's session reads the log, and no thread is read so.
 	LogToken string
 	// The OIDC block, all required when AuthMode is oidc. The issuer carries no
 	// path and no trailing slash for Authelia (https://auth.example.com);
@@ -203,8 +205,9 @@ type Config struct {
 // floor for the HMAC key.
 const minSessionSecret = 32
 
-// minLogToken is the shortest BACKEND_LOG_TOKEN accepted: it opens the log
-// from the internet, so it gets the session secret's floor.
+// minLogToken is the shortest BACKEND_LOG_TOKEN accepted: from the internet
+// it reads the server log and, by its address, any one thread in full
+// (questions, answers, feedback), so it gets the session secret's floor.
 const minLogToken = 32
 
 // DefaultLLMTimeout bounds one model call, body included. The answer call is

@@ -77,7 +77,7 @@ at `BACKEND_LOG_LEVEL=debug`.
 Everything from info up is also kept in the database for 14 days (about
 50,000 records at most), credentials masked, and served by `GET /api/logs` to an
 admin's session or to the bearer of `BACKEND_LOG_TOKEN`, which opens nothing
-else:
+else but one thread at a time (below):
 
 ```sh
 curl -H "Authorization: Bearer $RONGO_LOG_TOKEN" 'https://rongo.example.com/api/logs?level=warn&q=clone'
@@ -88,6 +88,21 @@ The answer is `{records: [{id, at, level, msg, attrs}], more}`, newest first;
 forward from the last id seen until `more` is false to follow the log.
 `limit` is 200 by default and at most 500; `level` is `info`, `warn` or
 `error`, that level and above; `q` matches the message or any attr value.
+
+The same token reads one thread in full by its address, for diagnosing a
+thread a reader rated: `GET /api/logs/threads/<id>`, where `<id>` is the last
+segment of the thread's URL `/thread/<id>`. No session reads it, not even an
+admin's.
+
+```sh
+curl -H "Authorization: Bearer $RONGO_LOG_TOKEN" https://rongo.example.com/api/logs/threads/<id>
+```
+
+The answer is `{thread, messages, feedback, logs}`: the questions and answers
+verbatim, the reader's verdict with what they expected (`null` when none),
+and the thread's newest 500 log records, oldest first, `more` when older ones
+were left out. `scripts/thread.sh <thread-url>` wraps it, with `RONGO_URL`
+(the instance's origin; the token goes nowhere else) beside `RONGO_LOG_TOKEN`.
 
 ## Development
 

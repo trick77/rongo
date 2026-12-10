@@ -66,6 +66,9 @@ type Threads interface {
 	Message(ctx context.Context, subject string, messageID int64) (threads.Message, bool, error)
 	Messages(ctx context.Context, subject string, threadID int64) ([]threads.Message, error)
 	Owns(ctx context.Context, subject string, threadID int64) (bool, error)
+	// Owner is whose thread this is: the log token's thread read has no
+	// subject of its own to pass to the reads above.
+	Owner(ctx context.Context, threadID int64) (subject string, found bool, err error)
 	// Resolve turns a thread's public address — what stands in every URL — into
 	// the row id everything in here works with. Owner-blind on purpose: the
 	// caller pairs it with an ownership predicate so "not yours" and "gone"
@@ -185,8 +188,9 @@ type Deps struct {
 	// Logs answers GET /api/logs, the stored server log (*logstore.Store).
 	// Nil means none is kept here, which the route says with a 503.
 	Logs http.Handler
-	// LogToken is BACKEND_LOG_TOKEN: a bearer that reads the log and nothing
-	// else. Empty means only an admin's session reads it.
+	// LogToken is BACKEND_LOG_TOKEN: a bearer that reads the log and, by its
+	// address, one thread in full. Empty means only an admin's session reads
+	// the log, and nobody reads a thread that way.
 	LogToken string
 }
 
@@ -283,6 +287,9 @@ func (s *Server) routes() {
 	// The server log, for an operator or a coding agent reading the remote
 	// instance: its own bearer or an admin's session, logsRoute decides.
 	s.mux.Handle("GET /api/logs", s.logsRoute())
+	// One thread in full, for the same agent: the log token alone, no
+	// session, so registered past the middleware.
+	s.mux.HandleFunc("GET /api/logs/threads/{id}", s.handleLogThread)
 
 	// The only unauthenticated output path in rongo. Registered with
 	// HandleFunc, so they never enter the middleware at all: an anonymous

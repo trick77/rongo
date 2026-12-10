@@ -1,8 +1,10 @@
 package logstore
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,8 +22,8 @@ const (
 // warning as kit's BACKEND_LOG_LEVEL reads it.
 var queryLevels = map[string]string{"info": "INFO", "warn": "WARN", "warning": "WARN", "error": "ERROR"}
 
-// apiRecord is one record as GET /api/logs answers it.
-type apiRecord struct {
+// PageRecord is one record as GET /api/logs answers it.
+type PageRecord struct {
 	ID    int64             `json:"id"`
 	At    time.Time         `json:"at"`
 	Level string            `json:"level"`
@@ -29,9 +31,40 @@ type apiRecord struct {
 	Attrs map[string]string `json:"attrs"`
 }
 
-type apiPage struct {
-	Records []apiRecord `json:"records"`
-	More    bool        `json:"more"`
+// Page is the body of GET /api/logs: Records is never nil, so an empty page
+// reads as [] rather than null. What More means depends on the query (List).
+type Page struct {
+	Records []PageRecord `json:"records"`
+	More    bool         `json:"more"`
+}
+
+// Page lists q as GET /api/logs answers it.
+func (s *Store) Page(ctx context.Context, q Query) (Page, error) {
+	recs, more, err := s.List(ctx, q)
+	if err != nil {
+		return Page{}, err
+	}
+	page := Page{Records: make([]PageRecord, 0, len(recs)), More: more}
+	for _, rec := range recs {
+		page.Records = append(page.Records, PageRecord(rec))
+	}
+	return page, nil
+}
+
+// ThreadPage is one thread's newest records, at most limit, oldest first so
+// they read like the log; More means older ones were left out. thread is the
+// row id as the thread attr carries it. Empty is an empty page: to List it
+// would be no filter, and an empty thread must never read the whole log.
+func (s *Store) ThreadPage(ctx context.Context, thread string, limit int) (Page, error) {
+	if thread == "" {
+		return Page{Records: []PageRecord{}}, nil
+	}
+	page, err := s.Page(ctx, Query{Thread: thread, Limit: limit})
+	if err != nil {
+		return Page{}, err
+	}
+	slices.Reverse(page.Records)
+	return page, nil
 }
 
 // ServeHTTP answers GET /api/logs: a page of stored records, {records, more}.
@@ -68,14 +101,10 @@ func (s *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.Q = v.Get("q")
-	recs, more, err := s.List(r.Context(), q)
+	page, err := s.Page(r.Context(), q)
 	if err != nil {
 		httpx.ServerError(w, r, fmt.Errorf("listing log records: %w", err), "internal server error")
 		return
-	}
-	page := apiPage{Records: make([]apiRecord, 0, len(recs)), More: more}
-	for _, rec := range recs {
-		page.Records = append(page.Records, apiRecord(rec))
 	}
 	httpx.WriteJSON(w, http.StatusOK, page)
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/trick77/rongo/internal/llm"
 	"github.com/trick77/rongo/internal/sqlutil"
 	"github.com/trick77/rongo/internal/store"
 )
@@ -159,7 +160,11 @@ func (s *Store) SearchVectorIn(ctx context.Context, vec []float32, k int, maxDis
 		return nil, fmt.Errorf("vector search: %w", err)
 	}
 	if took >= slowVectorSearch {
-		slog.Warn("slow vector search", "repos", repos, "k", k, "hits", len(out), "took", took.String())
+		attrs := []any{"repos", repos, "k", k, "hits", len(out), "took", took.String()}
+		if id := llm.ThreadID(ctx); id != "" {
+			attrs = append([]any{"thread", id}, attrs...)
+		}
+		slog.Warn("slow vector search", attrs...)
 	}
 	return out, nil
 }

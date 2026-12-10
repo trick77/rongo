@@ -882,6 +882,17 @@ func (s *Store) Owns(ctx context.Context, subject string, threadID int64) (bool,
 	return n > 0, nil
 }
 
+// Owner is whose thread this is, for the one reader that comes without a
+// subject of its own: the log token reading a thread by its address.
+func (s *Store) Owner(ctx context.Context, threadID int64) (subject string, found bool, err error) {
+	found, err = sqlutil.ScanOne(s.db.QueryRowContext(ctx,
+		`SELECT user_subject FROM threads WHERE id = ?`, threadID), &subject)
+	if err != nil {
+		return "", false, fmt.Errorf("read thread owner: %w", err)
+	}
+	return subject, found, nil
+}
+
 // Clarify writes the clarification and every one of its candidates in one
 // transaction: a card that only has some of its candidates would offer a
 // choice it cannot honour.

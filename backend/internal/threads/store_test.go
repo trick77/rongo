@@ -511,6 +511,21 @@ func TestMessages_anotherUsersThreadIsNotReadable(t *testing.T) {
 	}
 }
 
+func TestOwner_namesTheSubjectOrNothing(t *testing.T) {
+	s, ctx, th, db := newThreadStore(t)
+	subject, found, err := s.Owner(ctx, th)
+	if err != nil || !found || subject != testSubject {
+		t.Errorf("Owner = %q found=%v err=%v, want %q", subject, found, err, testSubject)
+	}
+	if subject, found, err := s.Owner(ctx, th+1000); err != nil || found || subject != "" {
+		t.Errorf("unknown thread: %q found=%v err=%v", subject, found, err)
+	}
+	_ = db.Close()
+	if _, _, err := s.Owner(ctx, th); err == nil {
+		t.Error("closed database: no error")
+	}
+}
+
 func TestAddQuestion_appendsRatherThanRewrites(t *testing.T) {
 	// The thread is a record. A follow-up adds a turn; nothing replaces one.
 	ctx := context.Background()

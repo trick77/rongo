@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/trick77/rongo/internal/llm"
 )
 
 func TestTurns_cancelStopsEveryTurnOnTheThread(t *testing.T) {
@@ -89,7 +91,8 @@ func TestRecordFailed_saysNothingAboutADeletedThread(t *testing.T) {
 
 	deleted, cancelDeleted := context.WithCancelCause(context.Background())
 	cancelDeleted(errThreadDeleted)
-	closed, cancelClosed := context.WithCancelCause(context.Background())
+	// The turn's ctx carries its thread, so the line lands in the thread read.
+	closed, cancelClosed := context.WithCancelCause(llm.WithThreadID(context.Background(), 7))
 	cancelClosed(nil)
 
 	recordFailed(deleted, "record answer failed", errors.New("FOREIGN KEY constraint failed"))
@@ -104,6 +107,16 @@ func TestRecordFailed_saysNothingAboutADeletedThread(t *testing.T) {
 		if !strings.Contains(log.String(), want) {
 			t.Errorf("log = %q, want %q reported", log.String(), want)
 		}
+	}
+	if n := strings.Count(log.String(), "thread=7"); n != 2 {
+		t.Errorf("log = %q, want both lines with thread=7", log.String())
+	}
+
+	// Outside a turn there is no thread, and no empty attr stands in for one.
+	log.Reset()
+	recordFailed(context.Background(), "record answer failed", errors.New("disk is full"))
+	if !strings.Contains(log.String(), "record answer failed") || strings.Contains(log.String(), "thread=") {
+		t.Errorf("log = %q, want the line without a thread attr", log.String())
 	}
 }
 
