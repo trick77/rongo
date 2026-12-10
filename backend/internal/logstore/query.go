@@ -21,6 +21,9 @@ type Query struct {
 	MinLevel string
 	// Q is a substring of the message or an attr value, any case.
 	Q string
+	// Thread is a thread's row id as its records carry it in the thread attr:
+	// only that thread's records, matched whole (12 is not 120).
+	Thread string
 }
 
 // levels are the stored level names, lowest first.
@@ -70,6 +73,9 @@ func (s *Store) List(ctx context.Context, q Query) ([]Record, bool, error) {
 		// escapes quotes and backslashes, which a match on it would miss.
 		add(`(instr(lower(msg), lower(?)) > 0 OR EXISTS (SELECT 1 FROM json_each(attrs)
 			WHERE instr(lower(value), lower(?)) > 0))`, q.Q, q.Q)
+	}
+	if q.Thread != "" {
+		add("json_extract(attrs, '$.thread') = ?", q.Thread)
 	}
 	query := `SELECT id, at, level, msg, attrs FROM log_records`
 	if len(where) > 0 {

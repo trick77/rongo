@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+
+	"github.com/trick77/rongo/internal/llm"
 )
 
 // errThreadDeleted is why a turn was cancelled, when what cancelled it was the
@@ -98,7 +100,17 @@ func recordLost(ctx context.Context, level slog.Level, msg string, err error) {
 	if err == nil || threadWasDeleted(ctx) {
 		return
 	}
-	slog.Log(context.Background(), level, msg, "err", err)
+	slog.Log(context.Background(), level, msg, withThread(ctx, "err", err)...)
+}
+
+// withThread puts ctx's thread in front of attrs, so the line shows in
+// GET /api/logs/threads/{id}; outside a turn attrs stay as they are, never
+// with an empty thread.
+func withThread(ctx context.Context, attrs ...any) []any {
+	if id := llm.ThreadID(ctx); id != "" {
+		return append([]any{"thread", id}, attrs...)
+	}
+	return attrs
 }
 
 // turnStopped reports a turn that ended without an answer, and separates the

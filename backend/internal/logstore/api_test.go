@@ -140,6 +140,46 @@ func TestServeHTTP_onlyReads(t *testing.T) {
 	}
 }
 
+// A thread's page is its newest records, read oldest first like a log.
+func TestThreadPage_newestRecordsAscending(t *testing.T) {
+	s := threadSeeded(t, "7", "7", "70", "7", "", "7")
+	p, err := s.ThreadPage(context.Background(), "7", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, r := range p.Records {
+		got = append(got, r.ID)
+	}
+	if fmt.Sprint(got) != "[2 4 6]" || !p.More {
+		t.Errorf("ids %v more %v, want [2 4 6] true", got, p.More)
+	}
+	if p.Records[0].Msg != "m2" || p.Records[0].Attrs["thread"] != "7" {
+		t.Errorf("record = %+v", p.Records[0])
+	}
+	p, _ = s.ThreadPage(context.Background(), "7", 4)
+	if len(p.Records) != 4 || p.More {
+		t.Errorf("all four: %d records more %v", len(p.Records), p.More)
+	}
+}
+
+// An empty thread is no filter at all to List; it must read as no records,
+// never as the whole log.
+func TestThreadPage_emptyThreadIsAnEmptyPage(t *testing.T) {
+	s := threadSeeded(t, "7", "", "", "8")
+	p, err := s.ThreadPage(context.Background(), "", 3)
+	if err != nil || p.Records == nil || len(p.Records) != 0 || p.More {
+		t.Errorf("page %+v err %v, want an empty non-nil page", p, err)
+	}
+}
+
+func TestThreadPage_beforeAttachIsEmpty(t *testing.T) {
+	p, err := newStore(Options{}).ThreadPage(context.Background(), "7", 3)
+	if err != nil || p.Records == nil || len(p.Records) != 0 || p.More {
+		t.Errorf("page %+v err %v, want an empty non-nil page", p, err)
+	}
+}
+
 func TestServeHTTP_beforeAttachIsAnEmptyPage(t *testing.T) {
 	code, p, body := get(t, newStore(Options{}), "")
 	if code != http.StatusOK || len(p.Records) != 0 || p.More || !strings.Contains(body, `"records":[]`) {

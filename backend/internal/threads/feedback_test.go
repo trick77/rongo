@@ -2,6 +2,7 @@ package threads
 
 import (
 	"testing"
+	"time"
 
 	"github.com/trick77/rongo/internal/ask"
 )
@@ -23,6 +24,22 @@ func TestSetFeedback_aSecondVerdictReplacesTheFirst(t *testing.T) {
 	}
 	if fb.Verdict != -1 || fb.Expected != "Name the handler." {
 		t.Errorf("feedback = %+v, want the second verdict", fb)
+	}
+}
+
+func TestFeedback_carriesWhenItWasSet(t *testing.T) {
+	s, ctx, th, _ := newThreadStore(t)
+	answeredTurn(t, s, th, "How?", "Like so.", ask.Citation{Marker: 1, Repo: "r", Path: "a.go", StartLine: 1, EndLine: 2})
+	if _, err := s.SetFeedback(ctx, testSubject, th, -1, "Name the handler."); err != nil {
+		t.Fatalf("SetFeedback: %v", err)
+	}
+
+	fb, _, err := s.Feedback(ctx, testSubject, th)
+	if err != nil {
+		t.Fatalf("Feedback: %v", err)
+	}
+	if fb.UpdatedAt.IsZero() || fb.UpdatedAt.Location() != time.UTC {
+		t.Errorf("updatedAt = %v, want a UTC time", fb.UpdatedAt)
 	}
 }
 

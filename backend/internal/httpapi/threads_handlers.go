@@ -95,18 +95,22 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "read thread failed", err)
 		return
 	}
-	// Priced here, from the current table, never from a stored figure: the
-	// record holds tokens, and the price is configuration that can change.
-	// A turn with no calls on record (older than the table, or nothing paid)
-	// carries no usage rather than an empty one, so the browser shows nothing
-	// instead of a zero.
+	priceUsage(msgs)
+	writeJSON(w, msgs)
+}
+
+// priceUsage fills each turn's Usage from its stored calls. Priced here, from
+// the current table, never from a stored figure: the record holds tokens, and
+// the price is configuration that can change. A turn with no calls on record
+// (older than the table, or nothing paid) carries no usage rather than an
+// empty one, so the browser shows nothing instead of a zero.
+func priceUsage(msgs []threads.Message) {
 	for i := range msgs {
 		if len(msgs[i].Calls) > 0 {
 			report := usage.Price(msgs[i].Calls)
 			msgs[i].Usage = &report
 		}
 	}
-	writeJSON(w, msgs)
 }
 
 // handleThreadSummary is one thread's row — its title, for the header of a

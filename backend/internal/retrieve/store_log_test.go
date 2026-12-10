@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/trick77/rongo/internal/llm"
 	"github.com/trick77/rongo/internal/store/storetest"
 )
 
@@ -26,15 +27,25 @@ func TestSearchVector_logsASlowSearch(t *testing.T) {
 	slowVectorSearch = 0
 	t.Cleanup(func() { slowVectorSearch = threshold })
 
-	if _, err := NewStore(db).SearchVector(context.Background(), queryVec, 10, DefaultMaxDistance, []string{"shop"}); err != nil {
+	// The turn's ctx carries its thread, so the line lands in the thread read.
+	if _, err := NewStore(db).SearchVector(llm.WithThreadID(context.Background(), 7), queryVec, 10, DefaultMaxDistance, []string{"shop"}); err != nil {
 		t.Fatalf("SearchVector() err = %v", err)
 	}
 
 	got := log.String()
-	for _, want := range []string{"level=WARN", `msg="slow vector search"`, "repos=[shop]", "k=10", "hits=1", "took="} {
+	for _, want := range []string{"level=WARN", `msg="slow vector search"`, "thread=7", "repos=[shop]", "k=10", "hits=1", "took="} {
 		if !strings.Contains(got, want) {
 			t.Errorf("log = %q, want %q", got, want)
 		}
+	}
+
+	// Outside a turn: the line, and no empty thread attr standing in.
+	log.Reset()
+	if _, err := NewStore(db).SearchVector(context.Background(), queryVec, 10, DefaultMaxDistance, []string{"shop"}); err != nil {
+		t.Fatalf("SearchVector() err = %v", err)
+	}
+	if got := log.String(); !strings.Contains(got, `msg="slow vector search"`) || strings.Contains(got, "thread=") {
+		t.Errorf("log = %q, want the line without a thread attr", got)
 	}
 }
 

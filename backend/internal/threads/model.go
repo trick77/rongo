@@ -239,6 +239,8 @@ type Feedback struct {
 	// asked after it are not part of the verdict until the reader gives it
 	// again.
 	UpToMessageID int64 `json:"upToMessageId"`
+	// UpdatedAt is when the verdict was last set, UTC.
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // recorded is one message_sources row as stored.
