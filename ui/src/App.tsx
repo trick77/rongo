@@ -541,10 +541,11 @@ export default function App() {
         }
       >
         {/* The wordmark heads the rail, as loom's does, with no rule under
-              it. It is the h1: how a reader, and every test here, tells
-              "signed in" from "not yet". A click is New question. */}
+              it. A click is New question. Not the h1: below lg the closed
+              drawer is `invisible`, out of the accessibility tree, and the
+              page would have no heading. */}
         <div className="flex h-11 shrink-0 items-center px-3.5">
-          <h1 className="font-serif text-[21px] leading-7 font-medium text-wordmark">
+          <div className="font-serif text-[21px] leading-7 font-medium text-wordmark">
             <a
               href="/new"
               onClick={(e) => {
@@ -557,7 +558,7 @@ export default function App() {
             >
               Rongo
             </a>
-          </h1>
+          </div>
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {/*
@@ -687,6 +688,11 @@ export default function App() {
       )}
 
       <main className="relative min-h-0 min-w-0">
+        {/* The app's h1, sr-only and outside the drawer: the wordmark on
+            screen is in the rail, which a shut drawer takes out of the
+            accessibility tree. It is how a reader, and every test here,
+            tells "signed in" from "not yet". */}
+        <h1 className="sr-only">Rongo</h1>
         {/*
             Ask stays mounted and is hidden, never unmounted. Switching to Repos
             mid-answer would otherwise discard the thread on screen while the stream
@@ -741,7 +747,10 @@ export default function App() {
                         </button>
                         {headerMenu && (
                           <ThreadMenuFor
-                            className="right-0"
+                            // Opens rightwards under the title: the head
+                            // starts at the window's left edge, and a menu
+                            // anchored right of a short title ran off it.
+                            className="left-0"
                             thread={openThread}
                             actions={headerActions}
                             onPick={() => setHeaderMenu(false)}
@@ -909,8 +918,10 @@ function OpenNav({
       aria-controls="nav-drawer"
       onClick={onOpen}
       className={
-        (floating ? "absolute top-3 left-3 z-10 " : "-ml-1 ") +
-        "grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors hover:text-ink lg:hidden"
+        // 44px of tap with loom's 18px glyph: the only way to the rail below
+        // lg. In the 36px head the negative margins give the overflow back.
+        (floating ? "absolute top-1 left-1 z-10 " : "-my-1 -ml-3.5 ") +
+        "grid h-11 w-11 shrink-0 place-items-center rounded text-muted transition-colors hover:text-ink lg:hidden"
       }
     >
       <Icon name="sidebar" size="18px" />
