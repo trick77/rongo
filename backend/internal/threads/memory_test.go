@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/trick77/rongo/internal/ask"
+	"github.com/trick77/rongo/internal/memory"
 )
 
 // TestLastTurnSkipsATurnThatWasOnlyAnInstruction: "never show flowcharts"
@@ -72,6 +73,56 @@ func TestMessagesCarryTheRuleATurnSavedUntilItIsDeleted(t *testing.T) {
 	msgs, _ = s.Messages(ctx, testSubject, threadID)
 	if msgs[0].Memory != nil {
 		t.Fatalf("a deleted rule still shows: %+v", msgs[0].Memory)
+	}
+}
+
+// TestProposalIsReadWithTheTurnAndTakenOnce: the card under a turn comes back
+// on a reload, the reader decides once, and only the owner can.
+func TestProposalIsReadWithTheTurnAndTakenOnce(t *testing.T) {
+	s, ctx, threadID, _ := newThreadStore(t)
+	msg, err := s.AddQuestion(ctx, threadID, "ba", "de", "Von jetzt an, sprich mich mit Grossmeister Jan an", 0)
+	if err != nil {
+		t.Fatalf("add question: %v", err)
+	}
+	if err := s.SetScope(ctx, msg.ID, ask.Scope{Intent: ask.IntentMemory}); err != nil {
+		t.Fatalf("set scope: %v", err)
+	}
+	p := memory.Proposal{Text: "Address the reader as Grossmeister Jan.", Marker: "Von jetzt an", Alone: true}
+	if err := s.SetProposal(ctx, msg.ID, p); err != nil {
+		t.Fatalf("set proposal: %v", err)
+	}
+
+	msgs, err := s.Messages(ctx, testSubject, threadID)
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	if len(msgs) != 1 || msgs[0].Proposal == nil || msgs[0].Proposal.Text != p.Text || !msgs[0].Proposal.Alone {
+		t.Fatalf("messages = %+v", msgs)
+	}
+	if !msgs[0].Instruction {
+		t.Fatal("a turn that was only an instruction does not say so")
+	}
+
+	// Not the owner: nothing to take, and the card stays.
+	if _, ok, err := s.TakeProposal(ctx, "bruno", msg.ID); err != nil || ok {
+		t.Fatalf("someone else took it: ok=%v err=%v", ok, err)
+	}
+	got, ok, err := s.TakeProposal(ctx, testSubject, msg.ID)
+	if err != nil || !ok || got.Text != p.Text || got.Marker != p.Marker {
+		t.Fatalf("take = %+v ok=%v err=%v", got, ok, err)
+	}
+	if _, ok, err := s.TakeProposal(ctx, testSubject, msg.ID); err != nil || ok {
+		t.Fatalf("taken twice: ok=%v err=%v", ok, err)
+	}
+	msgs, _ = s.Messages(ctx, testSubject, threadID)
+	if msgs[0].Proposal != nil {
+		t.Fatalf("a decided card still shows: %+v", msgs[0].Proposal)
+	}
+	if !msgs[0].Instruction {
+		t.Fatal("deciding the card forgot what the turn was")
+	}
+	if _, ok, err := s.TakeProposal(ctx, testSubject, 99999); err != nil || ok {
+		t.Fatalf("an unknown message gave a proposal: ok=%v err=%v", ok, err)
 	}
 }
 

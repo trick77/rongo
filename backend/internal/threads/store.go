@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/trick77/rongo/internal/ask"
+	"github.com/trick77/rongo/internal/memory"
 	"github.com/trick77/rongo/internal/retrieve"
 	"github.com/trick77/rongo/internal/sqlutil"
 	"github.com/trick77/rongo/internal/timeline"
@@ -348,6 +349,36 @@ func (s *Store) SetMemory(ctx context.Context, messageID, memoryID int64) error 
 	return nil
 }
 
+// SetProposal records the rule a turn offers to keep, so the card under it
+// comes back on a reload until the reader decides.
+func (s *Store) SetProposal(ctx context.Context, messageID int64, p memory.Proposal) error {
+	return s.setJSON(ctx, colProposal, messageID, p)
+}
+
+// TakeProposal is the reader deciding a turn's card: the proposal comes off
+// the row and is handed back, or false when the message is not subject's or
+// holds none. Cleared by a compare-and-swap on the stored text, so two clicks
+// in flight decide once: only one of them finds the text it read.
+func (s *Store) TakeProposal(ctx context.Context, subject string, messageID int64) (memory.Proposal, bool, error) {
+	var blob string
+	found, err := sqlutil.ScanOne(s.db.QueryRowContext(ctx, `
+		SELECT m.memory_proposal
+		FROM messages m JOIN threads t ON t.id = m.thread_id
+		WHERE m.id = ? AND t.user_subject = ?`, messageID, subject), &blob)
+	if err != nil {
+		return memory.Proposal{}, false, fmt.Errorf("read memory proposal: %w", err)
+	}
+	if !found || blob == "" {
+		return memory.Proposal{}, false, nil
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE messages SET memory_proposal = '' WHERE id = ? AND memory_proposal = ?`, messageID, blob)
+	taken, err := sqlutil.Affected(res, err, "clear memory proposal")
+	if err != nil || !taken {
+		return memory.Proposal{}, false, err
+	}
+	return decodeJSON[memory.Proposal](blob), true, nil
+}
+
 // SaveFollowups records the questions this answer offered to ask next.
 // Written after the answer, because it is written from it. Nothing to save
 // writes nothing, and a failure here is never a turn failure: the caller logs
@@ -393,6 +424,7 @@ var (
 	colFollowups   = jsonColumn{`UPDATE messages SET followups = ? WHERE id = ?`, "followups"}
 	colPastedTexts = jsonColumn{`UPDATE messages SET pasted_texts = ? WHERE id = ?`, "pasted texts"}
 	colSteps       = jsonColumn{`UPDATE messages SET steps = ? WHERE id = ?`, "steps"}
+	colProposal    = jsonColumn{`UPDATE messages SET memory_proposal = ? WHERE id = ?`, "memory proposal"}
 )
 
 // setJSON writes v as the JSON of one message column.
@@ -660,22 +692,27 @@ func (s *Store) LastTurnBefore(ctx context.Context, subject string, threadID int
 // that feeds scanMessage names them through this, so a column added here is
 // added everywhere at once.
 const messageColumns = `m.id, m.thread_id, m.ordinal, m.audience, m.language, m.question, m.answer, m.error,
-	m.scope, m.followups, m.pasted_texts, m.steps, m.from_candidate_idx, m.from_clarification_id, m.head_message_id, m.created_at`
+	m.scope, m.followups, m.pasted_texts, m.steps, m.from_candidate_idx, m.from_clarification_id, m.head_message_id, m.created_at,
+	m.memory_proposal`
 
 // scanMessage reads messageColumns off one row, plus extra, and derives the
 // fields a Message carries beside its columns. The side tables — citations,
 // the card, the calls — are the caller's.
 func scanMessage(row sqlutil.Scanner, extra ...any) (Message, error) {
 	var m Message
-	var created, scope, followups, pasted, steps string
+	var created, scope, followups, pasted, steps, proposal string
 	var fromClar sql.NullInt64
 	dest := []any{&m.ID, &m.ThreadID, &m.Ordinal, &m.Audience, &m.Language, &m.Question, &m.Answer, &m.Error,
-		&scope, &followups, &pasted, &steps, &m.FromCandidateIdx, &fromClar, &m.HeadMessageID, &created}
+		&scope, &followups, &pasted, &steps, &m.FromCandidateIdx, &fromClar, &m.HeadMessageID, &created, &proposal}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		return Message{}, err
 	}
 	m.FromClarificationID = fromClar.Int64
 	m.Scope = scanScope(scope)
+	m.Instruction = m.Scope.Intent == ask.IntentMemory
+	if p := decodeJSON[memory.Proposal](proposal); !p.Empty() {
+		m.Proposal = &p
+	}
 	m.Followups = scanFollowups(followups)
 	m.PastedTexts = scanPastedTexts(pasted)
 	m.Steps = scanSteps(steps)

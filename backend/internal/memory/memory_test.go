@@ -372,6 +372,34 @@ func TestDirective_empty(t *testing.T) {
 	}
 }
 
+// TestPropose_namesTheReadersRulesItWouldReplaceAndDropsTheRest: the card says
+// what Remember would do, by text, from the reader's own rules only. An id the
+// model made up, or one the reader deleted already, is neither shown nor kept.
+func TestPropose_namesTheReadersRulesItWouldReplaceAndDropsTheRest(t *testing.T) {
+	rows := []Row{{ID: 3, Text: "Always draw one."}, {ID: 4, Text: "Keep it short."}}
+	p := Propose(Directive{Text: " Never draw flowcharts. ", Scope: "shop", Replaces: []int64{3, 99}, Removes: []int64{4}}, rows)
+	if p.Text != "Never draw flowcharts." || p.Scope != "shop" {
+		t.Fatalf("proposal = %+v", p)
+	}
+	if len(p.Replaces) != 1 || p.Replaces[0] != 3 || len(p.Replaced) != 1 || p.Replaced[0] != "Always draw one." {
+		t.Fatalf("replaces = %v %v", p.Replaces, p.Replaced)
+	}
+	if len(p.Removes) != 1 || p.Removes[0] != 4 || len(p.Removed) != 1 || p.Removed[0] != "Keep it short." {
+		t.Fatalf("removes = %v %v", p.Removes, p.Removed)
+	}
+	d := p.Directive()
+	if d.Text != p.Text || d.Scope != "shop" || len(d.Replaces) != 1 || len(d.Removes) != 1 {
+		t.Fatalf("directive = %+v", d)
+	}
+	if p.Empty() {
+		t.Fatal("a rule is a proposal")
+	}
+	// Nothing left once the stray ids go: nothing to offer.
+	if q := Propose(Directive{Removes: []int64{99}}, rows); !q.Empty() {
+		t.Fatalf("stray removal proposed %+v", q)
+	}
+}
+
 // TestAdd_survivesAWriterOnAnotherConnection: the title goroutine writes the
 // thread's title while a rule is being kept. A transaction that opened with
 // a read held a stale snapshot and its INSERT failed at once with "database
