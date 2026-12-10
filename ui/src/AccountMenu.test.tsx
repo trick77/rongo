@@ -67,6 +67,60 @@ describe("AccountRow", () => {
   });
 });
 
+// The index line lives in the menu: not worth a permanent place on the rail.
+// Only an index with errors shows outside it, as an ochre dot on the disc.
+describe("AccountRow, the index status", () => {
+  it("lists the status above Log out, and marks nothing while it is current", async () => {
+    const user = userEvent.setup();
+    render(
+      <AccountRow
+        email="bob@example.com"
+        admin={false}
+        index={{ ok: true, when: "13 min ago" }}
+        onLogout={vi.fn()}
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "Account menu" });
+    expect(trigger.querySelector(".bg-ochre")).toBeNull();
+
+    await user.click(trigger);
+    const menu = screen.getByRole("menu");
+    expect(menu.textContent).toContain("Index current · 13 min ago");
+    // A status, not an entry: Log out stays the one thing to pick.
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+  });
+
+  it("marks the disc ochre when the index has errors", async () => {
+    const user = userEvent.setup();
+    render(
+      <AccountRow
+        email="bob@example.com"
+        admin={false}
+        index={{ ok: false, when: "2 h ago" }}
+        onLogout={vi.fn()}
+      />,
+    );
+    const trigger = screen.getByRole("button", {
+      name: "Account menu, index has errors",
+    });
+    expect(trigger.querySelector(".bg-ochre")).toBeTruthy();
+
+    await user.click(trigger);
+    expect(screen.getByRole("menu").textContent).toContain(
+      "Index has errors · 2 h ago",
+    );
+  });
+
+  it("says nothing about an index when there is no repo list", async () => {
+    const user = userEvent.setup();
+    render(
+      <AccountRow email="bob@example.com" admin={false} onLogout={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Account menu" }));
+    expect(screen.getByRole("menu").textContent).not.toContain("Index");
+  });
+});
+
 describe("initialsFor", () => {
   it("takes the address's local part, split on its separators", () => {
     expect(initialsFor("ada.lovelace@example.com")).toBe("AL");

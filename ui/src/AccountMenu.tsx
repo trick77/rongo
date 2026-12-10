@@ -7,23 +7,32 @@ import { useMenuDismiss } from "./useMenuDismiss";
  * the address and the role, and an up-down chevron because the menu opens
  * upwards. The whole row is the trigger. The menu holds Log out alone: rongo
  * has no settings and no UI language to offer beside it.
+ *
+ * The index status sits in the menu, over Log out: it is not worth a place
+ * on the rail that is always in sight. An index with errors is the one case
+ * that shows without opening anything, as an ochre dot on the disc, ochre
+ * being "your move".
  */
 export function AccountRow({
   email,
   admin,
+  index = null,
   onLogout,
 }: {
   email: string;
   admin: boolean;
+  /** null when there is no repo list for a status to speak about. */
+  index?: { ok: boolean; when: string } | null;
   onLogout: () => void;
 }) {
   const [open, setOpen] = useState(false);
   useMenuDismiss(open, () => setOpen(false));
+  const failing = index !== null && !index.ok;
   return (
     <div className="relative shrink-0 border-t border-border px-3 pt-2 pb-2.5">
       <button
         type="button"
-        aria-label="Account menu"
+        aria-label={failing ? "Account menu, index has errors" : "Account menu"}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -34,9 +43,12 @@ export function AccountRow({
       >
         <span
           aria-hidden="true"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#bbbaaf] text-[13px] font-semibold text-[#1d1d1b]"
+          className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#bbbaaf] text-[13px] font-semibold text-[#1d1d1b]"
         >
           {initialsFor(email)}
+          {failing && (
+            <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-ochre ring-2 ring-panel" />
+          )}
         </span>
         <span className="min-w-0 flex-1 text-left">
           <span className="block truncate text-rail">{email}</span>
@@ -52,6 +64,29 @@ export function AccountRow({
           aria-label="Account"
           className="absolute right-3 bottom-full left-3 z-30 mb-2 overflow-hidden rounded-ui border border-elevated-border bg-elevated py-1 shadow-menu"
         >
+          {index !== null && (
+            <>
+              {/* A status, not an entry: nothing to pick, so no menuitem. */}
+              <div className="mx-1 flex items-center gap-2.5 px-3 py-1.5 text-[13px] text-muted">
+                <span
+                  aria-hidden="true"
+                  className="grid h-[21px] w-[21px] shrink-0 place-items-center"
+                >
+                  <span
+                    className={
+                      "h-[7px] w-[7px] rounded-full " +
+                      (index.ok ? "bg-online" : "bg-ochre")
+                    }
+                  />
+                </span>
+                {index.ok ? "Index current" : "Index has errors"} · {index.when}
+              </div>
+              <div
+                role="separator"
+                className="mx-3.5 my-1 h-px bg-elevated-border"
+              />
+            </>
+          )}
           <button
             type="button"
             role="menuitem"
