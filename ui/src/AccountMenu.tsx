@@ -4,7 +4,7 @@ import { useMenuDismiss } from "./useMenuDismiss";
 
 /**
  * The rail's foot, ../loom's account row: a disc with the reader's initials,
- * the address and the role, and an up-down chevron because the menu opens
+ * the address and loom's "Unlimited Plan", and an up-down chevron because the menu opens
  * upwards. The whole row is the trigger. The menu holds Log out alone: rongo
  * has no settings and no UI language to offer beside it.
  *
@@ -12,15 +12,16 @@ import { useMenuDismiss } from "./useMenuDismiss";
  * on the rail that is always in sight. An index with errors is the one case
  * that shows without opening anything, as an ochre dot on the disc, ochre
  * being "your move".
+ *
+ * No role under the address: behind OpenShift's oauth-proxy, which sends no
+ * groups, every reader is admin, so Admin there said nothing.
  */
 export function AccountRow({
   email,
-  admin,
   index = null,
   onLogout,
 }: {
   email: string;
-  admin: boolean;
   /** null when there is no repo list for a status to speak about. */
   index?: { ok: boolean; when: string } | null;
   onLogout: () => void;
@@ -53,7 +54,7 @@ export function AccountRow({
         <span className="min-w-0 flex-1 text-left">
           <span className="block truncate text-rail">{email}</span>
           <span className="block truncate text-xs text-rail-label">
-            {admin ? "Admin" : "Member"}
+            Unlimited Plan
           </span>
         </span>
         <UpDownChevron />
@@ -109,11 +110,18 @@ export function AccountRow({
  * Up to two letters from the address's local part, split where a name is
  * usually split. "?" for the empty address the session gate falls back to
  * when /api/me could not be reached.
+ *
+ * On the cluster the address is oauth-proxy's synthetic
+ * <username>@cluster.local, and the usernames there are the person's
+ * initials already (sjh): taken whole, up to three letters.
  */
 export function initialsFor(email: string): string {
   // `?? ""`: /api/me is read as JSON, not checked field by field.
-  const local = (email ?? "").split("@")[0].trim();
+  const [head, domain = ""] = (email ?? "").split("@");
+  const local = head.trim();
   if (local === "") return "?";
+  if (domain.trim().toLowerCase() === "cluster.local")
+    return local.slice(0, 3).toUpperCase();
   return local
     .split(/[._\-+\s]+/)
     .filter(Boolean)
