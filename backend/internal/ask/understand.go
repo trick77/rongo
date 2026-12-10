@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -181,17 +182,42 @@ func (u *Understanding) standingOnly(question string) bool {
 // curls, an ellipsis typed as one character, and spacing.
 var markerFold = strings.NewReplacer("’", "'", "‘", "'", "`", "'", "…", "...")
 
+// lastingWords are the words that say an instruction lasts, in the
+// languages readers write. A marker must hold one: quoting the question is
+// not enough, because the model quotes whatever it judged — "Doch das ist
+// in den quellen!" came back with a marker of its own words and was kept
+// as a rule, as were four more corrections and repository pointers in one
+// thread. A phrasing missing here keeps no rule, the answer still runs: add
+// the word and a case to TestKeptRule_everyMarkerThePromptShowsLasts.
+var lastingWords = []string{
+	"never", "always", "anymore", "any more", "from now on", "ever again",
+	"stop", "going forward", "from here on", "in future", "in the future",
+	"nie", "niemals", "nie wieder", "nie mehr", "nicht mehr", "immer", "ab jetzt",
+	"ab sofort", "künftig", "zukünftig", "in zukunft", "fortan", "von nun an",
+	"jamais", "toujours", "désormais", "dorénavant", "à partir de maintenant",
+	"sempre", "mai più", "d'ora in poi", "d'ora in avanti", "d'ora innanzi",
+	"以后", "今后", "从现在起", "永远", "再也", "不要再", "今後", "これから", "二度と", "いつも", "常に",
+}
+
+// foldMarker is the form a question and a marker are compared in: case,
+// the curled apostrophe, the one-character ellipsis and spacing forgiven.
+func foldMarker(s string) string {
+	return strings.Join(strings.Fields(markerFold.Replace(strings.ToLower(s))), " ")
+}
+
 // saysItLasts reports whether marker is words of the question, in its
-// order. A marker may be a pattern the prompt showed — "don't ... anymore",
-// "ne ... plus jamais" — whose parts must each stand in the question, one
-// after the other; a marker of nothing but dots is no marker. Whole words
-// only: "ab" inside "ablaufs" is not the reader saying anything lasts.
+// order, and holds one of lastingWords. A marker may be a pattern the
+// prompt showed — "don't ... anymore", "ne ... plus jamais" — whose parts
+// must each stand in the question, one after the other; a marker of nothing
+// but dots is no marker. Whole words only: "ab" inside "ablaufs" is not the
+// reader saying anything lasts.
 func saysItLasts(question, marker string) bool {
-	norm := func(s string) string {
-		return strings.Join(strings.Fields(markerFold.Replace(strings.ToLower(s))), " ")
+	m := foldMarker(marker)
+	if !slices.ContainsFunc(lastingWords, func(w string) bool { return wordIndex(m, w) >= 0 }) {
+		return false
 	}
-	q, found := norm(question), false
-	for _, part := range strings.Split(norm(marker), "...") {
+	q, found := foldMarker(question), false
+	for _, part := range strings.Split(m, "...") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
