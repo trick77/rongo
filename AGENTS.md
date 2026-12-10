@@ -12,6 +12,7 @@ Numbers: `docs/measurements/`; bullet cites one → read it before overturning.
 - Commit subjects + PR titles: Go style `area: what`, gated by ship; release notes list them by area.
 - Env config: malformed refuses to start; empty = default.
 - Database: read `docs/schema.md` first; regenerate per its header. `TestSchemaDoc` fails on migrations, model.go struct docs (first paragraph), `Table:` lines, `Table: -` fields; skips table-bound fields, never checks a real column.
+- Thread URL posted → `scripts/thread.sh`. Token: sandbox secret prompt, never chat.
 
 ## Locked (change needs agreement)
 - Pure-Go SQLite: ncruces + sqlite-vec wasm bindings + FTS5, as peeq/loom. Pair bumps by hand, together (`ship.yaml`).
