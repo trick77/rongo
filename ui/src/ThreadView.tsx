@@ -55,11 +55,6 @@ export type ThreadActions = {
   onChoose: (i: number, idx: number) => void;
   // The too-broad panel's move: the repositories the reader picked off it.
   onNarrow: (i: number, repos: string[]) => void;
-  // Opens the stats pane on this turn. The pill used to unfold a table here;
-  // it now opens the pane, which holds the same ledger and everything the
-  // table had nowhere to put — what was cached, how long each call took, and
-  // what filled the answer's context.
-  onOpenStats: (i: number) => void;
 };
 
 type ThreadViewProps = {

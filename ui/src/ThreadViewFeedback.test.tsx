@@ -16,7 +16,6 @@ const actions: ThreadActions = {
   onFollowup: () => {},
   onChoose: () => {},
   onNarrow: () => {},
-  onOpenStats: () => {},
 };
 
 function answered(question: string, id: number): Turn {
