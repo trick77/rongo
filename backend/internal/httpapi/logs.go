@@ -54,8 +54,55 @@ const threadLogLimit = 500
 type threadLog struct {
 	Thread   threads.Thread    `json:"thread"`
 	Messages []threads.Message `json:"messages"`
+	// Sources is what each turn's answer was written from and why each piece
+	// was there. The trace counts hits and references; only this says which
+	// one a cited helper was: "reference:isNachUvivStart" or "hit".
+	Sources  []loggedSource    `json:"sources"`
 	Feedback *threads.Feedback `json:"feedback"`
 	Logs     logstore.Page     `json:"logs"`
+}
+
+// loggedSource is one recorded source of the turn with that ordinal. Marker
+// is the citation that names exactly these lines, 0 when none does.
+type loggedSource struct {
+	Ordinal   int    `json:"ordinal"`
+	Marker    int    `json:"marker,omitempty"`
+	Repo      string `json:"repo"`
+	Path      string `json:"path,omitempty"`
+	StartLine int    `json:"start_line,omitempty"`
+	EndLine   int    `json:"end_line,omitempty"`
+	Symbol    string `json:"symbol,omitempty"`
+	SHA       string `json:"sha,omitempty"`
+	Reason    string `json:"reason"`
+	Hop       int    `json:"hop"`
+}
+
+// loggedSources reads every message's recorded basis, matched to its
+// citations by repository, path and lines.
+func (s *Server) loggedSources(ctx context.Context, subject string, msgs []threads.Message) ([]loggedSource, error) {
+	out := []loggedSource{}
+	for _, m := range msgs {
+		refs, err := s.deps.Threads.SourceRefs(ctx, subject, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range refs {
+			l := loggedSource{Ordinal: m.Ordinal, Repo: r.Repo, Path: r.Path, StartLine: r.StartLine,
+				EndLine: r.EndLine, Symbol: r.Symbol, Reason: r.Reason, Hop: r.Hop}
+			if r.IsCommit() {
+				l.SHA = r.SHA
+			}
+			for _, c := range m.Citations {
+				if c.Repo == r.Repo && c.Path == r.Path && c.StartLine == r.StartLine && c.EndLine == r.EndLine &&
+					(!r.IsCommit() || c.SHA == r.SHA) {
+					l.Marker = c.Marker
+					break
+				}
+			}
+			out = append(out, l)
+		}
+	}
+	return out, nil
 }
 
 // handleLogThread answers the log token alone: no session, not even an
@@ -100,6 +147,10 @@ func (s *Server) handleLogThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	priceUsage(out.Messages)
+	if out.Sources, err = s.loggedSources(ctx, subject, out.Messages); err != nil {
+		serverError(w, r, "read thread sources failed", err)
+		return
+	}
 	fb, rated, err := s.deps.Threads.Feedback(ctx, subject, id)
 	if err != nil {
 		serverError(w, r, "read feedback failed", err)
