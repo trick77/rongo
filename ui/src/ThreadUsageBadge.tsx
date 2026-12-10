@@ -1,4 +1,4 @@
-import { money, tokens, type ThreadTotal } from "./turns";
+import { tokens, type ThreadTotal } from "./turns";
 
 /**
  * The whole thread's figure beside the title: the app's header and the shared
@@ -25,7 +25,10 @@ export default function ThreadUsageBadge({
       {total.cost != null && (
         <>
           <span className="mx-1.5 opacity-50">·</span>
-          <span className="text-muted">{money(total.cost)}</span>
+          {/* Two places, never money()'s third below a dollar: a running
+              total at the head is read at a glance; the stats keep the
+              finer figure. */}
+          <span className="text-muted">${total.cost.toFixed(2)}</span>
         </>
       )}
     </>

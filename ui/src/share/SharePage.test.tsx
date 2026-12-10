@@ -111,7 +111,8 @@ describe("SharePage", () => {
 
     const badge = screen.getByLabelText("Thread usage");
     expect(badge.textContent).toContain("3,410 tok");
-    expect(badge.textContent).toContain("$0.004");
+    expect(badge.textContent).toContain("$0.00");
+    expect(badge.textContent).not.toContain("$0.004");
   });
 
   it("shows tokens only when the server sends no cost", async () => {
