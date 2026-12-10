@@ -775,8 +775,11 @@ func (g *Gatherer) referenced(ctx context.Context, from Source) ([]Source, error
 // private helper beside the method that calls it is the same file, and
 // excluding the whole file left it unreachable: a release check was a hit,
 // the date rule it calls sat three methods below, and the answer said the
-// logic was not among the sources. Only what the lines CALL lands — a
-// sibling nothing mentions stays out, which is what keeps this from being the
+// logic was not among the sources. Only what the lines NAME lands, under the
+// same selectivity ceiling as any other file: a method, but also a constant,
+// a type or a field. Not narrowed to callables on purpose: the date a rule
+// compares against is as often a constant beside it as a helper. A sibling
+// nothing mentions stays out, which is what keeps this from being the
 // whole-file reading measured off (2026-09-11-arms-after-the-crossing.md).
 // The zero value is no near side.
 type nearSide struct {
