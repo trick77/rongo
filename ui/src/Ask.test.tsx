@@ -2044,7 +2044,7 @@ async function askInto(
 }
 
 describe("Ask, the edges of the reading column", () => {
-  it("fades the head against the column and the foot against the composer", () => {
+  it("fades the head against the column and the foot against the composer", async () => {
     const { container } = render(<Ask />);
 
     const head = container.querySelector(".bg-gradient-to-b") as HTMLElement;
@@ -2078,6 +2078,11 @@ describe("Ask, the edges of the reading column", () => {
     expect(scroll.contains(form)).toBe(true);
     expect(form.className).toContain("sticky");
     expect(form.className).toContain("bottom-0");
+    // On the unasked question nothing passes under the composer, and the
+    // strip would dim the centred welcome right above it.
+    expect(container.querySelector(".bg-gradient-to-t")).toBeNull();
+    pushableStream();
+    await askInto(container);
     const foot = container.querySelector(".bg-gradient-to-t") as HTMLElement;
     expect(foot.getAttribute("aria-hidden")).toBe("true");
     expect(foot.className).toContain("bottom-full");
@@ -2534,7 +2539,9 @@ describe("Ask, the composer on a phone", () => {
   it("gives both fields 16px on a touch screen", () => {
     render(<Ask />);
     const box = screen.getByLabelText("Question");
-    expect(box.className).toContain("pointer-coarse:text-base");
+    // 16px at every width now, ../loom's composer text, so the touch screen
+    // needs no variant of its own.
+    expect(box.className).toContain("text-base/");
     // An inline fontSize would out-specify the variant and put the zoom back.
     // (The textarea does carry an inline height — that is the autosize.)
     expect((box as HTMLTextAreaElement).style.fontSize).toBe("");
