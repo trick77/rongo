@@ -251,16 +251,22 @@ func (p *Pipeline) Run(ctx context.Context, question string, audience Audience, 
 	if err != nil {
 		return Answer{}, nil, err
 	}
-	// A rule the reader gave no word for is not even offered. A turn that
-	// was ONLY that rule is a request about this answer's form ("zeichne ein
-	// diagramm des ablaufs"), so a rework — and the guard below makes it an
-	// ordinary question on a first turn.
+	// A rule the reader gave no word for is not even offered. What a turn
+	// that was ONLY that rule becomes depends on the marker. None at all: a
+	// request about this answer's form ("zeichne ein diagramm des ablaufs"),
+	// so a rework — and the guard below makes it an ordinary question on a
+	// first turn. A marker the question does not hold, paraphrased: a
+	// correction ("Doch das ist in den quellen!") that wants a new search,
+	// where a rework would restate the disputed answer from its own sources.
 	rule := u.Memory
 	if u.standingOnly(question) {
 		slog.Info("instruction not offered: the marker is not the reader's words", "thread", llm.ThreadID(ctx),
 			"memory", rule, "marker", u.MemoryMarker)
 		if u.Intent == IntentMemory && u.Directive().Empty() {
 			u.Intent = IntentRework
+			if strings.TrimSpace(u.MemoryMarker) != "" {
+				u.Intent = ""
+			}
 		}
 	}
 	// A rework the guard refuses is an ordinary question from here on, in
