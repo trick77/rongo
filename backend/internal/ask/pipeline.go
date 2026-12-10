@@ -250,15 +250,19 @@ func (p *Pipeline) Run(ctx context.Context, question string, audience Audience, 
 		return Answer{}, nil, err
 	}
 	// A rule the reader gave no word for is not kept. A turn that was ONLY
-	// that rule asked for something about the answer and nothing of the
-	// code: the previous answer in another form, which is a rework — and
-	// the guard below makes it an ordinary question on a first turn.
+	// that rule runs as an ordinary question, never a rework: the dropped
+	// rules were corrections — "Doch das ist in den quellen!", "es ist in
+	// <repo> umgesetzt" — that want a new search, and a rework restates the
+	// old answer from the old sources. The search is not blind: the previous
+	// question is its own lane, a repository the question names restricts it.
+	// A form request the gate called a rule ("zeichne ein diagramm") pays
+	// for that with a search where a rework would have done.
 	rule := u.Memory
 	if u.standingOnly(question) {
 		slog.Info("instruction not kept: no word of the reader's says it lasts", "thread", llm.ThreadID(ctx),
 			"memory", rule, "marker", u.MemoryMarker)
 		if u.Intent == IntentMemory && u.Directive().Empty() {
-			u.Intent = IntentRework
+			u.Intent = ""
 		}
 	}
 	// A rework the guard refuses is an ordinary question from here on, in
