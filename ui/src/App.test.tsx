@@ -1011,3 +1011,110 @@ describe("App, the header's thread menu", () => {
     ).toBeTruthy();
   });
 });
+
+// ../loom's Share at the head's far end: the link is the thing most often
+// reached for on an open thread, so it is one click rather than two.
+describe("App, the header's Share", () => {
+  it("is absent on the unasked question and last in the head on an open thread", async () => {
+    atPath("/new");
+    apiFetch(oneThread, oneTurn);
+    const { unmount } = render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await screen.findByRole("heading", { level: 1 });
+    expect(
+      within(screen.getByRole("banner")).queryByRole("button", {
+        name: /^Share/,
+      }),
+    ).toBeNull();
+    unmount();
+
+    atPath("/thread/" + addr);
+    apiFetch(oneThread, oneTurn);
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await screen.findByText(/Through a job/);
+    const banner = screen.getByRole("banner");
+    const share = within(banner).getByRole("button", { name: "Share thread" });
+    expect(share.textContent).toBe("Share");
+    const buttons = within(banner).getAllByRole("button");
+    expect(buttons[buttons.length - 1]).toBe(share);
+  });
+
+  it("follows the thread figure, which still opens the stats", async () => {
+    atPath("/thread/" + addr);
+    const priced = [
+      {
+        ...oneTurn[0],
+        usage: {
+          calls: [],
+          prompt_tokens: 20000,
+          completion_tokens: 5916,
+          total_tokens: 25916,
+          cost_usd: 0.0137,
+        },
+      },
+    ];
+    apiFetch(oneThread, priced);
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await screen.findByText(/Through a job/);
+    const banner = screen.getByRole("banner");
+    const figure = within(banner).getByRole("button", {
+      name: "Thread token stats",
+    });
+    expect(figure.textContent).toContain("$0.01");
+    const share = within(banner).getByRole("button", { name: "Share thread" });
+    expect(
+      figure.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.click(figure);
+    expect(
+      await screen.findByRole("dialog", { name: "Token stats" }),
+    ).toBeTruthy();
+  });
+
+  it("reads Shared on a thread that has a link", async () => {
+    atPath("/thread/" + addr);
+    apiFetch([{ ...oneThread[0], shared: true }], oneTurn);
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await screen.findByText(/Through a job/);
+    const share = within(screen.getByRole("banner")).getByRole("button", {
+      name: "Shared, manage sharing",
+    });
+    expect(share.textContent).toBe("Shared");
+  });
+
+  it("opens the share dialog on the open thread", async () => {
+    atPath("/thread/" + addr);
+    const mock = apiFetch(oneThread, oneTurn);
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await screen.findByText(/Through a job/);
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Share thread",
+      }),
+    );
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(mock).toHaveBeenCalledWith("/api/shares");
+  });
+});
