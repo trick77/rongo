@@ -5,8 +5,9 @@ import { tokens, type ThreadTotal } from "./turns";
  * page draw the same one, so a restyle lands in both or neither.
  *
  * Out of sight below sm: the running total beside a serif title does not fit
- * 360px. In the app the same figure is one click from every turn's own pill;
- * on a shared page there is no pill at all, and a phone reader goes without.
+ * 360px. In the app every turn's pill shows its cost there instead, and the
+ * thread's sum is one click away; on a shared page there is no pill at all,
+ * and a phone reader goes without.
  *
  * `onOpen` is what separates the two callers. The app passes it and the badge
  * becomes the way into the thread's stats; the shared page passes none and it

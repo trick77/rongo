@@ -349,11 +349,13 @@ function TurnAttempt({
                       }
                     >
                       {tokens(turn.usage.total_tokens)}
+                      {/* The cost only below sm, where the head's figure
+                          is out of sight; from sm on the head shows it. */}
                       {turn.usage.cost_usd != null && (
-                        <>
+                        <span className="inline-flex items-center gap-1.5 sm:hidden">
                           <span className="opacity-50">·</span>
                           {money(turn.usage.cost_usd)}
-                        </>
+                        </span>
                       )}
                     </button>
                   )}
