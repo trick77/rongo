@@ -448,6 +448,21 @@ func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
 		}
 		retryHead = &head
 		headID = head.Head()
+		// Another attempt at a turn that was only an instruction is the
+		// reader's No asked as a question, whatever the page sent: a retry
+		// rebuilt from the record carries no no_memory, and offering the
+		// declined rule again would answer the question with the card.
+		if !req.NoMemory {
+			first := head
+			if headID != head.ID {
+				first, ok, err = s.deps.Threads.Message(ctx, u.Subject, headID)
+				if err != nil {
+					serverError(w, r, "resolve head message failed", err)
+					return
+				}
+			}
+			req.NoMemory = ok && first.Instruction
+		}
 	}
 
 	// The reader's standing instructions, read once here: the understanding
