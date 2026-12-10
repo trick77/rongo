@@ -162,6 +162,7 @@ type fakeAsker struct {
 	// deployment keeps none).
 	proposal   *memory.Proposal
 	offered    bool
+	resolved   memory.Proposal
 	memoryRows []memory.Row
 	memoryOn   bool
 
@@ -197,10 +198,11 @@ func (f *fakeAsker) Run(ctx context.Context, _ string, aud ask.Audience, lang as
 	f.memoryRows = memory.From(ctx).Rows()
 	f.offered = false
 	if f.proposal != nil && ev.OnProposal != nil {
-		if err := ev.OnProposal(*f.proposal); err != nil {
+		resolved, err := ev.OnProposal(*f.proposal)
+		if err != nil {
 			return ask.Answer{}, nil, err
 		}
-		f.offered = true
+		f.offered, f.resolved = true, resolved
 	}
 	if f.clarification != nil {
 		return ask.Answer{}, f.clarification, nil

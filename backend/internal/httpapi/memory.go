@@ -99,17 +99,24 @@ type wireMemory struct {
 // outlives the request, so the card is there even when the reader closed the
 // tab before the answer. turn is the request's context, read only to tell a
 // thread deleted mid-turn from a write that really failed (recordFailed).
-func (s *Server) onProposal(turn, record context.Context, messageID int64, send func(string, any)) func(memory.Proposal) error {
+//
+// The scope is resolved first, against the index, the way Remember will
+// store it; what comes back is the offer as the card shows it.
+func (s *Server) onProposal(turn, record context.Context, messageID int64, send func(string, any)) func(memory.Proposal) (memory.Proposal, error) {
 	if s.deps.Memory == nil {
 		return nil
 	}
-	return func(p memory.Proposal) error {
+	return func(p memory.Proposal) (memory.Proposal, error) {
+		p, err := s.deps.Memory.ResolveScope(turn, p)
+		if err != nil {
+			return memory.Proposal{}, err
+		}
 		if err := s.deps.Threads.SetProposal(record, messageID, p); err != nil {
 			recordFailed(turn, "record memory proposal failed", err)
-			return err
+			return memory.Proposal{}, err
 		}
 		send("memory_proposal", p)
-		return nil
+		return p, nil
 	}
 }
 

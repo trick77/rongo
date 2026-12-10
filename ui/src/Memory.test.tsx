@@ -326,6 +326,7 @@ describe("memory in the thread", () => {
       replaced: [],
       removed: [],
       alone: true,
+      scopeDropped: "",
     });
     expect(t.instruction).toBe(true);
   });

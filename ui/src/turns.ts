@@ -158,6 +158,9 @@ export type TurnProposal = {
   removed: string[];
   // The turn was only this instruction: No asks it as a question.
   alone: boolean;
+  // A scope the reader named that the index does not carry: Remember would
+  // keep the rule for everywhere, and the card says so first.
+  scopeDropped: string;
   // Why the last Remember was refused (a full memory), shown on the card.
   error?: string;
 };
@@ -314,6 +317,7 @@ export type Message = {
     replaced?: string[];
     removed?: string[];
     alone?: boolean;
+    scope_dropped?: string;
   } | null;
   // A turn that was only a standing instruction, nothing asked.
   instruction?: boolean;
@@ -406,6 +410,7 @@ export function toProposal(p: any): TurnProposal {
     replaced: p?.replaced ?? [],
     removed: p?.removed ?? [],
     alone: p?.alone === true,
+    scopeDropped: p?.scope_dropped ?? "",
   };
 }
 

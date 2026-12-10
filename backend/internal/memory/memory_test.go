@@ -391,6 +391,25 @@ func TestPropose_namesTheReadersRulesItWouldReplaceAndDropsTheRest(t *testing.T)
 	}
 }
 
+// TestResolveScope_saysBeforeTheReaderDecidesWhereTheRuleWouldHold: the card
+// must name the scope Add will store, or say the rule would hold everywhere.
+func TestResolveScope_saysBeforeTheReaderDecidesWhereTheRuleWouldHold(t *testing.T) {
+	s := NewStore(testDB(t))
+	ctx := context.Background()
+	got, err := s.ResolveScope(ctx, Proposal{Text: "Skip tests.", Scope: "SHOP"})
+	if err != nil || got.Scope != "shop" || got.ScopeDropped != "" {
+		t.Fatalf("known = %+v, %v", got, err)
+	}
+	got, err = s.ResolveScope(ctx, Proposal{Text: "Skip tests.", Scope: " warehouse "})
+	if err != nil || got.Scope != "" || got.ScopeDropped != "warehouse" {
+		t.Fatalf("unknown = %+v, %v", got, err)
+	}
+	got, err = s.ResolveScope(ctx, Proposal{Text: "Skip tests."})
+	if err != nil || got.Scope != "" || got.ScopeDropped != "" {
+		t.Fatalf("none = %+v, %v", got, err)
+	}
+}
+
 // TestAdd_survivesAWriterOnAnotherConnection: the title goroutine writes the
 // thread's title while a rule is being kept. A transaction that opened with
 // a read held a stale snapshot and its INSERT failed at once with "database

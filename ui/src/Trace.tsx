@@ -408,6 +408,7 @@ function Detail({ step, detail }: { step: string; detail: StepDetail }) {
       }
       const offered = str(detail.memory);
       const scope = str(detail.scope);
+      const unindexed = str(detail.scope_dropped);
       const replaced = strs(detail.replaced);
       const removed = strs(detail.removed);
       return (
@@ -420,6 +421,13 @@ function Detail({ step, detail }: { step: string; detail: StepDetail }) {
                 <>
                   {" "}
                   <span className="trace-k">for</span> {scope}
+                </>
+              )}
+              {unindexed && (
+                <>
+                  {" "}
+                  <span className="trace-k">everywhere:</span> {unindexed} is
+                  not indexed
                 </>
               )}
             </>

@@ -100,8 +100,10 @@ type Events struct {
 	// understanding read out of the question: stored on the turn, drawn as a
 	// card under it. Nothing is kept until the reader says so. Nil means
 	// nothing is offered — a "No" asked again, a resume — and a question that
-	// was only an instruction runs as a question.
-	OnProposal func(p memory.Proposal) error
+	// was only an instruction runs as a question. Returns the offer as the
+	// reader is shown it — the scope resolved against the index — which is
+	// what the turn's own answer then words.
+	OnProposal func(p memory.Proposal) (memory.Proposal, error)
 }
 
 func (e Events) detail(step string, d map[string]any) {

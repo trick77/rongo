@@ -50,6 +50,12 @@ export default function MemoryProposal({
               )}
             </p>
           )}
+          {keeps && proposal.scopeDropped && (
+            <p className="m-0 mt-1 text-faint">
+              {proposal.scopeDropped} is not indexed, so it would apply
+              everywhere
+            </p>
+          )}
           {proposal.replaced.length > 0 && (
             <p className="m-0 mt-1 text-faint">
               replaces {proposal.replaced.map((r) => `"${r}"`).join(", ")}

@@ -69,18 +69,49 @@ func TestUnderstand_readsTheMemoryFieldsToleratingStringIds(t *testing.T) {
 }
 
 // proposals is an OnProposal that records what it was offered.
-func proposals(got *[]memory.Proposal) func(memory.Proposal) error {
-	return func(p memory.Proposal) error {
+func proposals(got *[]memory.Proposal) func(memory.Proposal) (memory.Proposal, error) {
+	return func(p memory.Proposal) (memory.Proposal, error) {
 		*got = append(*got, p)
-		return nil
+		return p, nil
 	}
 }
 
 // refuseProposal is an OnProposal for a turn that must offer nothing.
-func refuseProposal(t *testing.T) func(memory.Proposal) error {
-	return func(p memory.Proposal) error {
+func refuseProposal(t *testing.T) func(memory.Proposal) (memory.Proposal, error) {
+	return func(p memory.Proposal) (memory.Proposal, error) {
 		t.Fatalf("offered %+v", p)
-		return nil
+		return p, nil
+	}
+}
+
+// failProposal is an OnProposal whose store refused the offer.
+func failProposal(memory.Proposal) (memory.Proposal, error) {
+	return memory.Proposal{}, errors.New("disk")
+}
+
+// TestPipeline_theAnswerSaysWhereTheOfferedRuleWouldHold: the caller resolves
+// the scope against the index before the reader decides; the templated
+// answer reads the resolved offer, so a scope the index lacks is said now,
+// not discovered after Remember.
+func TestPipeline_theAnswerSaysWhereTheOfferedRuleWouldHold(t *testing.T) {
+	reply := `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
+		"memory":"Skip the tests.","memory_marker":"ab jetzt","memory_scope":"warehouse"}`
+	c := twoStepUpstream(t, reply)
+	p := newTestPipeline(t, withUpstream(c))
+	ev := Events{OnProposal: func(pr memory.Proposal) (memory.Proposal, error) {
+		if pr.Scope != "warehouse" {
+			t.Fatalf("the model's scope did not reach the caller: %+v", pr)
+		}
+		pr.Scope, pr.ScopeDropped = "", "warehouse"
+		return pr, nil
+	}}
+
+	answer, _, err := p.Run(withMemory(), "Ab jetzt ohne Tests im warehouse.", AudienceBA, LanguageEN, Thread{}, ev)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !strings.Contains(answer.Text, `"warehouse" is indexed`) || strings.Contains(answer.Text, "apply to warehouse") {
+		t.Fatalf("text = %q", answer.Text)
 	}
 }
 
@@ -371,7 +402,7 @@ func TestPipeline_aProposalThatCouldNotBeStoredFailsATurnThatWasOnlyIt(t *testin
 				detail = d
 			}
 		},
-		OnProposal: func(memory.Proposal) error { return errors.New("disk") },
+		OnProposal: failProposal,
 	}
 	if _, _, err := p.Run(withMemory(), "Nie wieder Flowcharts.", AudienceBA, LanguageEN, Thread{}, ev); err == nil || !strings.Contains(err.Error(), "disk") {
 		t.Fatalf("err = %v", err)
@@ -395,7 +426,7 @@ func TestPipeline_aProposalThatCouldNotBeStoredBesideAQuestionIsATraceLine(t *te
 				detail = d
 			}
 		},
-		OnProposal: func(memory.Proposal) error { return errors.New("disk") },
+		OnProposal: failProposal,
 	}
 
 	answer, _, err := p.Run(withMemory(), "How does f work, and never show me flowcharts again?", AudienceBA, LanguageEN, Thread{}, ev)
@@ -491,6 +522,10 @@ func TestProposalAnswer_everyLanguageHasEveryLine(t *testing.T) {
 		Removed:  []string{"Keep it short."},
 	}
 	for _, lang := range []Language{LanguageEN, LanguageDE, LanguageFR, LanguageIT} {
+		dropped := ProposalAnswer(lang, memory.Proposal{Text: "Skip the tests.", ScopeDropped: "warehouse"})
+		if !strings.Contains(dropped, `"warehouse"`) || strings.Contains(dropped, "ß") {
+			t.Errorf("%s: dropped = %q", lang, dropped)
+		}
 		text := ProposalAnswer(lang, p)
 		for _, want := range []string{`"Never draw flowchart diagrams"`, `"Always draw one"`, `"Keep it short"`, "shop"} {
 			if !strings.Contains(text, want) {

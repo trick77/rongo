@@ -191,6 +191,7 @@ describe("applyEvent", () => {
       replaced: ["Answer at length."],
       removed: [],
       alone: true,
+      scopeDropped: "",
     });
     expect(t.instruction).toBe(true);
     expect(t.memory).toBeNull();
@@ -203,6 +204,15 @@ describe("applyEvent", () => {
       1,
     );
     expect(beside.instruction).toBe(false);
+    expect(beside.proposal?.scopeDropped).toBe("");
+
+    const dropped = applyEvent(
+      turn(),
+      "memory_proposal",
+      { text: "Skip the tests.", scope_dropped: "warehouse" },
+      1,
+    );
+    expect(dropped.proposal?.scopeDropped).toBe("warehouse");
   });
 
   it("takes notice, citations, follow-ups and usage as sent", () => {
