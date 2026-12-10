@@ -267,6 +267,11 @@ func TestKeptRule_readsTheMarkerTheWayTheReaderTypedIt(t *testing.T) {
 		{"Es ist in partner-security-starter umgesetzt", "umgesetzt", false},
 		{"kein memory machen sondern in partner-security-starter suchen", "kein memory", false},
 		{"Du hast schlecht geschaut", "schlecht geschaut", false},
+		// "Still" is no rule, though it holds a word that can be one.
+		{"Das ist immer noch nicht in den quellen", "immer noch", false},
+		{"ce n'est toujours pas dans les sources", "toujours pas", false},
+		// A pattern needs both its parts: "mehr" alone is "more".
+		{"zeig mehr Details", "mehr", false},
 	} {
 		got := Understanding{Memory: rule, MemoryMarker: c.marker}.KeptRule(c.question)
 		if (got != "") != c.kept {
@@ -300,6 +305,14 @@ func TestKeptRule_everyMarkerThePromptShowsLasts(t *testing.T) {
 		"これからは図を描かないで":                         "これから",
 		"from here on, keep the answers short": "from here on",
 		"going forward, leave the library out": "going forward",
+		"zeig keine Flowcharts mehr":           "keine ... mehr",
+		"ne dessine plus de diagrammes":        "ne ... plus",
+		"n'affiche plus de diagrammes":         "n'affiche plus",
+		"non disegnare più diagrammi":          "non ... più",
+		"no more flowcharts":                   "no more",
+		"stets mit Tabelle":                    "stets",
+		"zeig mir das nümme":                   "nümme",
+		"by default, answer in short":          "by default",
 	} {
 		if got := (Understanding{Memory: rule, MemoryMarker: marker}).KeptRule(question); got != rule {
 			t.Errorf("%q with marker %q: kept %q, want the rule", question, marker, got)
