@@ -44,18 +44,21 @@ func (p *Pipeline) remember(ctx context.Context, u Understanding, ev Events) (*m
 		return nil, fmt.Errorf("remember the instruction: %w", err)
 	}
 	h.Apply(added)
-	slog.Info("remembered", "thread", llm.ThreadID(ctx), "memory", added.Row.Text,
+	slog.Info("remembered", "thread", llm.ThreadID(ctx), "memory", added.Row.Text, "marker", u.MemoryMarker,
 		"scope", added.Row.Scope, "replaced", len(added.Replaced), "removed", len(added.Removed))
-	ev.detail("remembering", rememberingDetail(added))
+	ev.detail("remembering", rememberingDetail(added, u.MemoryMarker))
 	return &added, nil
 }
 
 // rememberingDetail is what the step found: the rule as stored, what it
 // replaced, what the reader forgot, and a scope the index did not carry.
-func rememberingDetail(a memory.Added) map[string]any {
+// marker is the reader's word the rule was kept on: the one thing that says
+// why it was, when a kept rule is questioned later.
+func rememberingDetail(a memory.Added, marker string) map[string]any {
 	d := map[string]any{}
 	if a.Row.ID != 0 {
 		d["memory"] = a.Row.Text
+		d["marker"] = marker
 		if a.Row.Scope != "" {
 			d["scope"] = a.Row.Scope
 		}

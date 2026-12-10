@@ -104,7 +104,7 @@ func TestPipeline_aDirectiveAloneIsRememberedAndAnsweredWithoutAModel(t *testing
 	if strings.Join(steps, ",") != "understanding,remembering" {
 		t.Fatalf("steps = %v", steps)
 	}
-	if d := details["remembering"]; d["memory"] != "Never draw flowchart diagrams." {
+	if d := details["remembering"]; d["memory"] != "Never draw flowchart diagrams." || d["marker"] != "nie wieder" {
 		t.Fatalf("remembering detail = %v", d)
 	}
 	// The holder was updated in place: the old rule went, the new one leads.
@@ -260,6 +260,13 @@ func TestKeptRule_readsTheMarkerTheWayTheReaderTypedIt(t *testing.T) {
 		// spaces has no word boundary to ask for.
 		{"'never' mention lerb-chooser-ui", "never", true},
 		{"以后都不要提这个", "以后都", true},
+		// The second incident: a quote of the question that says nothing
+		// lasts is the model's judgement, not the reader's word.
+		{"Doch das ist in den quellen!", "in den quellen", false},
+		{"Doch das ist in den quellen!", "Doch", false},
+		{"Es ist in partner-security-starter umgesetzt", "umgesetzt", false},
+		{"kein memory machen sondern in partner-security-starter suchen", "kein memory", false},
+		{"Du hast schlecht geschaut", "schlecht geschaut", false},
 	} {
 		got := Understanding{Memory: rule, MemoryMarker: c.marker}.KeptRule(c.question)
 		if (got != "") != c.kept {
@@ -268,7 +275,39 @@ func TestKeptRule_readsTheMarkerTheWayTheReaderTypedIt(t *testing.T) {
 	}
 }
 
-// TestPipeline_forgettingNeedsNoMarker: "show flowcharts again" lasts by
+// TestKeptRule_everyMarkerThePromptShowsLasts: the prompt's examples are
+// what the model copies; each one, typed by a reader, must keep the rule.
+func TestKeptRule_everyMarkerThePromptShowsLasts(t *testing.T) {
+	rule := "Never draw flowchart diagrams."
+	for question, marker := range map[string]string{
+		"never draw flowcharts":                "never",
+		"always answer with a table":           "always",
+		"from now on no flowcharts":            "from now on",
+		"don't draw flowcharts anymore":        "don't ... anymore",
+		"stop drawing flowcharts":              "stop",
+		"zeichne nie wieder Flowcharts":        "nie wieder",
+		"ab jetzt keine Flowcharts":            "ab jetzt",
+		"künftig keine Flowcharts":             "künftig",
+		"désormais pas de diagrammes":          "désormais",
+		"ne dessine plus jamais de diagrammes": "ne ... plus jamais",
+		"d'ora in poi niente diagrammi":        "d'ora in poi",
+		"mai più diagrammi":                    "mai più",
+		"zeig mir nicht mehr die Flowcharts":   "nicht mehr",
+		"bitte immer mit Tabelle":              "immer",
+		"never show me flowcharts again":       "never ... again",
+		"je ne veux plus jamais voir ça":       "plus jamais",
+		"in Zukunft ohne Diagramm":             "in Zukunft",
+		"これからは図を描かないで":                         "これから",
+		"from here on, keep the answers short": "from here on",
+		"going forward, leave the library out": "going forward",
+	} {
+		if got := (Understanding{Memory: rule, MemoryMarker: marker}).KeptRule(question); got != rule {
+			t.Errorf("%q with marker %q: kept %q, want the rule", question, marker, got)
+		}
+	}
+}
+
+// TestPipeline_forgettingNeedsNoMarker:"show flowcharts again" lasts by
 // nature and carries no "from now on"; the gate is on keeping a rule, never
 // on dropping one.
 func TestPipeline_forgettingNeedsNoMarker(t *testing.T) {

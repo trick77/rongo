@@ -253,9 +253,13 @@ func (p *Pipeline) Run(ctx context.Context, question string, audience Audience, 
 	// that rule asked for something about the answer and nothing of the
 	// code: the previous answer in another form, which is a rework — and
 	// the guard below makes it an ordinary question on a first turn.
-	if u.standingOnly(question) && u.Intent == IntentMemory && u.Directive().Empty() {
-		slog.Info("instruction not kept: no word of the reader's says it lasts", "thread", llm.ThreadID(ctx))
-		u.Intent = IntentRework
+	rule := u.Memory
+	if u.standingOnly(question) {
+		slog.Info("instruction not kept: no word of the reader's says it lasts", "thread", llm.ThreadID(ctx),
+			"memory", rule, "marker", u.MemoryMarker)
+		if u.Intent == IntentMemory && u.Directive().Empty() {
+			u.Intent = IntentRework
+		}
 	}
 	// A rework the guard refuses is an ordinary question from here on, in
 	// the record too: the intent rides the scope onto the row, and a
