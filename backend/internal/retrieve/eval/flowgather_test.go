@@ -104,6 +104,9 @@ type flowGatherArm struct {
 	name        string
 	hops        int
 	noCrossings bool
+	// noSameFile is the walk before it followed a call into a helper of the
+	// source's own file.
+	noSameFile  bool
 	routeSuffix bool
 	wholeFile   int
 	rerank      bool
@@ -139,6 +142,7 @@ func TestFlowGathered(t *testing.T) {
 		{name: "search only", hops: 0, noCrossings: true},
 		{name: "symbol walk", hops: deployed.MaxHops, noCrossings: true},
 		{name: "symbol walk + crossings (the product)", hops: deployed.MaxHops},
+		{name: "symbol walk + crossings, no same-file helper", hops: deployed.MaxHops, noSameFile: true},
 		{name: "symbol walk + crossings, route suffix matching", hops: deployed.MaxHops, routeSuffix: true},
 		{name: "symbol walk + crossings + whole file", hops: deployed.MaxHops, wholeFile: 1500},
 	}
@@ -154,6 +158,9 @@ func TestFlowGathered(t *testing.T) {
 		arms = append(arms, flowGatherArm{
 			name: fmt.Sprintf("short-gate rerank over %d, %d-rune excerpts + symbol walk + crossings", rr.Pool, rr.Excerpt),
 			hops: deployed.MaxHops, rerank: true,
+		}, flowGatherArm{
+			name: fmt.Sprintf("short-gate rerank over %d, %d-rune excerpts + symbol walk + crossings, no same-file helper", rr.Pool, rr.Excerpt),
+			hops: deployed.MaxHops, rerank: true, noSameFile: true,
 		})
 		// The gap arms, on both hit lists: the pass reads what was gathered,
 		// so what it is worth depends on what the search put in front of it.
@@ -223,7 +230,7 @@ func TestFlowGathered(t *testing.T) {
 			hitsFor = rerankedHits
 		}
 		opts := ask.GatherOptions{MaxHops: arm.hops, TokenBudget: deployed.TokenBudget,
-			NoCrossings: arm.noCrossings, RouteSuffix: arm.routeSuffix, WholeFileTokens: arm.wholeFile}
+			NoCrossings: arm.noCrossings, NoSameFile: arm.noSameFile, RouteSuffix: arm.routeSuffix, WholeFileTokens: arm.wholeFile}
 		g := ask.NewGatherer(db, opts)
 		if arm.gap {
 			g = evalGatherer(t, db, opts, gapClient)

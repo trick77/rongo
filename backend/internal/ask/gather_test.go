@@ -317,6 +317,16 @@ func TestGather_followsACallIntoAHelperOfTheSameFile(t *testing.T) {
 	if unused {
 		t.Errorf("sources = %v, want the helper nothing calls left out", symbolsOf(got))
 	}
+
+	// The harness arm without it is the walk as it was.
+	got, err = NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 10000, NoSameFile: true}).
+		Gather(context.Background(), []retrieve.Hit{hitFor(t, db, hitID)})
+	if err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+	if len(got) != 1 {
+		t.Errorf("NoSameFile: sources = %v, want the hit alone", symbolsOf(got))
+	}
 }
 
 func symbolsOf(sources []Source) []string {
