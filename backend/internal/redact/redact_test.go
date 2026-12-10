@@ -211,3 +211,41 @@ func TestSecretManifest_quotedKind(t *testing.T) {
 		t.Error("a quoted kind is still a Secret")
 	}
 }
+
+func TestSecretKey(t *testing.T) {
+	for key, want := range map[string]bool{
+		"token": true, "password": true, "db.password": true, "client_secret": true, "api_key": true,
+		"X-Api-Key": true, "apiKey": true, "credential": true,
+		"tokens": false, "max_tokens": false, "token_count": false, "token_env": false, "token_auth": false,
+		"repo": false, "err": false,
+	} {
+		if got := SecretKey(key); got != want {
+			t.Errorf("SecretKey(%q) = %v, want %v", key, got, want)
+		}
+	}
+}
+
+func TestText(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"plain text stays", "repo indexed in 2.5s", "repo indexed in 2.5s"},
+		{"a word after bearer stays", "token_auth bearer sends no username", "token_auth bearer sends no username"},
+		{"url credentials", "clone https://svc:hunter2@git.example.invalid/a.git: exit 128",
+			"clone https://<redacted>@git.example.invalid/a.git: exit 128"},
+		{"bearer header", "upstream said Authorization: Bearer abcdefghij0123456789.xyz then closed",
+			"upstream said Authorization: <redacted> then closed"},
+		{"basic header", "Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: <redacted>"},
+		{"jwt", "id_token eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.c2ln rejected",
+			"id_token <redacted> rejected"},
+		{"keyed value", `upstream body {"api_key":"k-not-real-1234"}`, `upstream body {"api_key":"<redacted>"}`},
+		{"github token", "token ghp_" + strings.Repeat("a1", 18) + " refused", "token <redacted> refused"},
+		{"hyphenated sk key", "x-api-key: sk-ant-api03-" + strings.Repeat("Zx9", 10), "x-api-key: <redacted>"},
+		{"sk word stays", "sk-learn", "sk-learn"},
+		{"aws key id", "AKIA" + strings.Repeat("AB12", 4), "<redacted>"},
+		{"pem header", "-----BEGIN RSA PRIVATE KEY-----", "<redacted>"},
+	}
+	for _, c := range cases {
+		if got := Text(c.in); got != c.want {
+			t.Errorf("%s: Text(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}
