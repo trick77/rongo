@@ -100,6 +100,10 @@ type Threads interface {
 	// SetMemory records the standing instruction a turn saved, so its chip
 	// and undo survive a reload.
 	SetMemory(ctx context.Context, messageID, memoryID int64) error
+	// SetProposal records the rule a turn offers to keep; TakeProposal is the
+	// reader deciding it, once, on a message of theirs.
+	SetProposal(ctx context.Context, messageID int64, p memory.Proposal) error
+	TakeProposal(ctx context.Context, subject string, messageID int64) (memory.Proposal, bool, error)
 	Sources(ctx context.Context, subject string, messageID int64) (sources []ask.Source, total int, err error)
 	// SourceRefs is what an answer's basis is, without the text: one read of
 	// the database, where Sources reads every file from git.
@@ -273,9 +277,12 @@ func (s *Server) routes() {
 
 	// The reader's standing instructions: listed on the Memory page, deleted
 	// there or by the undo under the answer that saved one. Written only
-	// through chat, so there is no POST.
+	// through chat — Remember on the card a turn offered — so the page has
+	// no POST of its own.
 	s.authed("GET /api/memory", s.handleMemory)
 	s.authed("DELETE /api/memory/{id}", s.handleForgetMemory)
+	s.authed("POST /api/messages/{id}/memory", s.handleAcceptMemory)
+	s.authed("DELETE /api/messages/{id}/memory", s.handleDeclineMemory)
 
 	// Making, moving and taking back a link is the owner's, so these are gated
 	// like every other thread action.

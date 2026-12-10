@@ -155,12 +155,13 @@ type fakeAsker struct {
 	// do something to the thread while it is being answered.
 	during func(ctx context.Context)
 
-	// directive, when set, is what the fake "understood" as a standing
-	// instruction and hands the handler through OnMemory before answering;
-	// remembered is what came back, and memoryRows what the handler had put
-	// on the context for the turn (nil when the deployment keeps none).
-	directive  *memory.Directive
-	remembered *memory.Added
+	// proposal, when set, is what the fake "understood" as a standing
+	// instruction and offers the handler through OnProposal before
+	// answering; offered says the handler took the offer, and memoryRows is
+	// what the handler had put on the context for the turn (nil when the
+	// deployment keeps none).
+	proposal   *memory.Proposal
+	offered    bool
 	memoryRows []memory.Row
 	memoryOn   bool
 
@@ -194,13 +195,12 @@ func (f *fakeAsker) Run(ctx context.Context, _ string, aud ask.Audience, lang as
 	}
 	f.memoryOn = memory.From(ctx) != nil
 	f.memoryRows = memory.From(ctx).Rows()
-	if f.directive != nil && ev.OnMemory != nil {
-		added, err := ev.OnMemory(*f.directive)
-		if err != nil {
+	f.offered = false
+	if f.proposal != nil && ev.OnProposal != nil {
+		if err := ev.OnProposal(*f.proposal); err != nil {
 			return ask.Answer{}, nil, err
 		}
-		f.remembered = &added
-		memory.From(ctx).Apply(added)
+		f.offered = true
 	}
 	if f.clarification != nil {
 		return ask.Answer{}, f.clarification, nil
