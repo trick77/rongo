@@ -754,22 +754,35 @@ func (g *Gatherer) referenced(ctx context.Context, from Source) ([]Source, error
 	if len(names) == 0 {
 		return nil, nil
 	}
-	out, err := g.definers(ctx, names, from.Repo, from.Repo, from.Path)
+	out, err := g.definers(ctx, names, from.Repo, nearSide{from.Repo, from.Path, from.StartLine, from.EndLine})
 	if err != nil {
 		return nil, fmt.Errorf("follow references from %s: %w", from.Path, err)
 	}
 	return out, nil
 }
 
+// nearSide is the lines the names were read from. They never define
+// themselves into their own result; the rest of their file does. A rule in a
+// private helper beside the method that calls it is the same file, and
+// excluding the whole file left it unreachable: a release check was a hit,
+// the date rule it calls sat three methods below, and the answer said the
+// logic was not among the sources. Only what the lines CALL lands — a
+// sibling nothing mentions stays out, which is what keeps this from being the
+// whole-file reading measured off (2026-09-11-arms-after-the-crossing.md).
+// The zero value is no near side.
+type nearSide struct {
+	repo, path string
+	start, end int
+}
+
 // definers finds the chunks that DEFINE any of names, under the selectivity
 // ceiling, over enabled repositories only.
 //
 // home is the repository a name is resolved in when it defines it at all:
-// see the rule below. notRepo/notPath is the file the names were read from,
-// which never defines itself into its own result. All three empty is the
-// caller that has no near side — the gap pass, which has a name and no file
-// — and then every selective definer in the corpus is an answer.
-func (g *Gatherer) definers(ctx context.Context, names []string, home, notRepo, notPath string) ([]Source, error) {
+// see the rule below. not is the lines the names were read from. Both empty
+// is the caller that has no near side — the gap pass, which has a name and
+// no file — and then every selective definer in the corpus is an answer.
+func (g *Gatherer) definers(ctx context.Context, names []string, home string, not nearSide) ([]Source, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
@@ -828,7 +841,7 @@ JOIN files f  ON f.id = s.file_id
 -- out of on rongo's own initiative.
 JOIN repo_state r ON r.name = f.repo AND r.enabled = 1
 JOIN chunks c ON c.file_id = f.id AND s.line BETWEEN c.start_line AND c.end_line
-WHERE NOT (f.repo = ? AND f.path = ?)
+WHERE NOT (f.repo = ? AND f.path = ? AND c.start_line <= ? AND c.end_line >= ?)
   AND (f.repo = ? OR s.name NOT IN (SELECT name FROM home))
 -- The path stays ahead of the repository: putting the repository first would
 -- regroup a multi-repository result by product and change which chunks the
@@ -841,7 +854,7 @@ WHERE NOT (f.repo = ? AND f.path = ?)
 -- moves on a re-index that changed no code.
 ORDER BY definers ASC, f.path, f.repo, c.ordinal, s.name`
 
-	args := append(sqlutil.Args(names), maxDefiners, home, notRepo, notPath, home)
+	args := append(sqlutil.Args(names), maxDefiners, home, not.repo, not.path, not.end, not.start, home)
 
 	rows, err := g.db.QueryContext(ctx, q, args...)
 	if err != nil {

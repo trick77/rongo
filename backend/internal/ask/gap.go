@@ -259,7 +259,7 @@ func (g *Gatherer) resolve(ctx context.Context, n GapName, sources []Source, kee
 func (g *Gatherer) symbolLandings(ctx context.Context, name string, sources []Source, keep func(Source) bool) ([]Source, error) {
 	// No home and no near side: the caller has a name and no file, so every
 	// selective definer over the enabled repositories is a candidate.
-	rows, err := g.definers(ctx, []string{name}, "", "", "")
+	rows, err := g.definers(ctx, []string{name}, "", nearSide{})
 	if err != nil {
 		return nil, err
 	}

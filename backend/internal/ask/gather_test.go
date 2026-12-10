@@ -275,6 +275,58 @@ func TestGather_followsASymbolIntoAFileTheSearchNeverReturned(t *testing.T) {
 	}
 }
 
+// TestGather_followsACallIntoAHelperOfTheSameFile is the live miss: the
+// release check was a hit, the date rule it calls sat in a private helper a
+// few lines below, and the walk never offered it — the source's own file was
+// excluded from its own references. The answer said the logic was "not among
+// the sources" one chunk away from a source it had.
+func TestGather_followsACallIntoAHelperOfTheSameFile(t *testing.T) {
+	db := gatherDB(t)
+	path := "security/ServiceSchadenfallFreigaben.java"
+	hitID := seedChunk(t, db, path, 0, 40, 60, "isFreigegeben",
+		"boolean isFreigegeben(Fall fall) { return personengruppeOk(fall) && isNachUvivStart(fall); }")
+	seedChunk(t, db, path, 1, 70, 72, "isNachUvivStart",
+		"private static boolean isNachUvivStart(Fall fall) { return isAmOderNachUvivStart(fall.getEreignisdatum()); }")
+	seedSymbol(t, db, path, "isNachUvivStart", 70)
+	// A helper of the same file that the hit does not call stays out.
+	seedChunk(t, db, path, 2, 80, 82, "unused",
+		"private static boolean unused() { return false; }")
+	seedSymbol(t, db, path, "unused", 80)
+
+	got, err := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 10000}).
+		Gather(context.Background(), []retrieve.Hit{hitFor(t, db, hitID)})
+	if err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+
+	var helper, unused bool
+	for _, s := range got {
+		switch s.Symbol {
+		case "isNachUvivStart":
+			helper = true
+			if !strings.Contains(s.Reason, "isNachUvivStart") {
+				t.Errorf("reason = %q, want the call that led here", s.Reason)
+			}
+		case "unused":
+			unused = true
+		}
+	}
+	if !helper {
+		t.Errorf("sources = %v, want the called helper of the same file", symbolsOf(got))
+	}
+	if unused {
+		t.Errorf("sources = %v, want the helper nothing calls left out", symbolsOf(got))
+	}
+}
+
+func symbolsOf(sources []Source) []string {
+	out := make([]string, len(sources))
+	for i, s := range sources {
+		out[i] = s.Path + ":" + s.Symbol
+	}
+	return out
+}
+
 func TestGather_doesNotFollowASymbolThatIsOnlyDeclaredNotReferenced(t *testing.T) {
 	// The manifest says which repo a symbol belongs to; the reference says
 	// whether it counts. Pulling in every file that merely DEFINES a name would
