@@ -192,6 +192,73 @@ describe("memory in the thread", () => {
     expect(card).toHaveLength(1);
   });
 
+  it("a decision that lands while the next question streams stays decided", async () => {
+    let releaseCard = () => {};
+    const cardHeld = new Promise<void>((r) => (releaseCard = r));
+    let releaseStream = () => {};
+    const streamHeld = new Promise<void>((r) => (releaseStream = r));
+    let asks = 0;
+    const encoder = new TextEncoder();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.startsWith("/api/threads/"))
+          return { ok: true, status: 200, json: async () => [] };
+        if (u === "/api/messages/5/memory") {
+          await cardHeld;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: 7,
+              text: "Never draw flowchart diagrams.",
+            }),
+          };
+        }
+        asks++;
+        if (asks === 1) return sse(offered);
+        const frames = [
+          ev("thread", { thread_id: "1", title: "x", message_id: 6 }),
+          ev("token", { text: "Weiter." }),
+          ev("citations", []),
+          ev("done", { message_id: 6 }),
+        ];
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            getReader() {
+              let i = 0;
+              return {
+                async read() {
+                  if (i === 2) await streamHeld;
+                  if (i >= frames.length)
+                    return { done: true, value: undefined };
+                  return { done: false, value: encoder.encode(frames[i++]) };
+                },
+              };
+            },
+          },
+        };
+      }),
+    );
+    const user = await askRule();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Remember" }));
+    await user.type(screen.getByLabelText("Question"), "Und weiter?");
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByText(/Weiter/);
+    releaseCard();
+    await screen.findByText("Remembered");
+    releaseStream();
+
+    await screen.findByRole("button", { name: "Copy as Markdown" });
+    await waitFor(() => expect(asks).toBe(2));
+    expect(screen.getByText("Remembered")).toBeTruthy();
+    expect(screen.queryByText("Remember this rule?")).toBeNull();
+  });
+
   it("a Remember that changed nothing leaves no empty chip", async () => {
     server(() => ({ ok: true, status: 200, json: async () => ({}) }));
     const user = await askRule();
