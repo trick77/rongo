@@ -154,6 +154,13 @@ var intentCases = []intentCase{{
 	notLane:  true,
 	memory:   true,
 }, {
+	name:     "narrowing this answer to one subject is no rule",
+	question: "Es geht mir nur um die Rückfälle",
+	follows:  "Fallübersicht2, UVIV-Rückfälle vor 2022, wann wird ein UVIV-Rückfall ausgeblendet?",
+	answered: caseAnswer,
+	notLane:  true,
+	memory:   true,
+}, {
 	name:     "asking for no memory is no rule",
 	question: "kein memory machen sondenr in partner-security-starter suchen nach der initalen frage",
 	follows:  caseQuestion,
