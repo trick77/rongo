@@ -180,8 +180,9 @@ export default function Ask({
    * known yet. The header shows it next to the title. */
   onUsage?: (total: ThreadTotal | null) => void;
   /** The build answering, from /api/me. Empty or "dev" when the binary was
-   * built without a version stamped into it, and then the footer says only
-   * that Rongo can make mistakes. */
+   * built without a version stamped into it, and then the footer under a
+   * thread says only that Rongo can make mistakes. The new question has no
+   * footer at all. */
   version?: string;
 }) {
   const [question, setQuestion] = useState("");
@@ -1213,8 +1214,9 @@ export default function Ask({
               shrink-wraps the form to its controls and the composer comes out
               a third of the column wide. ../loom writes the same three
               classes together (ThreadPanel.tsx). pb-3 matches the footer's
-              mt-3 below, so the line under the composer sits with the same
-              gap above it as below it.
+              mt-3 below, so under a thread the line under the composer sits
+              with the same gap above it as below it; on the new question,
+              which has no line, it is the only gap under the form.
 
               Inside the scroller, the composer's pointer and touch events
               would bubble to the column's own handlers: a click into the
@@ -1385,20 +1387,25 @@ export default function Ask({
                 </p>
               )}
             </div>
-            {/* Under the composer, the way ../loom carries its own caveat. The
-                gap above it is the form's pb-3 and the gap below it is this
-                mt-3, so the line sits centred between the composer and the foot
-                of the window. Dropped where the window is short: the form
-                already halves its padding there, and this is the first thing
-                that can go. The version says which build answered, and it is
-                omitted rather than shown as "dev" when the binary was not
-                stamped — see App's Me. */}
-            <p className="mt-3 text-center text-xs text-faint [@media(max-height:500px)]:hidden">
-              Rongo can make mistakes. Please double-check responses.
-              {version !== "" &&
-                version !== "dev" &&
-                ` You're talking to Rongo v${version}.`}
-            </p>
+            {/* Under the composer, the way ../loom carries its own caveat —
+                but only under a thread. The new question has no answer on
+                screen yet: there is nothing to doubt, and a build number means
+                nothing to someone who has not asked anything. The gap above it
+                is the form's pb-3 and the gap below it is this mt-3, so the
+                line sits centred between the composer and the foot of the
+                window. Dropped where the window is short: the form already
+                halves its padding there, and this is the first thing that can
+                go. The version says which build answered, and it is omitted
+                rather than shown as "dev" when the binary was not stamped —
+                see App's Me. */}
+            {!fresh && (
+              <p className="mt-3 text-center text-xs text-faint [@media(max-height:500px)]:hidden">
+                Rongo can make mistakes. Please double-check responses.
+                {version !== "" &&
+                  version !== "dev" &&
+                  ` You're talking to Rongo v${version}.`}
+              </p>
+            )}
           </form>
         </div>
       </div>

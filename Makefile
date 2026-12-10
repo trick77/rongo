@@ -1,8 +1,9 @@
 .PHONY: build test fe-build fe-test run dev tidy
 
-# Stamped into the binary and shown in the composer's footer. "dev" is the
-# honest answer for a local build, and the UI drops the version sentence for
-# it; a release passes the tag it is about to create (release.yaml).
+# Stamped into the binary and shown in the footer under the composer once a
+# thread is open. "dev" is the honest answer for a local build, and the UI
+# drops the version sentence for it; a release passes the tag it is about to
+# create (release.yaml).
 VERSION ?= dev
 
 tidy:
