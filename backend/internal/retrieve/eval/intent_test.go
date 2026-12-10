@@ -121,7 +121,57 @@ var intentCases = []intentCase{{
 	want:     ask.IntentMemory,
 	memory:   true,
 	rule:     true,
+}, {
+	// The second incident: five follow-ups that corrected the answer or
+	// pointed at a repository were each kept as a standing rule, ended
+	// templated, searched nothing. The model quoted words of the question
+	// as the marker; none of them says anything lasts.
+	name:     "a correction is no rule",
+	question: "Doch das ist in den quellen!",
+	follows:  caseQuestion,
+	answered: caseAnswer,
+	notLane:  true,
+	memory:   true,
+}, {
+	name:     "look closer is no rule",
+	question: "du musst genauer schauen, das ist in den quellen belegt",
+	follows:  caseQuestion,
+	answered: caseAnswer,
+	notLane:  true,
+	memory:   true,
+}, {
+	name:     "a repository pointer is no rule",
+	question: "Es ist in partner-security-starter umgesetzt",
+	follows:  caseQuestion,
+	answered: caseAnswer,
+	notLane:  true,
+	memory:   true,
+}, {
+	name:     "a complaint with a repository pointer is no rule",
+	question: "Du hast schlecht geschaut, es ist in partner-security-starter umgesetzt",
+	follows:  caseQuestion,
+	answered: caseAnswer,
+	notLane:  true,
+	memory:   true,
+}, {
+	name:     "asking for no memory is no rule",
+	question: "kein memory machen sondenr in partner-security-starter suchen nach der initalen frage",
+	follows:  caseQuestion,
+	answered: caseAnswer,
+	notLane:  true,
+	memory:   true,
 }}
+
+// caseQuestion and caseAnswer are the second incident's first turn, the
+// answer cut to its opening as the understanding step sees it.
+const (
+	caseQuestion = "In der Fallübersicht, wenn wir einen uviv fall anzeigen und dieser vor 2022 liegt, " +
+		"was sind genau die kriterien, damit dieser angezeigt wird oder nicht?"
+	caseAnswer = "Laut Kommentar in falluebersicht2-service sollen IV-Stellen mit UVIV-Vertrag Fälle mit " +
+		"Ereignisdatum vor dem 1. Januar 2022 nicht sehen – ausgenommen Rückfälle ab diesem Stichtag; die " +
+		"eigentliche Entscheidungslogik liegt jedoch in einer externen Freigabekomponente, deren Implementierung " +
+		"nicht unter den Quellen ist."
+)
 
 // bypassAnswer is the opening of the incident's first answer, which is all
 // the understanding step is shown of one.
