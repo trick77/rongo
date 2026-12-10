@@ -5,7 +5,7 @@ import Clarify from "./Clarify";
 import Narrow from "./Narrow";
 import Trace from "./Trace";
 import MemoryChip from "./memory/MemoryChip";
-import { clock, money, pill, tokens, traceState, type Turn } from "./turns";
+import { clock, traceState, type Turn } from "./turns";
 import type { ThreadActions } from "./ThreadView";
 
 /**
@@ -281,10 +281,8 @@ function TurnAttempt({
             </nav>
           )}
 
-          {/* The footer: the two actions need a stored answer to build
-                    from — never on a turn that failed or ended by asking. The
-                    usage pill does not: a turn that asked back or failed still
-                    paid for its gates, and the thread total counts them.
+          {/* The footer's actions need a stored answer to build from — never
+                    on a turn that failed or ended by asking.
 
                     Re-explain needs sources besides: a turn answered by a
                     template (nothing found, no commits, a rule kept) has none,
@@ -292,73 +290,44 @@ function TurnAttempt({
                     indexed" about sources that never were. Copy stays. */}
           {actions &&
             turn.done &&
-            (turn.usage ||
-              (turn.messageId && !turn.error && !turn.clarification)) && (
+            turn.messageId &&
+            !turn.error &&
+            !turn.clarification && (
               <div className="mt-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  {turn.messageId && !turn.error && !turn.clarification && (
-                    <>
-                      {!turn.sourceless && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => actions.onReexplain(i)}
-                          className={chip + " disabled:opacity-50"}
-                        >
-                          {turn.audience === "dev"
-                            ? "Explain as Analyst"
-                            : "Explain as Developer"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onCopy(i)}
-                        className={chip}
-                      >
-                        {copied ? "Copied" : "Copy as Markdown"}
-                      </button>
-                      {turn.citations.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFlipped(
-                              flipped === turn.messageId
-                                ? null
-                                : turn.messageId,
-                            )
-                          }
-                          className={chip}
-                        >
-                          {showMarkers ? "Hide citations" : "Show citations"}
-                        </button>
-                      )}
-                      {feedback}
-                    </>
-                  )}
-                  {turn.usage && (
+                  {!turn.sourceless && (
                     <button
                       type="button"
-                      aria-label={`Token stats of turn ${i + 1}`}
-                      onClick={() => actions.onOpenStats(i)}
-                      className={
-                        pill +
-                        // No chevron: this opens a pane beside the thread
-                        // rather than unfolding under itself, and a
-                        // chevron would promise the old behaviour.
-                        " ml-auto inline-flex items-center gap-1.5 bg-active font-mono text-faint hover:text-muted"
-                      }
+                      disabled={busy}
+                      onClick={() => actions.onReexplain(i)}
+                      className={chip + " disabled:opacity-50"}
                     >
-                      {tokens(turn.usage.total_tokens)}
-                      {/* The cost only below sm, where the head's figure
-                          is out of sight; from sm on the head shows it. */}
-                      {turn.usage.cost_usd != null && (
-                        <span className="inline-flex items-center gap-1.5 sm:hidden">
-                          <span className="opacity-50">·</span>
-                          {money(turn.usage.cost_usd)}
-                        </span>
-                      )}
+                      {turn.audience === "dev"
+                        ? "Explain as Analyst"
+                        : "Explain as Developer"}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => onCopy(i)}
+                    className={chip}
+                  >
+                    {copied ? "Copied" : "Copy as Markdown"}
+                  </button>
+                  {turn.citations.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFlipped(
+                          flipped === turn.messageId ? null : turn.messageId,
+                        )
+                      }
+                      className={chip}
+                    >
+                      {showMarkers ? "Hide citations" : "Show citations"}
+                    </button>
+                  )}
+                  {feedback}
                 </div>
               </div>
             )}

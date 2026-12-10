@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useEscape } from "./dialog";
 import type { Turn, UsageCall } from "./turns";
 import { money } from "./turns";
@@ -523,7 +523,13 @@ function CallRow({
 
 /** ThreadStats is the "Thread" side: the same calls, grouped by what they
  * were for rather than listed in the order they happened. */
-function ThreadStats({ turns }: { turns: Turn[] }) {
+function ThreadStats({
+  turns,
+  onOpenTurn,
+}: {
+  turns: Turn[];
+  onOpenTurn: (index: number) => void;
+}) {
   const withUsage = turns.filter((t) => t.usage);
   if (withUsage.length === 0)
     return (
@@ -587,10 +593,20 @@ function ThreadStats({ turns }: { turns: Turn[] }) {
       </Section>
 
       <Section title="Per turn">
+        {/* The one way into a turn's own ledger: the thread's turns carry
+            no figure of their own. */}
         {withUsage.map((t, i) => (
           <Row
             key={i}
-            label={`Turn ${turns.indexOf(t) + 1}`}
+            label={
+              <button
+                type="button"
+                onClick={() => onOpenTurn(turns.indexOf(t))}
+                className="text-ink-dim underline decoration-faint underline-offset-2 hover:text-ink"
+              >
+                Turn {turns.indexOf(t) + 1}
+              </button>
+            }
             value={
               <>
                 {num(t.usage!.total_tokens)}
@@ -606,27 +622,37 @@ function ThreadStats({ turns }: { turns: Turn[] }) {
   );
 }
 
-type StatsTarget = { kind: "turn"; index: number } | { kind: "thread" };
-
-/** StatsPane is the drawer. Escape closes it, the way the modals do. */
+/** StatsPane is the drawer. Escape closes it, the way the modals do. It
+ * opens on the thread; a turn's own ledger is a row of it away. */
 export function StatsPane({
-  target,
   turns,
   onClose,
 }: {
-  target: StatsTarget;
   turns: Turn[];
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<"turn" | "thread">(
-    target.kind === "turn" ? "turn" : "thread",
-  );
+  const [tab, setTab] = useState<"turn" | "thread">("thread");
+  const [index, setIndex] = useState<number | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const toggle = (t: string) => setSaid(said === t ? null : t);
+  const scroller = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const drilled = useRef(false);
 
   useEscape(onClose);
 
-  const turn = target.kind === "turn" ? turns[target.index] : null;
+  // Each view starts at its top: the per-turn rows sit at the thread view's
+  // foot, and the turn's heading would open above the fold. The drill moves
+  // focus to the heading too: the row that had it is gone.
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+    if (drilled.current) {
+      drilled.current = false;
+      heading.current?.focus();
+    }
+  }, [tab, index]);
+
+  const turn = index !== null ? (turns[index] ?? null) : null;
   const withUsage = turns.filter((t) => t.usage).length;
 
   return (
@@ -637,16 +663,19 @@ export function StatsPane({
         aria-hidden="true"
       />
       <aside
+        ref={scroller}
         role="dialog"
         aria-label="Token stats"
         className="fixed top-0 right-0 bottom-0 z-30 w-[440px] max-w-[94vw] overflow-auto border-l border-border bg-panel px-5 pt-4 pb-8 shadow-panel"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-serif text-[19px] font-medium text-ink">
-              {tab === "turn" && turn
-                ? `Turn ${target.kind === "turn" ? target.index + 1 : 1}`
-                : "Thread"}
+            <h2
+              ref={heading}
+              tabIndex={-1}
+              className="font-serif text-[19px] font-medium text-ink outline-none"
+            >
+              {tab === "turn" && turn ? `Turn ${(index ?? 0) + 1}` : "Thread"}
             </h2>
             <p className="mt-0.5 text-[12.5px] text-faint">
               {tab === "turn" && turn
@@ -689,7 +718,15 @@ export function StatsPane({
           {tab === "turn" && turn ? (
             <TurnStats turn={turn} said={said} toggle={toggle} />
           ) : (
-            <ThreadStats turns={turns} />
+            <ThreadStats
+              turns={turns}
+              onOpenTurn={(i) => {
+                drilled.current = true;
+                setIndex(i);
+                setTab("turn");
+                setSaid(null);
+              }}
+            />
           )}
         </div>
 

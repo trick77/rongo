@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StatsPane } from "./StatsPane";
 import ThreadUsageBadge from "./ThreadUsageBadge";
@@ -26,6 +26,14 @@ function turnOf(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any);
   return { ...t, usage };
+}
+
+/** Opens the pane and drills into turn 1 through its per-turn row, the one
+ * way into a turn's ledger. */
+function openTurn(turns: Turn[], onClose: () => void = () => {}) {
+  const r = render(<StatsPane turns={turns} onClose={onClose} />);
+  fireEvent.click(screen.getByRole("button", { name: "Turn 1" }));
+  return r;
 }
 
 /** A turn from a server that reports everything: the two details objects, the
@@ -130,13 +138,7 @@ describe("StatsPane, this turn", () => {
     ]);
 
   it("shows what the turn spent, what was cached and how long it took", () => {
-    render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={[rich()]}
-        onClose={() => {}}
-      />,
-    );
+    openTurn([rich()], () => {});
 
     const pane = screen.getByRole("dialog", { name: "Token stats" });
     expect(pane.textContent).toContain("22,976");
@@ -151,13 +153,7 @@ describe("StatsPane, this turn", () => {
   });
 
   it("counts the calls, and the work that cost no tokens separately", () => {
-    render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={[rich()]}
-        onClose={() => {}}
-      />,
-    );
+    openTurn([rich()], () => {});
 
     const pane = screen.getByRole("dialog", { name: "Token stats" });
     expect(pane.textContent).toContain("model calls");
@@ -168,13 +164,7 @@ describe("StatsPane, this turn", () => {
   });
 
   it("gives the window as a number and the prompt split as the bar", () => {
-    render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={[rich()]}
-        onClose={() => {}}
-      />,
-    );
+    openTurn([rich()], () => {});
 
     const pane = screen.getByRole("dialog", { name: "Token stats" });
     expect(pane.textContent).toContain("22,010 of 1,048,576 · 2%");
@@ -188,13 +178,7 @@ describe("StatsPane, this turn", () => {
 
   it("every ⓘ opens one line and closes it again, one at a time", async () => {
     const user = userEvent.setup();
-    render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={[rich()]}
-        onClose={() => {}}
-      />,
-    );
+    openTurn([rich()], () => {});
 
     await user.click(
       screen.getByRole("button", { name: "What an embedding call means" }),
@@ -237,13 +221,7 @@ describe("StatsPane, this turn", () => {
   });
 
   it("draws nothing it has no figures for", () => {
-    render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={[turnOf("Old one?", plain)]}
-        onClose={() => {}}
-      />,
-    );
+    openTurn([turnOf("Old one?", plain)], () => {});
 
     const pane = screen.getByRole("dialog", { name: "Token stats" });
     expect(pane.textContent).toContain("2,940");
@@ -264,13 +242,7 @@ describe("StatsPane, this turn", () => {
         c.step === "answer" ? { ...c, reasoning_tokens: 260 } : c,
       ),
     };
-    const { rerender } = render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={[turnOf("Why?", thinking, [writingStep])]}
-        onClose={() => {}}
-      />,
-    );
+    const { rerender } = openTurn([turnOf("Why?", thinking, [writingStep])]);
 
     expect(screen.getByText("spent thinking")).toBeTruthy();
     await user.click(
@@ -282,23 +254,11 @@ describe("StatsPane, this turn", () => {
     // deployments have reported zero on everything measured so far.
     rerender(
       <StatsPane
-        target={{ kind: "turn", index: 0 }}
         turns={[turnOf("Why?", full, [writingStep])]}
         onClose={() => {}}
       />,
     );
     expect(screen.queryByText("spent thinking")).toBeNull();
-  });
-
-  it("says so when the turn has no usage at all", () => {
-    render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={[turnOf("Nothing?", null)]}
-        onClose={() => {}}
-      />,
-    );
-    expect(screen.getByText(/no usage on record/)).toBeTruthy();
   });
 });
 
@@ -309,13 +269,7 @@ describe("StatsPane, the thread", () => {
   ];
 
   it("sums the thread and says where the tokens went", () => {
-    render(
-      <StatsPane
-        target={{ kind: "thread" }}
-        turns={turns}
-        onClose={() => {}}
-      />,
-    );
+    render(<StatsPane turns={turns} onClose={() => {}} />);
 
     const pane = screen.getByRole("dialog", { name: "Token stats" });
     expect(pane.textContent).toContain("Thread");
@@ -331,13 +285,7 @@ describe("StatsPane, the thread", () => {
 
   it("switches between the turn and the thread", async () => {
     const user = userEvent.setup();
-    render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={turns}
-        onClose={() => {}}
-      />,
-    );
+    openTurn(turns, () => {});
 
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
       "Turn 1",
@@ -352,14 +300,33 @@ describe("StatsPane, the thread", () => {
     );
   });
 
-  it("says so when no turn in the thread has usage", () => {
-    render(
-      <StatsPane
-        target={{ kind: "thread" }}
-        turns={[turnOf("Nothing?", null)]}
-        onClose={() => {}}
-      />,
+  it("drills into another turn from the thread, at its top, its notes shut", async () => {
+    const user = userEvent.setup();
+    openTurn(turns);
+    const pane = screen.getByRole("dialog", { name: "Token stats" });
+    // Focus follows the drill: the row that had it is gone.
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { level: 2 }),
     );
+    await user.click(
+      screen.getByRole("button", { name: "What an embedding call means" }),
+    );
+    expect(screen.getByText(/turned into a vector/)).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /^Thread$/ }));
+    pane.scrollTop = 400;
+    await user.click(screen.getByRole("button", { name: "Turn 2" }));
+
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+      "Turn 2",
+    );
+    expect(pane.textContent).toContain("Second?");
+    expect(pane.scrollTop).toBe(0);
+    expect(screen.queryByText(/turned into a vector/)).toBeNull();
+  });
+
+  it("says so when no turn in the thread has usage", () => {
+    render(<StatsPane turns={[turnOf("Nothing?", null)]} onClose={() => {}} />);
     expect(screen.getByText(/no usage on record/)).toBeTruthy();
   });
 });
@@ -380,6 +347,11 @@ describe("The thread badge", () => {
     // Two places always, at the head: a third digit there was noise.
     expect(button.textContent).toContain("$0.01");
     expect(button.textContent).not.toContain("$0.013");
+    // Below sm the price alone: the count sits in the sm-only part.
+    expect(button.querySelector(".sm\\:inline")?.textContent).toContain(
+      "25,916 tok",
+    );
+    expect(button.className).not.toContain("hidden");
     await user.click(button);
     expect(onOpen).toHaveBeenCalledTimes(1);
 
@@ -390,6 +362,21 @@ describe("The thread badge", () => {
     const label = screen.getByLabelText("Thread usage");
     expect(label.textContent).toContain("25,916 tok");
     expect(label.textContent).not.toContain("$");
+    // Nothing behind it on a share, so below sm it goes.
+    expect(label.className).toContain("hidden sm:inline-block");
+  });
+
+  it("keeps the count alone below sm on an unpriced thread", () => {
+    render(
+      <ThreadUsageBadge
+        total={{ tokens: 25916, cost: null }}
+        onOpen={() => {}}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Thread token stats" });
+    // The word is sm-only; the count is not.
+    expect(button.querySelector(".sm\\:inline")?.textContent).toBe("thread ");
+    expect(button.textContent).toContain("25,916 tok");
   });
 });
 
@@ -399,13 +386,7 @@ describe("StatsPane, closing it", () => {
   it("closes on the button, on the scrim and on Escape", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    const { container } = render(
-      <StatsPane
-        target={{ kind: "turn", index: 0 }}
-        turns={turns}
-        onClose={onClose}
-      />,
-    );
+    const { container } = openTurn(turns, onClose);
 
     await user.click(screen.getByRole("button", { name: "Close token stats" }));
     expect(onClose).toHaveBeenCalledTimes(1);

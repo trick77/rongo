@@ -1176,7 +1176,43 @@ describe("Ask, what a turn cost", () => {
     total_tokens: 2952,
   };
 
-  it("shows the turn's tokens and opens the per-call breakdown on the pill", async () => {
+  /** Asks, then opens the shell's thread pane and drills into turn 1: the
+   * one way into a turn's own ledger. */
+  async function askAndOpenTurn() {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <StrictMode>
+        <Ask />
+      </StrictMode>,
+    );
+    await user.type(screen.getByLabelText("Question"), "How?");
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    rerender(
+      <StrictMode>
+        <Ask threadStatsOpen />
+      </StrictMode>,
+    );
+    const pane = await screen.findByRole("dialog", { name: "Token stats" });
+    await user.click(
+      await within(pane).findByRole("button", { name: "Turn 1" }),
+    );
+    return user;
+  }
+
+  it("draws no figure under a turn: the head carries the thread's", async () => {
+    streamFrames([
+      ev("thread", { thread_id: "1" }),
+      ev("token", { text: "The answer." }),
+      ev("usage", { ...usage, cost_usd: 0.0081 }),
+      ev("done", { message_id: 1 }),
+    ]);
+    await ask("How?");
+    await screen.findByRole("button", { name: "Copy as Markdown" });
+    expect(screen.queryByText(/tok$/)).toBeNull();
+    expect(screen.queryByText(/\$0\.008/)).toBeNull();
+  });
+
+  it("opens a turn's per-call breakdown from the thread pane's per-turn row", async () => {
     streamFrames([
       ev("thread", { thread_id: "1" }),
       ev("token", { text: "The answer." }),
@@ -1185,17 +1221,7 @@ describe("Ask, what a turn cost", () => {
       ev("done", { message_id: 1 }),
     ]);
 
-    const user = await ask("How?");
-
-    // Tokens only: no price is configured, so no money anywhere.
-    const pill = await screen.findByRole("button", {
-      name: "Token stats of turn 1",
-    });
-    expect(pill.textContent).toContain("2,952 tok");
-    expect(pill.textContent).not.toContain("$");
-    expect(screen.queryByText("understand")).toBeNull();
-
-    await user.click(pill);
+    await askAndOpenTurn();
 
     // The pane, on this turn: every call it made, the gates included, with
     // its deployment.
@@ -1265,12 +1291,8 @@ describe("Ask, what a turn cost", () => {
       ev("done", { message_id: 1 }),
     ]);
 
-    const user = await ask("How?");
-
     // When
-    await user.click(
-      await screen.findByRole("button", { name: "Token stats of turn 1" }),
-    );
+    await askAndOpenTurn();
 
     // Then the figures the old table had nowhere to put
     const pane = await screen.findByRole("dialog", { name: "Token stats" });
@@ -1290,10 +1312,7 @@ describe("Ask, what a turn cost", () => {
       ev("usage", usage),
       ev("done", { message_id: 1 }),
     ]);
-    const user = await ask("How?");
-    await user.click(
-      await screen.findByRole("button", { name: "Token stats of turn 1" }),
-    );
+    const user = await askAndOpenTurn();
 
     const info = await screen.findByRole("button", {
       name: "What an embedding call means",
@@ -1315,11 +1334,7 @@ describe("Ask, what a turn cost", () => {
       ev("usage", usage),
       ev("done", { message_id: 1 }),
     ]);
-    const user = await ask("How?");
-
-    await user.click(
-      await screen.findByRole("button", { name: "Token stats of turn 1" }),
-    );
+    await askAndOpenTurn();
 
     // Then no empty scaffolding: no duration column, no cache column, and no
     // context section at all.
@@ -1356,44 +1371,33 @@ describe("Ask, what a turn cost", () => {
     const onClose = vi.fn();
     routedFetch([{ ...storedTurn, usage }]);
     const { rerender } = render(
-      <Ask threadId="7" onCloseThreadStats={onClose} />,
+      <Ask threadId="7" threadStatsOpen onCloseThreadStats={onClose} />,
     );
     const user = userEvent.setup();
+    const pane = await screen.findByRole("dialog", { name: "Token stats" });
     await user.click(
-      await screen.findByRole("button", { name: "Token stats of turn 1" }),
+      await within(pane).findByRole("button", { name: "Turn 1" }),
     );
-    await screen.findByRole("dialog", { name: "Token stats" });
-
-    // When the reader moves to another thread - Back, or the rail
-    rerender(<Ask threadId="8" onCloseThreadStats={onClose} />);
-
-    // Then it does not stay open over someone else's figures: the index it
-    // holds means a different turn now.
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Token stats" })).toBeNull(),
+    expect(within(pane).getByRole("heading", { level: 2 }).textContent).toBe(
+      "Turn 1",
     );
-    expect(onClose).toHaveBeenCalled();
+
+    // When the reader moves to another thread - Back, or the rail - and
+    // the shell has not yet let go of its flag
+    rerender(<Ask threadId="8" threadStatsOpen onCloseThreadStats={onClose} />);
+
+    // Then the shell is told to close it, and the pane meanwhile holds no
+    // turn: the index it held means a different turn now.
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(
+      within(screen.getByRole("dialog", { name: "Token stats" })).getByRole(
+        "heading",
+        { level: 2 },
+      ).textContent,
+    ).toBe("Thread");
   });
 
-  it("shows the turn's money below sm only: from sm on the head shows it", async () => {
-    streamFrames([
-      ev("thread", { thread_id: "1" }),
-      ev("token", { text: "The answer." }),
-      ev("usage", { ...usage, cost_usd: 0.0081 }),
-      ev("done", { message_id: 1 }),
-    ]);
-
-    await ask("How?");
-
-    const pill = await screen.findByRole("button", {
-      name: "Token stats of turn 1",
-    });
-    // Hidden from sm on, where the head's figure carries the cost.
-    expect(pill.querySelector(".sm\\:hidden")?.textContent).toContain("$0.008");
-    expect(pill.textContent).toContain("tok");
-  });
-
-  it("keeps the pill on a turn that asked back or failed - the gates were paid for", async () => {
+  it("lists a turn that asked back or failed in the thread pane - the gates were paid for", async () => {
     streamFrames([
       ev("thread", { thread_id: "1" }),
       ev("usage", {
@@ -1404,12 +1408,10 @@ describe("Ask, what a turn cost", () => {
       ev("error", { message: "The turn failed." }),
     ]);
 
-    await ask("How?");
+    await askAndOpenTurn();
 
-    const pill = await screen.findByRole("button", {
-      name: "Token stats of turn 1",
-    });
-    expect(pill.textContent).toContain("452 tok");
+    const pane = screen.getByRole("dialog", { name: "Token stats" });
+    expect(pane.textContent).toContain("452");
     // But no actions: there is no answer to re-explain or copy.
     expect(screen.queryByRole("button", { name: /Explain as/ })).toBeNull();
   });
@@ -1458,11 +1460,6 @@ describe("Ask, what a turn cost", () => {
       </StrictMode>,
     );
 
-    const pill = await screen.findByRole("button", {
-      name: "Token stats of turn 1",
-    });
-    expect(pill.textContent).toContain("2,952 tok");
-    expect(pill.textContent).toContain("$0.005");
     await waitFor(() =>
       expect(onUsage).toHaveBeenLastCalledWith({ tokens: 2952, cost: 0.005 }),
     );
