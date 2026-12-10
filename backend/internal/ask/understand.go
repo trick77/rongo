@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -165,7 +164,8 @@ func (ids *IDs) UnmarshalJSON(b []byte) error {
 // model has to quote that word; a quote the question does not hold is the
 // model's judgement, not the reader's. "zeichne ein diagramm des ablaufs"
 // was filed as "Draw a diagram for the answer." with no such word, and every
-// later answer of that reader drew one. Forgetting is not gated: "show
+// later answer of that reader drew one. A rule that passes is still only
+// offered, never kept on this check alone. Forgetting is not gated: "show
 // flowcharts again" carries no "from now on". Reports whether a rule went.
 func (u *Understanding) standingOnly(question string) bool {
 	if u.Memory == "" {
@@ -182,33 +182,6 @@ func (u *Understanding) standingOnly(question string) bool {
 // curls, an ellipsis typed as one character, and spacing.
 var markerFold = strings.NewReplacer("’", "'", "‘", "'", "`", "'", "…", "...")
 
-// lastingWords are the words that say an instruction lasts, in the
-// languages readers write. A marker must hold one: quoting the question is
-// not enough, because the model quotes whatever it judged — "Doch das ist
-// in den quellen!" came back with a marker of its own words and was kept
-// as a rule, as were four more corrections and repository pointers in one
-// thread. A phrasing missing here keeps no rule, the answer still runs: add
-// the word and a case to TestKeptRule_everyMarkerThePromptShowsLasts. An
-// entry with "..." is a pattern: "keine ... mehr", never a bare "mehr".
-var lastingWords = []string{
-	"never", "always", "anymore", "any more", "no more", "no longer", "from now on",
-	"ever again", "stop", "going forward", "from here on", "in future", "in the future",
-	"every time", "each time", "by default",
-	"nie", "niemals", "nie wieder", "nie mehr", "nicht mehr", "immer", "stets", "jedes mal",
-	"keine ... mehr", "kein ... mehr", "nicht ... mehr", "ab jetzt", "ab sofort", "künftig",
-	"zukünftig", "in zukunft", "fortan", "von nun an", "von jetzt an", "ab heute", "von heute an",
-	"ab nun", "nümme", "nie meh",
-	"jamais", "toujours", "désormais", "dorénavant", "à partir de maintenant",
-	"ne ... plus", "n' ... plus",
-	"sempre", "mai più", "non ... più", "d'ora in poi", "d'ora in avanti", "d'ora innanzi",
-	"以后", "今后", "从现在起", "永远", "再也", "不要再", "今後", "これから", "二度と", "いつも", "常に",
-}
-
-// fleetingWords say "still", not "from now on", though they hold a lasting
-// word: "das ist immer noch nicht in den quellen" is a correction. A marker
-// holding one keeps no rule.
-var fleetingWords = []string{"immer noch", "noch immer", "toujours pas", "toujours rien", "ancora", "still"}
-
 // foldMarker is the form a question and a marker are compared in: case,
 // the curled apostrophe, the one-character ellipsis and spacing forgiven.
 func foldMarker(s string) string {
@@ -216,18 +189,17 @@ func foldMarker(s string) string {
 }
 
 // saysItLasts reports whether marker is words of the question, in its
-// order, holds one of lastingWords and none of fleetingWords. A marker may
-// be a pattern the prompt showed — "don't ... anymore", "ne ... plus
-// jamais" — whose parts must each stand in the question, one after the
-// other; a marker of nothing but dots is no marker. Whole words only: "ab"
-// inside "ablaufs" is not the reader saying anything lasts.
+// order. A marker may be a pattern the prompt showed — "don't ... anymore",
+// "ne ... plus jamais" — whose parts must each stand in the question, one
+// after the other; a marker of nothing but dots is no marker. Whole words
+// only: "ab" inside "ablaufs" is not the reader saying anything.
+//
+// Whether the quoted words really say the rule lasts is not judged here: a
+// list of lasting words kept "Doch das ist in den quellen!" off and lost "Von
+// jetzt an, sprich mich ..." the day after, in one language of several. The
+// rule is only offered; the reader decides on the card.
 func saysItLasts(question, marker string) bool {
-	m := foldMarker(marker)
-	holds := func(w string) bool { return inOrder(m, w) }
-	if !slices.ContainsFunc(lastingWords, holds) || slices.ContainsFunc(fleetingWords, holds) {
-		return false
-	}
-	return inOrder(foldMarker(question), m)
+	return inOrder(foldMarker(question), foldMarker(marker))
 }
 
 // inOrder reports whether every "..."-separated part of pattern stands in s
@@ -278,9 +250,9 @@ func wordIndex(s, part string) int {
 	return -1
 }
 
-// KeptRule is the rule the product keeps from this understanding of
-// question: Memory, unless standingOnly drops it. What the intent eval
-// grades, so it grades what the reader would get.
+// KeptRule is the rule the product offers to keep from this understanding
+// of question: Memory, unless standingOnly drops it. What the intent eval
+// grades, so it grades the card the reader would get.
 func (u Understanding) KeptRule(question string) string {
 	u.standingOnly(question)
 	return u.Memory

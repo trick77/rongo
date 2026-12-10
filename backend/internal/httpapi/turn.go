@@ -86,7 +86,7 @@ func (t *turn) progress() []any {
 
 // events is what the pipeline reports through: status and detail onto the
 // timeline and the stream, tokens onto the stream. Callers add OnNotice and
-// OnMemory where a turn has them.
+// OnProposal where a turn has them.
 func (t *turn) events() ask.Events {
 	return ask.Events{
 		OnStatus: func(step string) {

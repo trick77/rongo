@@ -84,12 +84,6 @@ func TestAdd_aRuleTheReaderAlreadyHasIsNotAddedTwice(t *testing.T) {
 	if other, _ := s.Add(ctx, "other", Directive{Text: "Draw a diagram for the answer."}, 0); other.Row.ID == first.Row.ID {
 		t.Error("another reader was handed jan's row")
 	}
-	// And the holder does not list it twice either.
-	h := NewHolder([]Row{first.Row})
-	h.Apply(again)
-	if len(h.Rows()) != 1 {
-		t.Errorf("holder rows = %+v", h.Rows())
-	}
 }
 
 func TestAdd_replacesAndRemovesOnlyTheReadersOwnRows(t *testing.T) {
@@ -342,18 +336,15 @@ func TestListLine_namesIdsForTheUnderstandingStep(t *testing.T) {
 	}
 }
 
-func TestHolder_applyFoldsTheDirectiveIn(t *testing.T) {
+func TestHolder_travelsOnTheContext(t *testing.T) {
 	h := NewHolder([]Row{{ID: 1, Text: "old"}, {ID: 2, Text: "keep"}})
-	h.Apply(Added{Row: Row{ID: 3, Text: "new"}, Deleted: []int64{1}})
-	rows := h.Rows()
-	if len(rows) != 2 || rows[0].ID != 3 || rows[1].ID != 2 {
+	if rows := h.Rows(); len(rows) != 2 || rows[0].ID != 1 {
 		t.Fatalf("rows = %+v", rows)
 	}
 	var none *Holder
 	if none.Rows() != nil {
 		t.Fatal("a nil holder has no rows")
 	}
-	none.Apply(Added{})
 	ctx := With(context.Background(), h)
 	if From(ctx) != h {
 		t.Fatal("the holder did not travel")

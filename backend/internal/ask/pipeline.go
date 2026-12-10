@@ -96,12 +96,12 @@ type Events struct {
 	// the sources by reason, the answer's usage. Facts the pipeline held
 	// anyway and used to log for nobody; the trace draws them under the step.
 	OnDetail func(step string, detail map[string]any)
-	// OnMemory writes the standing instruction the understanding read out of
-	// the question and reports what that left behind. The pipeline has no
-	// reader and no store; the handler has both. Nil means nothing is
-	// written, and a question that was only an instruction runs as a
-	// question.
-	OnMemory func(d memory.Directive) (memory.Added, error)
+	// OnProposal offers the reader the standing instruction the
+	// understanding read out of the question: stored on the turn, drawn as a
+	// card under it. Nothing is kept until the reader says so. Nil means
+	// nothing is offered — a "No" asked again, a resume — and a question that
+	// was only an instruction runs as a question.
+	OnProposal func(p memory.Proposal) error
 }
 
 func (e Events) detail(step string, d map[string]any) {
@@ -249,24 +249,16 @@ func (p *Pipeline) Run(ctx context.Context, question string, audience Audience, 
 	if err != nil {
 		return Answer{}, nil, err
 	}
-	// A rule the reader gave no word for is not kept. What a turn that was
-	// ONLY that rule becomes depends on the marker. None at all: a request
-	// about this answer's form ("zeichne ein diagramm des ablaufs"), so a
-	// rework — and the guard below makes it an ordinary question on a first
-	// turn. A quote of the question that says nothing lasts: a correction
-	// ("Doch das ist in den quellen!", "es ist in <repo> umgesetzt") that
-	// wants a new search, where a rework would restate the disputed answer
-	// from its own sources. The search keeps the previous question as a
-	// lane; a repository the question names narrows it, inside a pin only.
+	// A rule the reader gave no word for is not even offered. A turn that
+	// was ONLY that rule is a request about this answer's form ("zeichne ein
+	// diagramm des ablaufs"), so a rework — and the guard below makes it an
+	// ordinary question on a first turn.
 	rule := u.Memory
 	if u.standingOnly(question) {
-		slog.Info("instruction not kept: no word of the reader's says it lasts", "thread", llm.ThreadID(ctx),
+		slog.Info("instruction not offered: the marker is not the reader's words", "thread", llm.ThreadID(ctx),
 			"memory", rule, "marker", u.MemoryMarker)
 		if u.Intent == IntentMemory && u.Directive().Empty() {
 			u.Intent = IntentRework
-			if strings.TrimSpace(u.MemoryMarker) != "" {
-				u.Intent = ""
-			}
 		}
 	}
 	// A rework the guard refuses is an ordinary question from here on, in
@@ -275,22 +267,23 @@ func (p *Pipeline) Run(ctx context.Context, question string, audience Audience, 
 	if u.Intent == IntentRework && !isRework(u, t) {
 		u.Intent = ""
 	}
-	// The instruction is written before anything else runs, so the answer
-	// of this same turn is already under it. A turn that was ONLY the
+	// The instruction is offered, never kept: the reader decides on the card,
+	// and a rule kept applies from the next turn on. A turn that was ONLY the
 	// instruction ends here, templated: there is nothing to search for. One
-	// the understanding called a memory but that carried nothing to keep
-	// runs as the ordinary question it must then have been. A write that
-	// failed beside a question is the trace's to report, not the turn's to
-	// die of; alone, it is the whole turn.
-	remembered, memErr := p.remember(ctx, u, ev)
+	// the understanding called a memory but that offered nothing — nothing to
+	// keep, or nobody to ask, as on a "No" asked again — runs as the
+	// ordinary question it must then have been. An offer that failed beside
+	// a question is the trace's to report, not the turn's to die of; alone,
+	// it is the whole turn.
+	prop, offered, propErr := p.propose(ctx, u, ev, u.Intent == IntentMemory)
 	if u.Intent == IntentMemory {
 		switch {
-		case memErr != nil && !errors.Is(memErr, memory.ErrFull):
-			return Answer{}, nil, memErr
-		case remembered == nil && memErr == nil:
+		case propErr != nil:
+			return Answer{}, nil, propErr
+		case !offered:
 			u.Intent = ""
 		default:
-			return answerMemory(lang, remembered, memErr), nil, nil
+			return answerProposal(lang, prop), nil, nil
 		}
 	}
 	// The stage before the repositories: a reader writing "in production"

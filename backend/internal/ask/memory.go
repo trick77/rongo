@@ -2,7 +2,6 @@ package ask
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -15,62 +14,56 @@ import (
 // standing instruction: "never show me flowcharts again", nothing asked.
 const IntentMemory = "memory"
 
-// remember applies the directive the understanding read, if any, through the
-// caller's OnMemory — the pipeline has no reader and no store, the handler
-// has both. The holder on the context is updated here, so the answer of the
-// same turn is written under the rule just given. Returns what was stored, or
-// nil when nothing was: memory off, no directive, no caller to write it.
+// propose offers the directive the understanding read, if any, through the
+// caller's OnProposal: rongo never keeps a rule on its own, the reader says
+// Remember or No on the card under the turn. The pipeline has no reader and
+// no store, the handler has both. Ids are resolved against the reader's
+// rules on the context; what is left once the strays go may be nothing.
+// Reports whether something was offered: memory off, no directive, nothing
+// left, no caller to offer it (a "No" asked again, a resume) all say false.
 //
-// A refusal is never the QUESTION's failure: a full memory and a write that
-// failed both leave a trace line and the question runs on. A turn that was
-// only the rule has nothing else to deliver, so Run fails it on a failed
-// write and answers "full" on a full one.
-func (p *Pipeline) remember(ctx context.Context, u Understanding, ev Events) (*memory.Added, error) {
+// alone is a turn that was only the instruction. An offer that could not be
+// stored is never the QUESTION's failure: it leaves a trace line and the
+// question runs on. A turn that was only the offer has nothing else to
+// deliver, so Run fails it.
+func (p *Pipeline) propose(ctx context.Context, u Understanding, ev Events, alone bool) (memory.Proposal, bool, error) {
 	h := memory.From(ctx)
-	d := u.Directive()
-	if h == nil || d.Empty() || ev.OnMemory == nil {
-		return nil, nil
+	if h == nil || ev.OnProposal == nil || u.Directive().Empty() {
+		return memory.Proposal{}, false, nil
 	}
-	ev.status("remembering")
-	added, err := ev.OnMemory(d)
-	if err != nil {
-		if errors.Is(err, memory.ErrFull) {
-			slog.Info("memory full", "thread", llm.ThreadID(ctx))
-			ev.detail("remembering", map[string]any{"refused": "full"})
-			return nil, err
-		}
-		slog.Error("remember the instruction failed", "thread", llm.ThreadID(ctx), "err", err)
-		ev.detail("remembering", map[string]any{"refused": "failed"})
-		return nil, fmt.Errorf("remember the instruction: %w", err)
+	prop := memory.Propose(u.Directive(), h.Rows())
+	if prop.Empty() {
+		return memory.Proposal{}, false, nil
 	}
-	h.Apply(added)
-	slog.Info("remembered", "thread", llm.ThreadID(ctx), "memory", added.Row.Text, "marker", u.MemoryMarker,
-		"scope", added.Row.Scope, "replaced", len(added.Replaced), "removed", len(added.Removed))
-	ev.detail("remembering", rememberingDetail(added, u.MemoryMarker))
-	return &added, nil
+	prop.Marker, prop.Alone = u.MemoryMarker, alone
+	ev.status("proposing")
+	if err := ev.OnProposal(prop); err != nil {
+		ev.detail("proposing", map[string]any{"refused": "failed"})
+		return memory.Proposal{}, false, fmt.Errorf("offer the instruction: %w", err)
+	}
+	slog.Info("instruction offered", "thread", llm.ThreadID(ctx), "memory", prop.Text, "marker", prop.Marker,
+		"scope", prop.Scope, "replaces", len(prop.Replaces), "removes", len(prop.Removes))
+	ev.detail("proposing", proposingDetail(prop))
+	return prop, true, nil
 }
 
-// rememberingDetail is what the step found: the rule as stored, what it
-// replaced, what the reader forgot, and a scope the index did not carry.
-// marker is the reader's word the rule was kept on: the one thing that says
-// why it was, when a kept rule is questioned later.
-func rememberingDetail(a memory.Added, marker string) map[string]any {
+// proposingDetail is what the step found: the rule offered, what it would
+// replace, what the reader asked to forget. marker is the reader's word the
+// rule was read off: the one thing that says why it was offered.
+func proposingDetail(p memory.Proposal) map[string]any {
 	d := map[string]any{}
-	if a.Row.ID != 0 {
-		d["memory"] = a.Row.Text
-		d["marker"] = marker
-		if a.Row.Scope != "" {
-			d["scope"] = a.Row.Scope
+	if p.Text != "" {
+		d["memory"] = p.Text
+		d["marker"] = p.Marker
+		if p.Scope != "" {
+			d["scope"] = p.Scope
 		}
 	}
-	if len(a.Replaced) > 0 {
-		d["replaced"] = a.Replaced
+	if len(p.Replaced) > 0 {
+		d["replaced"] = p.Replaced
 	}
-	if len(a.Removed) > 0 {
-		d["removed"] = a.Removed
-	}
-	if a.ScopeDropped != "" {
-		d["scope_dropped"] = a.ScopeDropped
+	if len(p.Removed) > 0 {
+		d["removed"] = p.Removed
 	}
 	return d
 }
@@ -80,78 +73,74 @@ func rememberingDetail(a memory.Added, marker string) map[string]any {
 // call. The rule itself is quoted in English, the language it is kept in.
 // German is written Swiss by hand.
 type memoryText struct {
-	noted, replaces, forgotten, scoped, scopeDropped, full, nothing string
+	keep, forget, replaces, removes, scoped, decide, full string
 }
 
 var memoryTexts = map[Language]memoryText{
 	LanguageEN: {
-		noted:        "Noted: \"%s\". It applies to every answer from now on and is listed on the Memory page.",
-		replaces:     "It replaces: %s.",
-		forgotten:    "Forgotten: %s.",
-		scoped:       "It applies to %s.",
-		scopeDropped: "No project or repository called \"%s\" is indexed, so it applies everywhere.",
-		full:         "Memory is full: %d instructions are saved. Delete one on the Memory page to add this one.",
-		nothing:      "No saved instruction matches. The Memory page lists what is kept.",
+		keep:     "Should I remember \"%s\" for every answer from now on?",
+		forget:   "Should I forget %s?",
+		replaces: "It would replace %s.",
+		removes:  "And forget %s.",
+		scoped:   "It would apply to %s.",
+		decide:   "Decide on the card below.",
+		full:     "Memory is full: %d instructions are saved. Delete one on the Memory page to add this one.",
 	},
 	LanguageDE: {
-		noted:        "Notiert: \"%s\". Gilt ab jetzt für jede Antwort und steht auf der Seite Memory.",
-		replaces:     "Ersetzt: %s.",
-		forgotten:    "Vergessen: %s.",
-		scoped:       "Gilt für %s.",
-		scopeDropped: "Kein Projekt oder Repository namens \"%s\" ist indexiert, deshalb gilt es überall.",
-		full:         "Das Memory ist voll: %d Anweisungen sind gespeichert. Lösche eine auf der Seite Memory, um diese hinzuzufügen.",
-		nothing:      "Keine gespeicherte Anweisung passt dazu. Die Seite Memory zeigt, was gespeichert ist.",
+		keep:     "Soll ich mir \"%s\" für jede weitere Antwort merken?",
+		forget:   "Soll ich %s vergessen?",
+		replaces: "Das ersetzt %s.",
+		removes:  "Und vergisst %s.",
+		scoped:   "Es gilt für %s.",
+		decide:   "Entscheide auf der Karte unten.",
+		full:     "Das Memory ist voll: %d Anweisungen sind gespeichert. Lösche eine auf der Seite Memory, um diese hinzuzufügen.",
 	},
 	LanguageFR: {
-		noted:        "Noté : \"%s\". S'applique désormais à chaque réponse et figure sur la page Memory.",
-		replaces:     "Remplace : %s.",
-		forgotten:    "Oublié : %s.",
-		scoped:       "S'applique à %s.",
-		scopeDropped: "Aucun projet ou dépôt nommé \"%s\" n'est indexé, donc cela s'applique partout.",
-		full:         "La mémoire est pleine : %d instructions sont enregistrées. Supprimez-en une sur la page Memory pour ajouter celle-ci.",
-		nothing:      "Aucune instruction enregistrée ne correspond. La page Memory liste ce qui est conservé.",
+		keep:     "Dois-je retenir \"%s\" pour chaque réponse à partir de maintenant ?",
+		forget:   "Dois-je oublier %s ?",
+		replaces: "Cela remplacerait %s.",
+		removes:  "Et oublierait %s.",
+		scoped:   "Cela s'appliquerait à %s.",
+		decide:   "Décidez sur la carte ci-dessous.",
+		full:     "La mémoire est pleine : %d instructions sont enregistrées. Supprimez-en une sur la page Memory pour ajouter celle-ci.",
 	},
 	LanguageIT: {
-		noted:        "Annotato: \"%s\". Vale per ogni risposta da ora in poi ed è elencato nella pagina Memory.",
-		replaces:     "Sostituisce: %s.",
-		forgotten:    "Dimenticato: %s.",
-		scoped:       "Vale per %s.",
-		scopeDropped: "Nessun progetto o repository chiamato \"%s\" è indicizzato, quindi vale ovunque.",
-		full:         "La memoria è piena: sono salvate %d istruzioni. Eliminane una nella pagina Memory per aggiungere questa.",
-		nothing:      "Nessuna istruzione salvata corrisponde. La pagina Memory elenca ciò che è conservato.", //nolint:misspell // Italian UI copy
+		keep:     "Devo ricordare \"%s\" per ogni risposta da ora in poi?",
+		forget:   "Devo dimenticare %s?",
+		replaces: "Sostituirebbe %s.",
+		removes:  "E dimenticherebbe %s.",
+		scoped:   "Varrebbe per %s.",
+		decide:   "Decidi nella scheda qui sotto.",
+		full:     "La memoria è piena: sono salvate %d istruzioni. Eliminane una nella pagina Memory per aggiungere questa.",
 	},
 }
 
-// MemoryAnswer is the answer of a turn that was only an instruction: what
-// was noted, what it replaced, what was forgotten. full is the refusal.
-func MemoryAnswer(lang Language, a *memory.Added, full bool) string {
+// ProposalAnswer is the answer of a turn that was only an instruction: the
+// question the card under it asks, in words. The card is where it is
+// decided; the answer is what a reload, a copy and a share still read.
+func ProposalAnswer(lang Language, p memory.Proposal) string {
 	t := memoryTexts[ParseLanguage(string(lang))]
-	if full {
-		return fmt.Sprintf(t.full, memory.MaxRows)
-	}
-	if a == nil {
-		return t.nothing
-	}
 	var parts []string
-	if a.Row.ID != 0 {
-		parts = append(parts, fmt.Sprintf(t.noted, unstopped(a.Row.Text)))
-		if a.Row.Scope != "" {
-			parts = append(parts, fmt.Sprintf(t.scoped, a.Row.Scope))
+	if p.Text != "" {
+		parts = append(parts, fmt.Sprintf(t.keep, unstopped(p.Text)))
+		if p.Scope != "" {
+			parts = append(parts, fmt.Sprintf(t.scoped, p.Scope))
 		}
-		if a.ScopeDropped != "" {
-			parts = append(parts, fmt.Sprintf(t.scopeDropped, a.ScopeDropped))
+		if len(p.Replaced) > 0 {
+			parts = append(parts, fmt.Sprintf(t.replaces, quoted(p.Replaced)))
 		}
+		if len(p.Removed) > 0 {
+			parts = append(parts, fmt.Sprintf(t.removes, quoted(p.Removed)))
+		}
+	} else {
+		parts = append(parts, fmt.Sprintf(t.forget, quoted(append(append([]string{}, p.Replaced...), p.Removed...))))
 	}
-	if len(a.Replaced) > 0 {
-		parts = append(parts, fmt.Sprintf(t.replaces, quoted(a.Replaced)))
-	}
-	if len(a.Removed) > 0 {
-		parts = append(parts, fmt.Sprintf(t.forgotten, quoted(a.Removed)))
-	}
-	if len(parts) == 0 {
-		return t.nothing
-	}
-	return strings.Join(parts, " ")
+	return strings.Join(append(parts, t.decide), " ")
+}
+
+// MemoryFull is the refusal of Remember on a memory that holds MaxRows.
+func MemoryFull(lang Language) string {
+	return fmt.Sprintf(memoryTexts[ParseLanguage(string(lang))].full, memory.MaxRows)
 }
 
 // quoted wraps each text in plain double quotes. Not %q: a rule holding a
@@ -170,13 +159,14 @@ func unstopped(text string) string {
 	return strings.TrimRight(strings.TrimSpace(text), ".")
 }
 
-// answerMemory ends a turn that was only an instruction: no search, no
+// answerProposal ends a turn that was only an instruction: no search, no
 // routing, no model call. The scope carries the intent so the record knows
 // the turn for what it was — a follow-up skips it as an antecedent, a
-// re-explain refuses it like any turn without sources.
-func answerMemory(lang Language, added *memory.Added, err error) Answer {
+// re-explain refuses it like any turn without sources, the page labels the
+// attempt after a "No" an answer.
+func answerProposal(lang Language, p memory.Proposal) Answer {
 	return Answer{
-		Text:  MemoryAnswer(lang, added, errors.Is(err, memory.ErrFull)),
+		Text:  ProposalAnswer(lang, p),
 		Scope: Scope{Intent: IntentMemory},
 	}
 }

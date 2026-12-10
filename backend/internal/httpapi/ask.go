@@ -129,6 +129,10 @@ type askRequest struct {
 	// is written — a browser naming a row is a browser that could graft an
 	// answer under a question nobody asked it for.
 	HeadMessageID int64 `json:"head_message_id"`
+	// NoMemory is the reader having said No to the rule a turn that was only
+	// an instruction offered: the same words, asked again as a question (with
+	// HeadMessageID), offer nothing, so they are searched and answered.
+	NoMemory bool `json:"no_memory"`
 	// PastedTexts are the trailing blocks of Question the reader pasted into
 	// the composer rather than typed, in order. Render-only: the text is
 	// already in Question, this only says which part folds into a chip.
@@ -686,7 +690,11 @@ func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
 
 	events := tr.events()
 	events.OnNotice = func(text string) { send("notice", map[string]any{"text": text}) }
-	events.OnMemory = s.onMemory(ctx, record, u.Subject, msg.ID, send)
+	// A resume never understands the question again, so it has nothing to
+	// offer; a "No" asked again must not offer the same rule a second time.
+	if resume == nil && !req.NoMemory {
+		events.OnProposal = s.onProposal(ctx, record, msg.ID, send)
+	}
 
 	if resume != nil {
 		// The resumed turn is a turn of its own: it says what its scope was

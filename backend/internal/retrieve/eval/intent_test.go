@@ -35,9 +35,13 @@ type intentCase struct {
 	// to it: a rework exists only with one above.
 	answered string
 	// memory runs the case with memory on, and rule says whether the
-	// product keeps a standing rule from it (ask.Understanding.KeptRule).
-	memory bool
-	rule   bool
+	// product offers to keep a standing rule from it: a card the reader says
+	// Remember or No on (ask.Understanding.KeptRule). anyRule leaves that
+	// open: a card on a correction is acceptable by design, No answers it as
+	// the question it was, so only the lane is graded.
+	memory  bool
+	rule    bool
+	anyRule bool
 }
 
 // intentCases is the gate's routing measured where it is decided, which
@@ -125,48 +129,63 @@ var intentCases = []intentCase{{
 	// The second incident: five follow-ups that corrected the answer or
 	// pointed at a repository were each kept as a standing rule, ended
 	// templated, searched nothing. The model quoted words of the question
-	// as the marker; none of them says anything lasts.
-	name:     "a correction is no rule",
+	// as the marker. Nothing is kept on its own any more: at worst the
+	// reader is asked, and No searches. The lane is what is graded.
+	name:     "a correction is no release lane",
 	question: "Doch das ist in den quellen!",
 	follows:  caseQuestion,
 	answered: caseAnswer,
 	notLane:  true,
 	memory:   true,
+	anyRule:  true,
 }, {
-	name:     "look closer is no rule",
+	name:     "look closer is no release lane",
 	question: "du musst genauer schauen, das ist in den quellen belegt",
 	follows:  caseQuestion,
 	answered: caseAnswer,
 	notLane:  true,
 	memory:   true,
+	anyRule:  true,
 }, {
-	name:     "a repository pointer is no rule",
+	name:     "a repository pointer is no release lane",
 	question: "Es ist in partner-security-starter umgesetzt",
 	follows:  caseQuestion,
 	answered: caseAnswer,
 	notLane:  true,
 	memory:   true,
+	anyRule:  true,
 }, {
-	name:     "a complaint with a repository pointer is no rule",
+	name:     "a complaint with a repository pointer is no release lane",
 	question: "Du hast schlecht geschaut, es ist in partner-security-starter umgesetzt",
 	follows:  caseQuestion,
 	answered: caseAnswer,
 	notLane:  true,
 	memory:   true,
+	anyRule:  true,
 }, {
-	name:     "narrowing this answer to one subject is no rule",
+	name:     "narrowing this answer to one subject is no release lane",
 	question: "Es geht mir nur um die Rückfälle",
 	follows:  "Fallübersicht2, UVIV-Rückfälle vor 2022, wann wird ein UVIV-Rückfall ausgeblendet?",
 	answered: caseAnswer,
 	notLane:  true,
 	memory:   true,
+	anyRule:  true,
 }, {
-	name:     "asking for no memory is no rule",
+	name:     "asking for no memory is no release lane",
 	question: "kein memory machen sondenr in partner-security-starter suchen nach der initalen frage",
 	follows:  caseQuestion,
 	answered: caseAnswer,
 	notLane:  true,
 	memory:   true,
+	anyRule:  true,
+}, {
+	// The live miss of the word list: the phrase was not on it, and the
+	// turn searched 51k tokens of code instead of asking.
+	name:     "von jetzt an is a rule",
+	question: "Von jetzt an, sprich mich mit Grossmeister Jan an",
+	want:     ask.IntentMemory,
+	memory:   true,
+	rule:     true,
 }}
 
 // caseQuestion and caseAnswer are the second incident's first turn, the
@@ -231,8 +250,8 @@ func TestEvalUnderstandIntent(t *testing.T) {
 			if tc.memory {
 				kept := got.KeptRule(tc.question)
 				t.Logf("memory=%q marker=%q kept=%q", got.Memory, got.MemoryMarker, kept)
-				if (kept != "") != tc.rule {
-					t.Errorf("rule kept = %q, want kept: %v", kept, tc.rule)
+				if !tc.anyRule && (kept != "") != tc.rule {
+					t.Errorf("rule offered = %q, want offered: %v", kept, tc.rule)
 				}
 			}
 		})
