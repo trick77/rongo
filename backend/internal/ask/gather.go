@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -41,6 +42,10 @@ type GatherOptions struct {
 	// harness, which has to measure the walk with and without the edge table
 	// on the same questions to say what the crossing buys.
 	NoCrossings bool
+	// NoSameFile keeps the walk out of the source's own file, the way it was
+	// before a call into a helper beside the caller could land. The product
+	// never sets it; the harness measures the walk with and without it.
+	NoSameFile bool
 	// RouteSuffix lets a crossing match a client's route tail against the
 	// path a server serves; see edges.Match. Off until the flow corpus says
 	// what it buys.
@@ -754,7 +759,11 @@ func (g *Gatherer) referenced(ctx context.Context, from Source) ([]Source, error
 	if len(names) == 0 {
 		return nil, nil
 	}
-	out, err := g.definers(ctx, names, from.Repo, nearSide{from.Repo, from.Path, from.StartLine, from.EndLine})
+	not := nearSide{from.Repo, from.Path, from.StartLine, from.EndLine}
+	if g.opts.NoSameFile {
+		not.start, not.end = math.MinInt32, math.MaxInt32
+	}
+	out, err := g.definers(ctx, names, from.Repo, not)
 	if err != nil {
 		return nil, fmt.Errorf("follow references from %s: %w", from.Path, err)
 	}
