@@ -225,8 +225,6 @@ func TestPipeline_aRuleWithoutTheReadersWordForItIsNotOffered(t *testing.T) {
 			"memory":"Draw a diagram for the answer.","memory_marker":"ab jetzt"}`,
 		"a rule alone, invented": `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
 			"memory":"Draw a diagram for the answer.","memory_marker":""}`,
-		"a rule alone, its marker not the question's": `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
-			"memory":"Draw a diagram for the answer.","memory_marker":"ab jetzt"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, up := twoStep(t, reply, "So [1].")
@@ -241,6 +239,33 @@ func TestPipeline_aRuleWithoutTheReadersWordForItIsNotOffered(t *testing.T) {
 				t.Errorf("intent = %q, streams = %d; want the previous answer reworked", answer.Scope.Intent, up.streams)
 			}
 		})
+	}
+}
+
+// TestPipeline_aRuleAloneOnAParaphrasedMarkerIsSearchedAnew: the model's
+// marker is not the question's words, so nothing is offered. The turn is a
+// correction ("Doch das ist in den quellen!") that wants a new search; a
+// rework would restate the disputed answer from its own sources. Only an
+// EMPTY marker reads as a request about this answer's form.
+func TestPipeline_aRuleAloneOnAParaphrasedMarkerIsSearchedAnew(t *testing.T) {
+	reply := `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
+		"memory":"Treat the sources as authoritative.","memory_marker":"from now on"}`
+	c, _ := twoStep(t, reply, "x")
+	var searched []string
+	p := newTestPipeline(t, withUpstream(c), withSearcher(func(q retrieve.Query) ([]retrieve.Hit, error) {
+		searched = append(searched, q.Texts...)
+		return nil, nil
+	}))
+
+	answer, _, err := p.Run(withMemory(), "Doch das ist in den quellen!", AudienceBA, LanguageDE, reworkThread(), Events{OnProposal: refuseProposal(t)})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if answer.Scope.Intent != "" {
+		t.Errorf("intent = %q, want an ordinary question", answer.Scope.Intent)
+	}
+	if !slices.Contains(searched, "How is a playback grant issued?") {
+		t.Errorf("searched %q, want the previous question among the lanes", searched)
 	}
 }
 
