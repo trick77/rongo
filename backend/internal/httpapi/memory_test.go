@@ -272,6 +272,41 @@ func TestDeclineMemory_thenTheWordsAreAnsweredAsAnotherAttemptOfTheTurn(t *testi
 	}
 }
 
+// TestAsk_anAttemptAtAnInstructionTurnNeverOffersAgain: a retry rebuilt from
+// the record carries no no_memory, and a failed re-ask after No would offer
+// the declined rule again. The server reads it off the turn it joins.
+func TestAsk_anAttemptAtAnInstructionTurnNeverOffersAgain(t *testing.T) {
+	f := &fakeAsker{tokens: []string{"x"}, proposal: flowchartProposal()}
+	srv, st, _, _ := memoryServer(t, f)
+	doSSE(t, srv, "/api/ask", `{"question":"Zeig mir nie wieder Flowcharts.","audience":"ba"}`)
+	first := askedTurn(t, st)
+	if err := st.SetScope(context.Background(), first.ID, ask.Scope{Intent: ask.IntentMemory}); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := st.List(context.Background(), testSubject)
+	if rec := act(srv, http.MethodDelete, fmt.Sprintf("/api/messages/%d/memory", first.ID), ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("no = %d", rec.Code)
+	}
+
+	// An attempt that failed, then one more naming it: both join the turn.
+	f.err = errors.New("upstream down")
+	doSSE(t, srv, "/api/ask", fmt.Sprintf(
+		`{"question":"Zeig mir nie wieder Flowcharts.","audience":"ba","thread_id":%q,"head_message_id":%d,"no_memory":true}`,
+		list[0].PublicID, first.ID))
+	failed := askedTurn(t, st)
+	f.err = nil
+	body := doSSE(t, srv, "/api/ask", fmt.Sprintf(
+		`{"question":"Zeig mir nie wieder Flowcharts.","audience":"ba","thread_id":%q,"head_message_id":%d}`,
+		list[0].PublicID, failed.ID))
+
+	if strings.Contains(body, "event: memory_proposal") || f.offered {
+		t.Fatalf("the declined rule was offered again:\n%s", body)
+	}
+	if again := askedTurn(t, st); again.Head() != first.ID || again.Proposal != nil {
+		t.Fatalf("attempt = %+v", again)
+	}
+}
+
 func TestAsk_theTurnReadsTheReadersRulesAndTheNextTurnSeesAKeptOne(t *testing.T) {
 	f := &fakeAsker{tokens: []string{"x"}, proposal: &memory.Proposal{Text: "Keep it short."}}
 	srv, st, ms, _ := memoryServer(t, f)
