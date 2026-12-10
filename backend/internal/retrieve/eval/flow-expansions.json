@@ -88,5 +88,32 @@
       "calculateTotal orderTotal invoiceAmount calculateInvoice Order Invoice calculateOrderTotal"
     ],
     "code": "calculateTotal orderTotal invoiceAmount calculateInvoice Order Invoice calculateOrderTotal"
+  },
+  {
+    "question": "Und wo wird diese Grenze festgelegt?",
+    "texts": [
+      "Und wo wird diese Grenze festgelegt?",
+      "where is this limit defined where is the threshold set in the code location of the boundary configuration",
+      "limit threshold boundary constant config"
+    ],
+    "code": "limit threshold boundary constant config"
+  },
+  {
+    "question": "And what does the consumer actually do with it?",
+    "texts": [
+      "And what does the consumer actually do with it?",
+      "how the consumer processes the message consumer behavior on received data what the consumer does with the payload",
+      "Consumer onMessage handleMessage MessageListener process"
+    ],
+    "code": "Consumer onMessage handleMessage MessageListener process"
+  },
+  {
+    "question": "What happens to the old one afterwards?",
+    "texts": [
+      "What happens to the old one afterwards?",
+      "what happens to the previous version after replacement disposal of the old item after update fate of the replaced object",
+      "cleanup dispose remove delete deprecate archive"
+    ],
+    "code": "cleanup dispose remove delete deprecate archive"
   }
 ]
