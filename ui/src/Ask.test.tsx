@@ -1375,7 +1375,7 @@ describe("Ask, what a turn cost", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("shows money once the server prices the calls", async () => {
+  it("shows the turn's money below sm only: from sm on the head shows it", async () => {
     streamFrames([
       ev("thread", { thread_id: "1" }),
       ev("token", { text: "The answer." }),
@@ -1388,7 +1388,9 @@ describe("Ask, what a turn cost", () => {
     const pill = await screen.findByRole("button", {
       name: "Token stats of turn 1",
     });
-    expect(pill.textContent).toContain("$0.008");
+    // Hidden from sm on, where the head's figure carries the cost.
+    expect(pill.querySelector(".sm\\:hidden")?.textContent).toContain("$0.008");
+    expect(pill.textContent).toContain("tok");
   });
 
   it("keeps the pill on a turn that asked back or failed - the gates were paid for", async () => {
