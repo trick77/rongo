@@ -988,8 +988,17 @@ export default function Ask({
     turnIndex: number,
     patch: (t: Turn) => Turn,
   ) {
+    const apply = (list: Turn[]) =>
+      list.map((t, i) => (i === turnIndex ? patch(t) : t));
+    // A turn may have started streaming while the card's request was in
+    // flight: its parked list is what every token is written into, and a
+    // patch to the rendered state alone would be painted over by the next
+    // one — the card back, the chip gone.
+    if (liveTurns.current && liveThread.current === thread)
+      liveTurns.current = apply(liveTurns.current);
     if (shown.current !== thread) return;
-    setTurns((prev) => prev.map((t, i) => (i === turnIndex ? patch(t) : t)));
+    live.current = apply(live.current);
+    setTurns(live.current);
   }
 
   /**
