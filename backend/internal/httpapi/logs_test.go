@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -148,6 +149,7 @@ func threadLogPath(th threads.Thread) string { return "/api/logs/threads/" + th.
 type threadLogBody struct {
 	Thread   map[string]any    `json:"thread"`
 	Messages []threads.Message `json:"messages"`
+	Sources  []loggedSource    `json:"sources"`
 	Feedback *struct {
 		Verdict       int    `json:"verdict"`
 		Expected      string `json:"expected"`
@@ -299,6 +301,55 @@ func TestLogThread_carriesTheThreadVerbatim(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &raw)
 	if _, ok := raw["thread"]["ID"]; ok {
 		t.Error("thread carries its row id")
+	}
+}
+
+// A reader asking "did the helper come from the search or from the walk"
+// gets it per source: the reason it was gathered for, and which marker cites
+// it.
+func TestLogThread_saysHowEachSourceWasGathered(t *testing.T) {
+	f := newThreadLogFixture(t, testLogToken, false)
+	th, m := answerTurn(t, f.st, otherSubject, "When is a case released?", "Like so [1][2].",
+		citing(
+			ask.Citation{Marker: 1, Repo: "lib", Path: "Rules.java", StartLine: 64, EndLine: 87},
+			ask.Citation{Marker: 2, Repo: "lib", Path: "Rules.java", StartLine: 88, EndLine: 91},
+			ask.Citation{Marker: 3, Repo: "lib", SHA: "aaa1111", Kind: ask.SourceCommit, Subject: "Start date"},
+		),
+		withSources(
+			ask.Source{ChunkID: 1, Repo: "lib", Path: "Rules.java", StartLine: 64, EndLine: 87, Reason: "hit"},
+			ask.Source{ChunkID: 2, Repo: "lib", Path: "Rules.java", StartLine: 88, EndLine: 91, Symbol: "isAfterStart",
+				Reason: "reference:isAfterStart", Hop: 1},
+			ask.Source{ChunkID: 3, Repo: "lib", Path: "Other.java", StartLine: 1, EndLine: 9, Reason: "reference:Other", Hop: 1},
+			ask.Source{Kind: ask.SourceCommit, CommitID: 7, Repo: "lib", SHA: "aaa1111", Reason: "hit"},
+		))
+
+	rec := call(f.srv, http.MethodGet, threadLogPath(th), testLogToken)
+	b := readThreadLog(t, rec)
+
+	want := []loggedSource{
+		{Ordinal: m.Ordinal, Marker: 1, Repo: "lib", Path: "Rules.java", StartLine: 64, EndLine: 87, Reason: "hit"},
+		{Ordinal: m.Ordinal, Marker: 2, Repo: "lib", Path: "Rules.java", StartLine: 88, EndLine: 91,
+			Symbol: "isAfterStart", Reason: "reference:isAfterStart", Hop: 1},
+		{Ordinal: m.Ordinal, Repo: "lib", Path: "Other.java", StartLine: 1, EndLine: 9, Reason: "reference:Other", Hop: 1},
+		{Ordinal: m.Ordinal, Marker: 3, Repo: "lib", SHA: "aaa1111", Reason: "hit"},
+	}
+	if !reflect.DeepEqual(b.Sources, want) {
+		t.Errorf("sources =\n%+v\nwant\n%+v", b.Sources, want)
+	}
+}
+
+// A record that cannot be read back fails the read: a thread log without
+// its sources would answer "how was this gathered" with silence.
+func TestLogThread_unreadableSourcesAre500(t *testing.T) {
+	f := newThreadLogFixture(t, testLogToken, true)
+	th := answeredThread(t, f.st, otherSubject)
+	// The messages read only asks whether a row exists; the hop is read by
+	// the sources read alone.
+	if _, err := f.db.Exec(`ALTER TABLE message_sources DROP COLUMN hop`); err != nil {
+		t.Fatalf("drop: %v", err)
+	}
+	if rec := call(f.srv, http.MethodGet, threadLogPath(th), testLogToken); rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d (%s), want 500", rec.Code, rec.Body)
 	}
 }
 
