@@ -13,8 +13,13 @@
      of filling the chip with it: every subpath gets its own bbox, the
      horizontal strokes have zero height, and they render empty.
 
-     Geometry lives in a 0..100 box and is scaled into the 64x64 chip. Coverage
-     is the whole tile here; the two OS variants below inset it. Any change to
+     Geometry lives in a 0..100 box and is scaled into the 64x64 chip. One
+     stroke weight throughout, and the ink (2.5..97.5 across, 5..95 down) is
+     centred and held to about two thirds of the chip, the margin the sibling
+     apps keep; filling the chip made the hands touch its edge. The ink width
+     is also what gen-og.sh measures, so widening it moves that check.
+
+     The chip covers the whole tile here; the two OS variants inset it. Any change to
      the paths has to be mirrored by hand into tile-touch.svg,
      tile-maskable.svg and assets/og/card.html — there is no shared include. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
@@ -23,15 +28,17 @@
     <stop offset="1" stop-color="#c25f34"/>
   </linearGradient>
   <rect x="0" y="0" width="64" height="64" rx="14" fill="url(#chip)"/>
-  <g transform="translate(4 3) scale(0.56)" fill="none" stroke="#1f1f1e" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M30 12 H70" stroke-width="14"/>
-    <path d="M50 12 V90" stroke-width="12"/>
-    <path d="M15 36 H85" stroke-width="10"/>
+  <g transform="translate(9 9) scale(0.46)" fill="none" stroke="#1f1f1e" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M34 10.5 H66"/>
+    <path d="M50 10.5 V89.5"/>
+    <path d="M8 33 H92"/>
     <!-- The hands are vertical paddles, not knobs: that is what the banner
          draws, and a circle reads as a bullet at small sizes. -->
-    <path d="M9 32 V40" stroke-width="13"/>
-    <path d="M91 32 V40" stroke-width="13"/>
-    <path d="M50 54 C 34 57 17 67 11 89" stroke-width="11"/>
-    <path d="M50 54 C 66 57 83 67 89 89" stroke-width="11"/>
+    <path d="M8 26 V40"/>
+    <path d="M92 26 V40"/>
+    <!-- The legs leave the stem level and land vertical, the arch the banner
+         draws. -->
+    <path d="M50 51 C 30 52 13 64 12 89.5"/>
+    <path d="M50 51 C 70 52 87 64 88 89.5"/>
   </g>
 </svg>
