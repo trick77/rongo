@@ -49,6 +49,42 @@ async function renderSignedIn() {
   await screen.findByRole("heading", { level: 1 });
 }
 
+describe("App, the index status", () => {
+  // Out of the rail, into the account menu: only an index with errors shows
+  // without opening anything.
+  it("puts the status in the account menu and flags errors on the row", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () =>
+          String(url) === "/api/repos"
+            ? [
+                {
+                  name: "shop",
+                  enabled: true,
+                  last_error: "clone failed",
+                  last_run_at: "2026-12-10T09:00:00Z",
+                },
+              ]
+            : [],
+      })),
+    );
+    render(<App />);
+    const trigger = await screen.findByRole("button", {
+      name: "Account menu, index has errors",
+    });
+    // Not on the rail itself any more.
+    expect(document.getElementById("nav-drawer")?.textContent).not.toContain(
+      "Index has errors",
+    );
+
+    await userEvent.setup().click(trigger);
+    expect(screen.getByRole("menu").textContent).toContain("Index has errors");
+  });
+});
+
 describe("App", () => {
   it("renders the heading with text Rongo", async () => {
     await renderSignedIn();

@@ -255,7 +255,7 @@ function LoginForm() {
 }
 
 /**
- * The index line at the foot of the rail: whether the index is current, and
+ * The index status in the account menu: whether the index is current, and
  * when it last ran. Read from /api/repos, the same status the Repos page
  * shows in full; a list that cannot be loaded shows nothing rather than a
  * warning nobody can act on from here.
@@ -526,8 +526,8 @@ export default function App() {
 
           Three bands, ../loom's Sidebar: the wordmark on top, the account at
           the foot, both fixed, and between them one scroller in which the
-          action block, the history and the index line move together, so the
-          list is never the only thing that gives when the window is short.
+          action block and the history move together, so the list is never
+          the only thing that gives when the window is short.
           The account band stays outside the scroller: inside, it would scroll
           away, and its menu, which opens upwards, would be clipped.
         */}
@@ -648,26 +648,11 @@ export default function App() {
               setNavOpen(false);
             }}
           />
-          {/* The foot: the index line alone, and only when there is a repo
-              list for it to speak about. */}
-          {index && (
-            <div className="p-2">
-              <div className="flex items-center gap-2 rounded-ui border border-border bg-bg px-3.5 py-3 text-[13px] text-muted">
-                <span
-                  aria-hidden="true"
-                  className={
-                    "h-[7px] w-[7px] rounded-full " +
-                    (index.ok ? "bg-online" : "bg-ochre")
-                  }
-                />
-                {index.ok ? "Index current" : "Index has errors"} · {index.when}
-              </div>
-            </div>
-          )}
         </div>
         <AccountRow
           email={session.me.email}
           admin={session.me.is_admin}
+          index={index}
           onLogout={() => void logout()}
         />
       </aside>
