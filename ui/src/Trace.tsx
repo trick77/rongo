@@ -49,8 +49,10 @@ const stepLabels: Record<string, string> = {
   writing: "Writing the answer",
   // After the answer, not during it: the questions are written from it.
   suggesting: "Suggesting follow-ups",
-  // Before the search: a standing instruction in the question is kept first,
-  // so the answer of this same turn is already written under it.
+  // Before the search: a standing instruction in the question is offered on
+  // a card, never kept on its own. "remembering" is what turns recorded
+  // before that say, when a rule was kept with no card.
+  proposing: "Offering to remember the instruction",
   remembering: "Remembering the instruction",
 };
 
@@ -395,6 +397,51 @@ function Detail({ step, detail }: { step: string; detail: StepDetail }) {
         </div>
       );
     }
+    case "proposing": {
+      if (detail.refused === "failed") {
+        return (
+          <div className="trace-detail">
+            <span className="trace-k">Not offered</span> the rule could not be
+            stored; say it again
+          </div>
+        );
+      }
+      const offered = str(detail.memory);
+      const scope = str(detail.scope);
+      const replaced = strs(detail.replaced);
+      const removed = strs(detail.removed);
+      return (
+        <div className="trace-detail">
+          {offered && (
+            <>
+              <span className="trace-k">Offered</span>{" "}
+              <Chips values={[offered]} />
+              {scope && (
+                <>
+                  {" "}
+                  <span className="trace-k">for</span> {scope}
+                </>
+              )}
+            </>
+          )}
+          {replaced.length > 0 && (
+            <>
+              {offered ? " · " : ""}
+              <span className="trace-k">would replace</span>{" "}
+              <Chips dim values={replaced} />
+            </>
+          )}
+          {removed.length > 0 && (
+            <>
+              {offered || replaced.length > 0 ? " · " : ""}
+              <span className="trace-k">would forget</span>{" "}
+              <Chips dim values={removed} />
+            </>
+          )}
+        </div>
+      );
+    }
+    // Turns recorded before rules were offered: what was kept on its own.
     case "remembering": {
       if (detail.refused === "full") {
         return (

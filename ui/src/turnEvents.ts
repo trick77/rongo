@@ -1,4 +1,4 @@
-import { withStep, type Turn, type Usage } from "./turns";
+import { toProposal, withStep, type Turn, type Usage } from "./turns";
 
 /**
  * What one event of a turn's stream does to the turn it is written into.
@@ -61,18 +61,12 @@ export function applyEvent(
       return { ...t, citations: payload ?? [] };
     case "followups":
       return { ...t, followups: payload ?? [] };
-    case "memory":
-      return {
-        ...t,
-        memory: {
-          id: payload.id ?? null,
-          text: payload.text ?? "",
-          scope: payload.scope ?? "",
-          replaced: payload.replaced ?? [],
-          removed: payload.removed ?? [],
-          scopeDropped: payload.scope_dropped ?? "",
-        },
-      };
+    case "memory_proposal": {
+      // The rule this turn offers to keep. Nothing is kept until the reader
+      // says Remember on the card.
+      const proposal = toProposal(payload);
+      return { ...t, proposal, instruction: proposal.alone };
+    }
     case "usage":
       return { ...t, usage: payload as Usage };
     case "clarification":
