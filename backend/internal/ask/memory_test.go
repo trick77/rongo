@@ -3,6 +3,7 @@ package ask
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,8 +175,6 @@ func TestPipeline_aRuleWithoutTheReadersWordForItIsNotKept(t *testing.T) {
 		"no marker": `{"intent":"rework","terms":[],"code_terms":[],"repos":[],"memory":"Draw a diagram for the answer."}`,
 		"a marker the question does not hold": `{"intent":"rework","terms":[],"code_terms":[],"repos":[],
 			"memory":"Draw a diagram for the answer.","memory_marker":"ab jetzt"}`,
-		"a rule alone, invented": `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
-			"memory":"Draw a diagram for the answer.","memory_marker":""}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, up := twoStep(t, reply, "So [1].")
@@ -197,7 +196,37 @@ func TestPipeline_aRuleWithoutTheReadersWordForItIsNotKept(t *testing.T) {
 	}
 }
 
-// TestPipeline_theReadersWordKeepsTheRuleWhateverItsCase: the marker is
+// TestPipeline_aDroppedRuleAloneIsSearched is the second incident: "Doch das
+// ist in den quellen!" came back as a rule alone, on a marker that says
+// nothing lasts. The rule goes, and the turn is a new search over the
+// question and the previous one — not a rework of the answer it corrects.
+func TestPipeline_aDroppedRuleAloneIsSearched(t *testing.T) {
+	reply := `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
+		"memory":"Treat the sources as authoritative.","memory_marker":"in den quellen"}`
+	c, _ := twoStep(t, reply, "x")
+	var searched []string
+	p := newTestPipeline(t, withUpstream(c), withSearcher(func(q retrieve.Query) ([]retrieve.Hit, error) {
+		searched = append(searched, q.Texts...)
+		return nil, nil
+	}))
+	ev := Events{OnMemory: func(d memory.Directive) (memory.Added, error) {
+		t.Fatalf("kept %+v on a marker that says nothing lasts", d)
+		return memory.Added{}, nil
+	}}
+
+	answer, _, err := p.Run(withMemory(), "Doch das ist in den quellen!", AudienceBA, LanguageDE, reworkThread(), ev)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if answer.Scope.Intent != "" {
+		t.Errorf("intent = %q, want an ordinary question", answer.Scope.Intent)
+	}
+	if !slices.Contains(searched, "How is a playback grant issued?") {
+		t.Errorf("searched %q, want the previous question among the lanes", searched)
+	}
+}
+
+// TestPipeline_theReadersWordKeepsTheRuleWhateverItsCase:the marker is
 // checked against the question, case folded; "Ab jetzt" is "ab jetzt".
 func TestPipeline_theReadersWordKeepsTheRuleWhateverItsCase(t *testing.T) {
 	reply := `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
