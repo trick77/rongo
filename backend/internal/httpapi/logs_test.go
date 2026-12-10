@@ -55,7 +55,7 @@ func TestLogs_access(t *testing.T) {
 	}{
 		{"log token reads the log", http.MethodGet, "/api/logs?level=warn", testLogToken, http.StatusOK},
 		{"log token, HEAD", http.MethodHead, "/api/logs", testLogToken, http.StatusOK},
-		{"admin reads the log", http.MethodGet, "/api/logs", testAdminToken, http.StatusOK},
+		{"admin's token does not read the log", http.MethodGet, "/api/logs", testAdminToken, http.StatusUnauthorized},
 		{"no credentials", http.MethodGet, "/api/logs", "", http.StatusUnauthorized},
 		{"wrong token", http.MethodGet, "/api/logs", testLogToken + "x", http.StatusUnauthorized},
 		{"log token opens nothing else", http.MethodGet, "/api/repos", testLogToken, http.StatusUnauthorized},
@@ -70,28 +70,30 @@ func TestLogs_access(t *testing.T) {
 	}
 }
 
-func TestLogs_withoutALogTokenNoBearerReads(t *testing.T) {
+func TestLogs_withoutALogTokenNothingReads(t *testing.T) {
 	srv := logsServer(t, "")
-	if rec := call(srv, http.MethodGet, "/api/logs", testLogToken); rec.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401", rec.Code)
-	}
-	if rec := call(srv, http.MethodGet, "/api/logs", testAdminToken); rec.Code != http.StatusOK {
-		t.Errorf("admin: status = %d, want 200", rec.Code)
+	for _, bearer := range []string{testLogToken, testAdminToken, ""} {
+		if rec := call(srv, http.MethodGet, "/api/logs", bearer); rec.Code != http.StatusUnauthorized {
+			t.Errorf("bearer %q: status = %d, want 401", bearer, rec.Code)
+		}
 	}
 }
 
-func TestLogs_isTheAdminsToRead(t *testing.T) {
-	srv := NewServer(Deps{Auth: devAuth(t), Logs: fakeLogs})
-	for admin, want := range map[bool]int{false: http.StatusForbidden, true: http.StatusOK} {
-		req := httptest.NewRequest(http.MethodGet, "/api/logs", nil)
-		req = req.WithContext(auth.WithUser(req.Context(), auth.User{ID: 1, Subject: "someone", IsAdmin: admin}))
-		rec := httptest.NewRecorder()
-		// Straight at the handler: every header mode of the middleware admits
-		// an admin, the handler's own gate is under test.
-		srv.handleLogs(rec, req)
-		if rec.Code != want {
-			t.Errorf("admin=%v: status %d, want %d", admin, rec.Code, want)
-		}
+// TestLogs_aSessionIsRefused: behind an authenticating proxy that skips this
+// path, X-Forwarded-User is whatever the client sent, so no session reads it.
+func TestLogs_aSessionIsRefused(t *testing.T) {
+	srv := NewServer(Deps{Auth: devAuth(t), Logs: fakeLogs, LogToken: testLogToken})
+	if rec := call(srv, http.MethodGet, "/api/logs", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("dev admin: status = %d (%s), want 401", rec.Code, rec.Body)
+	}
+
+	// proxy mode, no admin group: every forwarded user is an admin.
+	svc := auth.NewService(storetest.Open(t, 4), "proxy", "")
+	srv = NewServer(Deps{Auth: svc, Logs: fakeLogs, LogToken: testLogToken})
+	req := httptest.NewRequest(http.MethodGet, "/api/logs", nil)
+	req.Header.Set(auth.ProxyUserHeader, testSubject)
+	if rec := do(srv, req); rec.Code != http.StatusUnauthorized {
+		t.Errorf("forwarded user: status = %d (%s), want 401", rec.Code, rec.Body)
 	}
 }
 

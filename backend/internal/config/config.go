@@ -166,8 +166,8 @@ type Config struct {
 	// LogToken is the bearer that reads the server log (GET /api/logs) and,
 	// by its address, one thread in full: questions, answers, feedback
 	// (GET /api/logs/threads/{id}). Nothing else, in every auth mode: a coding
-	// agent reading the remote instance gets no session and no write. Empty
-	// means only an admin's session reads the log, and no thread is read so.
+	// agent reading the remote instance gets no session and no write. No
+	// session reads either, not even an admin's. Empty means nobody does.
 	LogToken string
 	// The OIDC block, all required when AuthMode is oidc. The issuer carries no
 	// path and no trailing slash for Authelia (https://auth.example.com);

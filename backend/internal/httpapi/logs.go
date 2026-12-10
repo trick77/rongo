@@ -11,33 +11,17 @@ import (
 	"github.com/trick77/ship/kit/secret"
 )
 
-// logsRoute serves GET /api/logs to two callers: the bearer of
-// BACKEND_LOG_TOKEN, straight to the log and past the session gate (an agent
-// reading the remote instance has no session), and an admin's session through
-// requireAuth. The token is compared for this route and handleLogThread and
-// no other (logTokenPresented): it reads the log and, one at a time by its address, a thread in full,
-// so an operator's agent can diagnose a thread its reader rated without a
-// session of its own.
-func (s *Server) logsRoute() http.Handler {
-	session := s.requireAuth(http.HandlerFunc(s.handleLogs))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.logTokenPresented(r) {
-			s.serveLogs(w, r)
-			return
-		}
-		session.ServeHTTP(w, r)
-	})
-}
-
-// handleLogs is the session side of logsRoute: the server log is an
-// operator's, it shows every reader's questions and errors.
+// handleLogs is GET /api/logs, for the bearer of BACKEND_LOG_TOKEN alone: an
+// agent reading the remote instance has no session. No session reads it, not
+// even an admin's: the authenticating proxy in front has to let this path
+// through without its login for the bearer to arrive, and on such a path
+// X-Forwarded-User is whatever the client sent. The token is compared for
+// this route and handleLogThread and no other (logTokenPresented): it reads
+// the log and, one at a time by its address, a thread in full, so an
+// operator's agent can diagnose a thread its reader rated.
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	u, ok := requireUser(w, r)
-	if !ok {
-		return
-	}
-	if !u.IsAdmin {
-		httpx.WriteError(w, http.StatusForbidden, "the server log is for an administrator")
+	if !s.logTokenPresented(r) {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	s.serveLogs(w, r)
