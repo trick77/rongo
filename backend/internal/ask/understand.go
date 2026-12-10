@@ -188,16 +188,25 @@ var markerFold = strings.NewReplacer("’", "'", "‘", "'", "`", "'", "…", ".
 // in den quellen!" came back with a marker of its own words and was kept
 // as a rule, as were four more corrections and repository pointers in one
 // thread. A phrasing missing here keeps no rule, the answer still runs: add
-// the word and a case to TestKeptRule_everyMarkerThePromptShowsLasts.
+// the word and a case to TestKeptRule_everyMarkerThePromptShowsLasts. An
+// entry with "..." is a pattern: "keine ... mehr", never a bare "mehr".
 var lastingWords = []string{
-	"never", "always", "anymore", "any more", "from now on", "ever again",
-	"stop", "going forward", "from here on", "in future", "in the future",
-	"nie", "niemals", "nie wieder", "nie mehr", "nicht mehr", "immer", "ab jetzt",
-	"ab sofort", "künftig", "zukünftig", "in zukunft", "fortan", "von nun an",
+	"never", "always", "anymore", "any more", "no more", "no longer", "from now on",
+	"ever again", "stop", "going forward", "from here on", "in future", "in the future",
+	"every time", "each time", "by default",
+	"nie", "niemals", "nie wieder", "nie mehr", "nicht mehr", "immer", "stets", "jedes mal",
+	"keine ... mehr", "kein ... mehr", "nicht ... mehr", "ab jetzt", "ab sofort", "künftig",
+	"zukünftig", "in zukunft", "fortan", "von nun an", "nümme", "nie meh",
 	"jamais", "toujours", "désormais", "dorénavant", "à partir de maintenant",
-	"sempre", "mai più", "d'ora in poi", "d'ora in avanti", "d'ora innanzi",
+	"ne ... plus", "n' ... plus",
+	"sempre", "mai più", "non ... più", "d'ora in poi", "d'ora in avanti", "d'ora innanzi",
 	"以后", "今后", "从现在起", "永远", "再也", "不要再", "今後", "これから", "二度と", "いつも", "常に",
 }
+
+// fleetingWords say "still", not "from now on", though they hold a lasting
+// word: "das ist immer noch nicht in den quellen" is a correction. A marker
+// holding one keeps no rule.
+var fleetingWords = []string{"immer noch", "noch immer", "toujours pas", "toujours rien", "ancora", "still"}
 
 // foldMarker is the form a question and a marker are compared in: case,
 // the curled apostrophe, the one-character ellipsis and spacing forgiven.
@@ -206,27 +215,35 @@ func foldMarker(s string) string {
 }
 
 // saysItLasts reports whether marker is words of the question, in its
-// order, and holds one of lastingWords. A marker may be a pattern the
-// prompt showed — "don't ... anymore", "ne ... plus jamais" — whose parts
-// must each stand in the question, one after the other; a marker of nothing
-// but dots is no marker. Whole words only: "ab" inside "ablaufs" is not the
-// reader saying anything lasts.
+// order, holds one of lastingWords and none of fleetingWords. A marker may
+// be a pattern the prompt showed — "don't ... anymore", "ne ... plus
+// jamais" — whose parts must each stand in the question, one after the
+// other; a marker of nothing but dots is no marker. Whole words only: "ab"
+// inside "ablaufs" is not the reader saying anything lasts.
 func saysItLasts(question, marker string) bool {
 	m := foldMarker(marker)
-	if !slices.ContainsFunc(lastingWords, func(w string) bool { return wordIndex(m, w) >= 0 }) {
+	holds := func(w string) bool { return inOrder(m, w) }
+	if !slices.ContainsFunc(lastingWords, holds) || slices.ContainsFunc(fleetingWords, holds) {
 		return false
 	}
-	q, found := foldMarker(question), false
-	for _, part := range strings.Split(m, "...") {
+	return inOrder(foldMarker(question), m)
+}
+
+// inOrder reports whether every "..."-separated part of pattern stands in s
+// as whole words, one after the other. A pattern of nothing but dots is
+// found nowhere.
+func inOrder(s, pattern string) bool {
+	found := false
+	for _, part := range strings.Split(pattern, "...") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}
-		i := wordIndex(q, part)
+		i := wordIndex(s, part)
 		if i < 0 {
 			return false
 		}
-		q, found = q[i+len(part):], true
+		s, found = s[i+len(part):], true
 	}
 	return found
 }
