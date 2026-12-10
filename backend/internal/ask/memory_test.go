@@ -509,7 +509,7 @@ func TestProposalAnswer_everyLanguageHasEveryLine(t *testing.T) {
 			t.Errorf("%s: forget = %q", lang, forget)
 		}
 	}
-	if got := ProposalAnswer(LanguageEN, memory.Proposal{Removed: []string{"Keep it short."}}); got != `Should I forget "Keep it short"? Decide on the card below.` {
+	if got := ProposalAnswer(LanguageEN, memory.Proposal{Removed: []string{"Keep it short."}}); got != `Should I forget "Keep it short"?` {
 		t.Fatalf("forget only = %q", got)
 	}
 }
