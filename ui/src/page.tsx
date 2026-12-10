@@ -7,6 +7,11 @@ import type { ReactNode } from "react";
  * only the column is shared. */
 export const pageColumn = "mx-auto max-w-[900px]";
 
+/** threadRail is what a thread is read in, answering or shared: ../loom's
+ * 720px transcript rail, centred, the padding outside it. The text runs its
+ * full width, and the composer sits on the same axis at 754px. */
+export const threadRail = "mx-auto w-full max-w-[720px]";
+
 /** PageShell is the column with a title and an optional intro, the shape of
  * every page but the thread and the share. leading-tight like Ask's welcome
  * heading: without it the taller line box puts the title 3px below the other

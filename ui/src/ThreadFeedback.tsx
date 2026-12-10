@@ -355,16 +355,16 @@ export default function ThreadFeedback({
         </span>
       )}
       {/* order-last + basis-full: a row of its own under the buttons, below
-          the usage pill that ends the row above. As wide as the answer: its
-          68ch is counted in the prose's serif 16px, so the form takes that
-          font and its content goes back to the body's. scroll-mb clears the
+          the usage pill that ends the row above. As wide as the answer, the
+          thread's rail; set in the prose's serif 16px, its content goes back
+          to the body's. scroll-mb clears the
           composer stuck to the scroller's foot (156px on a phone) when the
           open scrolls the form into view. */}
       {picking && (
         <form
           ref={form}
           aria-label="Reason for negative feedback"
-          className="order-last mt-1 max-w-[68ch] basis-full scroll-mb-44 rounded-ui-sm border border-l-2 border-border border-l-ochre bg-panel px-3.5 py-3 font-serif text-base"
+          className="order-last mt-1 basis-full scroll-mb-44 rounded-ui-sm border border-l-2 border-border border-l-ochre bg-panel px-3.5 py-3 font-serif text-base"
           onSubmit={onSubmit}
           onKeyDown={onKeyDown}
         >
@@ -422,7 +422,7 @@ export default function ThreadFeedback({
         </form>
       )}
       {!picking && fb?.verdict === -1 && fb.expected !== "" && (
-        <div className="order-last mt-0.5 flex max-w-[68ch] min-w-0 basis-full items-center gap-2 text-[13.5px] text-muted">
+        <div className="order-last mt-0.5 flex min-w-0 basis-full items-center gap-2 text-[13.5px] text-muted">
           <span className="min-w-0 truncate" title={fb.expected}>
             Your reason: {fb.expected}
           </span>

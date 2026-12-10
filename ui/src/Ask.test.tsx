@@ -3282,16 +3282,19 @@ describe("Ask, turns written before the head link existed", () => {
 describe("the composer's own box", () => {
   const strict = (ui: React.ReactNode) => render(<StrictMode>{ui}</StrictMode>);
 
-  // The regression this keeps out: the form is a flex item, and a flex item
-  // with an auto cross-axis margin loses align-items: stretch, so mx-auto
-  // without w-full shrink-wraps the composer to the width of its controls.
-  it("fills the column it is centred in", () => {
+  // The regressions this keeps out: a width of the form's own put the
+  // composer on another axis than the thread's text; and mx-auto without
+  // w-full shrink-wraps the box to the width of its controls.
+  it("spans the scroller and centres its box on the thread's axis", () => {
     const { container } = strict(<Ask />);
 
     const form = container.querySelector("form");
-    expect(form?.className).toContain("mx-auto");
     expect(form?.className).toContain("w-full");
-    expect(form?.className).toContain("max-w-[900px]");
+    expect(form?.className).not.toContain("max-w-");
+    const box = screen.getByLabelText("Question").parentElement;
+    expect(box?.className).toContain("mx-auto");
+    expect(box?.className).toContain("w-full");
+    expect(box?.className).toContain("max-w-[674px]");
   });
 
   // The regression this keeps out: Ask stays mounted under `hidden` while

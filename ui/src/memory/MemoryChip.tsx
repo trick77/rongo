@@ -54,7 +54,7 @@ export default function MemoryChip({
     <div
       role="note"
       aria-label="Memory"
-      className="mt-4 flex max-w-[68ch] flex-wrap items-baseline gap-x-2 gap-y-1 rounded-ui-sm border border-border bg-panel px-3 py-1.5 text-[13px] text-muted"
+      className="mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-ui-sm border border-border bg-panel px-3 py-1.5 text-[13px] text-muted"
     >
       {kept && (
         <>

@@ -133,7 +133,7 @@ function TurnAttempt({
           {turn.notice && (
             <div
               role="note"
-              className="mt-4 flex max-w-[68ch] items-start gap-2.5 rounded-ui-sm border border-border border-l-2 border-l-elevated-border bg-panel px-3.5 py-2.5"
+              className="mt-4 flex items-start gap-2.5 rounded-ui-sm border border-border border-l-2 border-l-elevated-border bg-panel px-3.5 py-2.5"
             >
               <span aria-hidden="true" className="font-mono text-muted">
                 !
@@ -168,9 +168,7 @@ function TurnAttempt({
                     fade is Markdown's fade prop, and the caret it once drew is
                     gone. */}
           {turn.text && (
-            <div
-              className={`ui-markdown mt-4 max-w-[68ch]${turn.done ? "" : " streaming"}`}
-            >
+            <div className={`ui-markdown mt-4${turn.done ? "" : " streaming"}`}>
               <Markdown
                 text={turn.text}
                 onMarkerHover={onMarkerHover}
