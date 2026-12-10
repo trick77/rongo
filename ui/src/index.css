@@ -237,32 +237,32 @@ body.resizing {
    literally one colour whatever it sits on. Never put an rgba() back here.
 
    scrollbar-width/-color is the standard pair, read by Chromium and Firefox;
-   once it is set Chromium ignores ::-webkit-scrollbar entirely, so the
-   webkit block is fenced off for Safari, the one engine still without the
-   standard pair. */
+   once it is set Chromium ignores ::-webkit-scrollbar entirely. The webkit
+   block is for Safari, and it stands unfenced, as in loom: Safari reads
+   scrollbar-width since 18.2, so an @supports fence on it skipped the block
+   there and left the platform bar, arrows and all, down the rail. A styled
+   webkit scrollbar draws no buttons. */
 @layer base {
   * {
     scrollbar-width: thin;
     scrollbar-color: #383837 transparent;
   }
-}
 
-@supports not (scrollbar-width: thin) {
-  ::-webkit-scrollbar {
+  *::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
 
-  ::-webkit-scrollbar-track {
+  *::-webkit-scrollbar-track {
     background: transparent;
   }
 
-  ::-webkit-scrollbar-thumb {
+  *::-webkit-scrollbar-thumb {
     background-color: #383837;
     border-radius: 9999px;
   }
 
-  ::-webkit-scrollbar-thumb:hover {
+  *::-webkit-scrollbar-thumb:hover {
     background-color: #4b4b4a;
   }
 }
