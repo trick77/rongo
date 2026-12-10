@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useEscape } from "./dialog";
 import Ask from "./Ask";
+import { AccountRow } from "./AccountMenu";
 import ThreadUsageBadge from "./ThreadUsageBadge";
 import type { ThreadTotal } from "./turns";
 import { Icon } from "./Icon";
@@ -71,10 +72,12 @@ function haltReason(search: string): string | null {
   const params = new URLSearchParams(search);
   // "local" is password mode: there is no provider to sign out of.
   if (params.get("signed_out") === "local") {
-    return "Signed out.";
+    return "Logged out.";
   }
   if (params.has("signed_out")) {
-    return "Signed out. The session at the provider is still live — sign out there as well to end it.";
+    // "Logged out", the menu entry's word: the page after a click says what
+    // the click said.
+    return "Logged out. The session at the provider is still live — log out there as well to end it.";
   }
   if (params.has("auth_error")) {
     return "Sign-in could not be completed. Try again; if it keeps failing, the reason is in the server log.";
@@ -504,134 +507,12 @@ export default function App() {
   return (
     // h-dvh, not h-screen: iOS Safari counts the collapsed toolbar strip into
     // 100vh, and the composer then sits under the toolbar with no way to reach
-    // it. The short-viewport row is the landscape phone, where 56px of header
-    // out of 390px is a tenth of the screen spent on chrome.
-    <div className="grid h-dvh grid-rows-[56px_1fr] [@media(max-height:500px)]:grid-rows-[44px_1fr]">
-      <header className="grid grid-cols-[auto_1fr_auto] items-center border-b border-border bg-panel lg:grid-cols-[var(--rail-w)_1fr_auto]">
-        <div className="flex h-full items-center gap-2.5 px-2 lg:px-5">
-          {/*
-            Deliberately not disabled={busy}: with the drawer shut and the
-            toggle dead there would be no navigation at all while an answer
-            streams — and the rail behind it is fully live now, so the one
-            thing standing between the reader and another thread would be
-            this button.
-          */}
-          <button
-            type="button"
-            aria-label="Open navigation"
-            aria-expanded={navOpen}
-            aria-controls="nav-drawer"
-            onClick={() => setNavOpen(true)}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-ui-sm text-muted hover:bg-active hover:text-ink lg:hidden"
-          >
-            <Icon name="sidebar" size="21px" />
-          </button>
-          {/*
-            sr-only, never hidden: the wordmark is out of sight on a phone
-            because the thread title needs the width, but the h1 is how a
-            reader — and every test here — tells "signed in" from "not yet".
-          */}
-          <h1 className="sr-only font-serif text-[21px] leading-7 font-medium text-wordmark sm:not-sr-only">
-            Rongo
-          </h1>
-        </div>
-        {/* Baseline, not centre: the usage in small mono sits on the same
-            line as the serif title, not floating beside its middle. */}
-        <div className="flex min-w-0 items-baseline gap-2.5 px-2 text-muted lg:px-6">
-          {page === "ask" ? (
-            <>
-              {/* No breadcrumb root: there is one list, and "Threads /" led
-                  nowhere you could click. The title stands on its own, and
-                  keeps the accent it was just given. */}
-              <span className="truncate font-serif text-[19px] font-medium text-accent-strong">
-                {openTitle ?? "New question"}
-              </span>
-              {total && (
-                <ThreadUsageBadge
-                  total={total}
-                  onOpen={() => setThreadStats(true)}
-                />
-              )}
-              {/* Last in the row, after the usage: the title is what the
-                  reader came for and the figure is what it cost, so the
-                  handle on the record comes after both. Withheld, like the
-                  row's kebab, while the answer is still being written into
-                  this thread. self-center: the row aligns its baselines and
-                  a glyph has none worth sitting on. */}
-              {openThread &&
-                openTitle !== null &&
-                !(busy && busyThread === threadId) && (
-                  <span className="relative self-center">
-                    <button
-                      type="button"
-                      aria-haspopup="menu"
-                      aria-expanded={headerMenu}
-                      aria-label={"Actions for " + openTitle}
-                      onClick={() => setHeaderMenu((open) => !open)}
-                      className="grid h-6 w-6 place-items-center rounded-md text-muted transition-colors hover:bg-active hover:text-ink"
-                    >
-                      {/* One glyph, turned towards what it opened: down onto
-                        the menu below it. Never a swap. */}
-                      <Icon
-                        name="chevronRight"
-                        size="16px"
-                        className={
-                          "transition-transform " +
-                          (headerMenu ? "rotate-90" : "")
-                        }
-                      />
-                    </button>
-                    {headerMenu && (
-                      <ThreadMenuFor
-                        className="right-0"
-                        thread={openThread}
-                        actions={headerActions}
-                        onPick={() => setHeaderMenu(false)}
-                      />
-                    )}
-                  </span>
-                )}
-            </>
-          ) : (
-            <>
-              <span className="font-serif text-[19px] font-medium text-accent-strong">
-                {pageTitles[page]}
-              </span>
-              {page === "memory" && memoryCount !== null && (
-                <span className="rounded-full bg-active px-2.5 py-0.5 text-xs">
-                  {memoryCount === 1 ? "1 rule" : `${memoryCount} rules`}
-                </span>
-              )}
-              {page === "shared" && sharedCount !== null && (
-                <span className="rounded-full bg-active px-2.5 py-0.5 text-xs">
-                  {sharedCount === 1 ? "1 live" : `${sharedCount} live`}
-                </span>
-              )}
-            </>
-          )}
-        </div>
-        <div className="flex items-center gap-2 px-2 text-[13px] text-muted lg:gap-3.5 lg:px-5">
-          {session.me.email && (
-            <span className="hidden truncate md:inline">
-              {session.me.email}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="hover:text-ink"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
-
-      {/* --rail-w, ../loom's expanded rail by default and draggable from lg
-          up. The header above runs the same column, so the seam under the
-          wordmark stays on the rail's border at every width. position:relative
-          is what RailResizer's absolute handle pins against. */}
-      <div className="relative grid min-h-0 grid-cols-1 lg:grid-cols-[var(--rail-w)_1fr]">
-        {/*
+    // it. No bar across the top, ../loom's shell: the rail runs the full
+    // height with its border, and only the thread carries a head of its own.
+    // --rail-w, loom's expanded rail by default and draggable from lg up.
+    // position:relative is what RailResizer's absolute handle pins against.
+    <div className="relative grid h-dvh min-h-0 grid-cols-1 lg:grid-cols-[var(--rail-w)_1fr]">
+      {/*
           The same rail at every width; below lg the box is off-canvas and
           slides in, ../loom's drawer. Its contents are untouched — one action
           on top, the history, Repos at the foot.
@@ -643,19 +524,42 @@ export default function App() {
           The visibility is transitioned discretely so it still slides out
           rather than blinking away.
 
-          The rail scrolls as one: the action block, the history and the index
-          line at the foot move together, so the list is never the only thing
-          that gives when the window is short.
+          Three bands, ../loom's Sidebar: the wordmark on top, the account at
+          the foot, both fixed, and between them one scroller in which the
+          action block, the history and the index line move together, so the
+          list is never the only thing that gives when the window is short.
+          The account band stays outside the scroller: inside, it would scroll
+          away, and its menu, which opens upwards, would be clipped.
         */}
-        <aside
-          id="nav-drawer"
-          className={
-            "fixed inset-y-0 left-0 z-50 flex min-h-0 w-[300px] max-w-[85vw] flex-col overflow-y-auto border-r border-border bg-panel " +
-            "transition-[transform,visibility] transition-discrete duration-200 ease-out " +
-            "lg:visible lg:static lg:z-auto lg:w-auto lg:max-w-none lg:translate-x-0 " +
-            (navOpen ? "visible translate-x-0" : "invisible -translate-x-full")
-          }
-        >
+      <aside
+        id="nav-drawer"
+        className={
+          "fixed inset-y-0 left-0 z-50 flex min-h-0 w-[300px] max-w-[85vw] flex-col border-r border-border bg-panel " +
+          "transition-[transform,visibility] transition-discrete duration-200 ease-out " +
+          "lg:visible lg:static lg:z-auto lg:w-auto lg:max-w-none lg:translate-x-0 " +
+          (navOpen ? "visible translate-x-0" : "invisible -translate-x-full")
+        }
+      >
+        {/* The wordmark heads the rail, as loom's does, with no rule under
+              it. It is the h1: how a reader, and every test here, tells
+              "signed in" from "not yet". A click is New question. */}
+        <div className="flex h-11 shrink-0 items-center px-3.5">
+          <h1 className="font-serif text-[21px] leading-7 font-medium text-wordmark">
+            <a
+              href="/new"
+              onClick={(e) => {
+                // A modified click keeps the browser's own: a new tab.
+                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                e.preventDefault();
+                selectThread(null);
+                setNavOpen(false);
+              }}
+            >
+              Rongo
+            </a>
+          </h1>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {/*
             The one action, at the top where it belongs, and the way to Repos
             under it. New question used to sit inside Threads, among the past
@@ -759,130 +663,224 @@ export default function App() {
               </div>
             </div>
           )}
-        </aside>
-        {/* The rail's right edge, draggable from lg up. Outside the aside so
-            its overflow-y-auto cannot clip the handle, and after it in the DOM
+        </div>
+        <AccountRow
+          email={session.me.email}
+          admin={session.me.is_admin}
+          onLogout={() => void logout()}
+        />
+      </aside>
+      {/* The rail's right edge, draggable from lg up. Outside the aside so
+            its scroller cannot clip the handle, and after it in the DOM
             so the handle wins the overlap against the rail's border. */}
-        <RailResizer />
-        {/*
+      <RailResizer />
+      {/*
           The way out, with no close button in the drawer: every row inside it
           closes it, and on a 360px phone the backdrop is still 60px of tap.
         */}
-        {navOpen && (
-          <div
-            className="fixed inset-0 z-40 bg-black/50 lg:hidden"
-            onClick={() => setNavOpen(false)}
-            aria-hidden="true"
-          />
-        )}
+      {navOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+          onClick={() => setNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-        <main className="min-h-0 min-w-0">
-          {/*
+      <main className="relative min-h-0 min-w-0">
+        {/*
             Ask stays mounted and is hidden, never unmounted. Switching to Repos
             mid-answer would otherwise discard the thread on screen while the stream
             keeps writing into a dead component — and the stored record only catches
             up once the turn is finished.
           */}
-          <div hidden={page !== "ask"} className="h-full">
-            <Ask
-              threadId={threadId}
-              version={session.me.version}
-              // Null from Ask is never a reader's choice: it is the thread
-              // turning out to be deleted or not theirs. Correct the address
-              // rather than push a second entry over the dead one.
-              onThread={(id) =>
-                id === null ? closeDeadThread() : selectThread(id)
-              }
-              onActivity={refreshThreads}
-              onBusy={(b, id) => {
-                setBusy(b);
-                setBusyThread(b ? id : null);
-              }}
-              threadStatsOpen={threadStats}
-              onCloseThreadStats={() => setThreadStats(false)}
-              onUsage={(u) =>
-                // Compared by value: Ask reports on every change of its turn
-                // list, which is once per streamed token, and a fresh object
-                // each time would re-render the whole shell per token.
-                setUsageTotal((prev) =>
-                  prev && u && prev.tokens === u.tokens && prev.cost === u.cost
-                    ? prev
-                    : u,
-                )
-              }
-            />
-          </div>
-          {page === "threads" && (
-            <PageShell title="Threads">
-              <ThreadsPage
-                activeId={threadId}
-                version={threadsVersion}
-                onSelect={(id) => selectThread(id)}
-                onChanged={refreshThreads}
-                onDeleted={onThreadDeleted}
+        <div hidden={page !== "ask"} className="h-full">
+          <div className="flex h-full flex-col">
+            {/* The thread's own head, ../loom's ThreadPanel: 36px on the
+                page's ground, a rule a step darker than the rail's border,
+                the title in the plain sans. The handle on the record sits
+                right against the title it acts on; the figure goes to the
+                far end, where loom keeps its Share. */}
+            <header className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-seam px-4 text-sm text-head">
+              <div className="flex min-w-0 items-center gap-2">
+                {/*
+                  Deliberately not disabled={busy}: with the drawer shut and
+                  the toggle dead there would be no navigation at all while an
+                  answer streams.
+                */}
+                <OpenNav open={navOpen} onOpen={() => setNavOpen(true)} />
+                {/* No breadcrumb root: there is one list, and "Threads /" led
+                    nowhere you could click. */}
+                <span className="relative flex min-w-0 items-center">
+                  <span className="min-w-0 max-w-[28ch] truncate sm:max-w-[48ch]">
+                    {openTitle ?? "New question"}
+                  </span>
+                  {/* Withheld, like the row's kebab, while the answer is
+                      still being written into this thread. */}
+                  {openThread &&
+                    openTitle !== null &&
+                    !(busy && busyThread === threadId) && (
+                      <>
+                        <button
+                          type="button"
+                          aria-haspopup="menu"
+                          aria-expanded={headerMenu}
+                          aria-label={"Actions for " + openTitle}
+                          onClick={() => setHeaderMenu((open) => !open)}
+                          className="ml-1 grid h-5 w-5 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-active hover:text-ink"
+                        >
+                          {/* One glyph, turned towards what it opened: down
+                              onto the menu below it. Never a swap. */}
+                          <Icon
+                            name="chevronRight"
+                            size="16px"
+                            className={
+                              "transition-transform " +
+                              (headerMenu ? "rotate-90" : "")
+                            }
+                          />
+                        </button>
+                        {headerMenu && (
+                          <ThreadMenuFor
+                            className="right-0"
+                            thread={openThread}
+                            actions={headerActions}
+                            onPick={() => setHeaderMenu(false)}
+                          />
+                        )}
+                      </>
+                    )}
+                </span>
+              </div>
+              {total && (
+                <ThreadUsageBadge
+                  total={total}
+                  onOpen={() => setThreadStats(true)}
+                />
+              )}
+            </header>
+            <div className="min-h-0 flex-1">
+              <Ask
+                threadId={threadId}
+                version={session.me.version}
+                // Null from Ask is never a reader's choice: it is the thread
+                // turning out to be deleted or not theirs. Correct the address
+                // rather than push a second entry over the dead one.
+                onThread={(id) =>
+                  id === null ? closeDeadThread() : selectThread(id)
+                }
+                onActivity={refreshThreads}
+                onBusy={(b, id) => {
+                  setBusy(b);
+                  setBusyThread(b ? id : null);
+                }}
+                threadStatsOpen={threadStats}
+                onCloseThreadStats={() => setThreadStats(false)}
+                onUsage={(u) =>
+                  // Compared by value: Ask reports on every change of its turn
+                  // list, which is once per streamed token, and a fresh object
+                  // each time would re-render the whole shell per token.
+                  setUsageTotal((prev) =>
+                    prev &&
+                    u &&
+                    prev.tokens === u.tokens &&
+                    prev.cost === u.cost
+                      ? prev
+                      : u,
+                  )
+                }
               />
-            </PageShell>
-          )}
-          {page === "projects" && (
-            /* The same measure as Threads and Shared: a page that is half
+            </div>
+          </div>
+        </div>
+        {/* A page has no head, loom's: its title stands in the column. The
+              way to the rail on a phone sits in the corner instead. */}
+        {page !== "ask" && (
+          <OpenNav open={navOpen} onOpen={() => setNavOpen(true)} floating />
+        )}
+        {page === "threads" && (
+          <PageShell title="Threads">
+            <ThreadsPage
+              activeId={threadId}
+              version={threadsVersion}
+              onSelect={(id) => selectThread(id)}
+              onChanged={refreshThreads}
+              onDeleted={onThreadDeleted}
+            />
+          </PageShell>
+        )}
+        {page === "projects" && (
+          /* The same measure as Threads and Shared: a page that is half
                again as wide as its neighbours reads as a different tool. The
                table keeps its six columns inside it because only the name
                column flexes; below that, it scrolls. */
-            <PageShell
-              title="Projects"
-              intro={
-                <>
-                  A project is one product and the repositories it is built
-                  from; the list is maintained in{" "}
-                  <code className="font-mono">repos.yaml</code>, and credentials
-                  never live in it. A repo that drops out of the file is removed
-                  here too, index and checkout with it.
-                </>
-              }
-            >
-              <RepoList admin={session.me.is_admin} />
-            </PageShell>
-          )}
-          {page === "memory" && (
-            <PageShell
-              title="Memory"
-              intro={
-                <>
-                  What rongo keeps in mind for every answer you get. Tell it in
-                  chat: “never …”, “from now on …”, “don't mention … anymore”. A
-                  rule outranks the answer's own style rules and never its
-                  sources, its language or your role. A rule stays until you
-                  delete it here.
-                </>
-              }
-            >
-              <MemoryPage
-                onCount={setMemoryCount}
-                onOpenThread={(id) => selectThread(id)}
-              />
-            </PageShell>
-          )}
-          {page === "shared" && (
-            <PageShell
-              title="Shared threads"
-              intro={
-                <>
-                  Every link below is readable by anyone who has it, without
-                  signing in. A link is frozen at the turn it was made: later
-                  questions are not on it until you update it. Revoking is
-                  immediate, and sharing again returns the same link.
-                </>
-              }
-            >
-              <SharedLinks
-                onCount={setSharedCount}
-                onChange={refreshThreads}
-                onOpenThread={(id) => selectThread(id)}
-              />
-            </PageShell>
-          )}
-        </main>
-      </div>
+          <PageShell
+            title="Projects"
+            intro={
+              <>
+                A project is one product and the repositories it is built from;
+                the list is maintained in{" "}
+                <code className="font-mono">repos.yaml</code>, and credentials
+                never live in it. A repo that drops out of the file is removed
+                here too, index and checkout with it.
+              </>
+            }
+          >
+            <RepoList admin={session.me.is_admin} />
+          </PageShell>
+        )}
+        {page === "memory" && (
+          <PageShell
+            title="Memory"
+            badge={
+              memoryCount === null
+                ? null
+                : memoryCount === 1
+                  ? "1 rule"
+                  : `${memoryCount} rules`
+            }
+            intro={
+              <>
+                What rongo keeps in mind for every answer you get. Tell it in
+                chat: “never …”, “from now on …”, “don't mention … anymore”. A
+                rule outranks the answer's own style rules and never its
+                sources, its language or your role. A rule stays until you
+                delete it here.
+              </>
+            }
+          >
+            <MemoryPage
+              onCount={setMemoryCount}
+              onOpenThread={(id) => selectThread(id)}
+            />
+          </PageShell>
+        )}
+        {page === "shared" && (
+          <PageShell
+            title="Shared threads"
+            badge={
+              sharedCount === null
+                ? null
+                : sharedCount === 1
+                  ? "1 live"
+                  : `${sharedCount} live`
+            }
+            intro={
+              <>
+                Every link below is readable by anyone who has it, without
+                signing in. A link is frozen at the turn it was made: later
+                questions are not on it until you update it. Revoking is
+                immediate, and sharing again returns the same link.
+              </>
+            }
+          >
+            <SharedLinks
+              onCount={setSharedCount}
+              onChange={refreshThreads}
+              onOpenThread={(id) => selectThread(id)}
+            />
+          </PageShell>
+        )}
+      </main>
       {/* The header menu's dialogs. The rail and the Threads page carry
           their own. */}
       {headerActions.dialogs}
@@ -890,10 +888,32 @@ export default function App() {
   );
 }
 
-/** The header of each page that is not a thread. */
-const pageTitles = {
-  threads: "Threads",
-  projects: "Projects",
-  memory: "Memory",
-  shared: "Shared",
-} as const;
+/**
+ * The way to the rail below lg, ../loom's SidebarOpenButton: inline in the
+ * thread's head, or pinned to the page's corner where there is no head.
+ */
+function OpenNav({
+  open,
+  onOpen,
+  floating = false,
+}: {
+  open: boolean;
+  onOpen: () => void;
+  floating?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label="Open navigation"
+      aria-expanded={open}
+      aria-controls="nav-drawer"
+      onClick={onOpen}
+      className={
+        (floating ? "absolute top-3 left-3 z-10 " : "-ml-1 ") +
+        "grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors hover:text-ink lg:hidden"
+      }
+    >
+      <Icon name="sidebar" size="18px" />
+    </button>
+  );
+}

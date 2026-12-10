@@ -106,6 +106,11 @@
   --color-active: #2c2c2a;
   --color-border: #323230;
   --color-border-soft: #2a2a28;
+  /* The thread head's rule and its title, ../loom's ThreadPanel values: the
+     rule sits a step darker than border, so the head reads as part of the
+     page rather than as a bar laid over it. */
+  --color-seam: #252523;
+  --color-head: #d5d2c9;
   --color-ink: #faf9f5;
   --color-ink-dim: #e4e1d8;
   /* Answer prose only. Brighter than ink-dim because the serif at weight 360
