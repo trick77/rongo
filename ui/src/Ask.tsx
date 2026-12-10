@@ -721,6 +721,9 @@ export default function Ask({
   // What the next question will actually be answered in.
   const asking = threadLanguage ?? language;
   const words = welcome[asking] ?? welcome.en;
+  // Nothing asked yet and nothing on its way: the welcome, centred with the
+  // composer under it.
+  const fresh = turns.length === 0 && !loading && !gone;
   const invite = words[turns.length > 0 ? "followUp" : "placeholder"];
 
   /**
@@ -1101,14 +1104,27 @@ export default function Ask({
             aria-hidden="true"
             className="pointer-events-none sticky top-0 z-20 h-5 shrink-0 -mb-5 bg-gradient-to-b from-bg to-transparent lg:h-8 lg:-mb-8 [@media(max-height:500px)]:h-3 [@media(max-height:500px)]:-mb-3"
           />
+          {/* The unasked question, ../loom's StartPanel: the welcome and the
+              composer sit together in the middle of the screen rather than a
+              heading at the top and the form at the foot. The gap above is
+              tied to the screen, never to the content, so the composer does
+              not jump while a long question grows: half of what is left over
+              ~300px of welcome and composer, at least 2rem, at most 22.7svh,
+              loom's numbers. */}
+          {fresh && (
+            <div
+              aria-hidden="true"
+              className="min-h-8 w-full shrink basis-[clamp(2rem,calc((100svh_-_300px)/2),22.7svh)]"
+            />
+          )}
           <div
-            className={`${pageColumn} w-full flex-1 px-4 pt-5 pb-8 sm:px-6 lg:px-10 lg:pt-8 lg:pb-10 [@media(max-height:500px)]:pt-3`}
+            className={
+              `${pageColumn} w-full px-4 sm:px-6 lg:px-10 ` +
+              (fresh
+                ? "flex-none pb-6"
+                : "flex-1 pt-5 pb-8 lg:pt-8 lg:pb-10 [@media(max-height:500px)]:pt-3")
+            }
           >
-            {/* No top margin on the welcome: it starts where the Repositories
-                heading starts, both pages' first line on the same rule. The
-                rule is pageColumn (page.tsx), the one cap and centring every
-                page shares, so the two first lines land on the same x
-                whatever the window is doing. */}
             {gone && !loading && (
               <div className="max-w-[52ch]" role="alert">
                 <h2 className="font-serif text-[22px] font-medium leading-tight tracking-tight text-ink sm:text-[28px]">
@@ -1121,9 +1137,10 @@ export default function Ask({
               </div>
             )}
 
-            {turns.length === 0 && !loading && !gone && (
-              <div className="max-w-[52ch]">
-                <h2 className="font-serif text-[22px] font-medium leading-tight tracking-tight text-ink sm:text-[28px]">
+            {fresh && (
+              <div className="mx-auto max-w-[52ch] text-center">
+                {/* loom's greeting: 32px serif at weight 300, centred. */}
+                <h2 className="font-serif text-[26px] leading-[1.2] font-light text-ink-dim sm:text-[32px]">
                   {words.title}
                 </h2>
                 <p className="mt-3 text-muted">{words.body}</p>
@@ -1218,14 +1235,26 @@ export default function Ask({
                 is actually passing under it.
                 h-8 against the column's pb-8, so the last line clears the strip
                 once the reader is at the foot. */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-full z-10 h-8 bg-gradient-to-t from-bg to-transparent lg:h-10"
-            />
+            {/* Nothing passes under it on the unasked question, and the
+                strip would dim the welcome right above. */}
+            {!fresh && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-full z-10 h-8 bg-gradient-to-t from-bg to-transparent lg:h-10"
+              />
+            )}
             {/* The question gets the whole width; the controls sit under it in
                 their own row, so a long question and its settings never fight
                 for the same line. */}
-            <div className="rounded-ui-lg border border-border bg-panel px-3 pt-2 pb-2 shadow-panel focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-dim">
+            {/* ../loom's Composer: 20px round, its border, ground and cast,
+                no focus ring; 674px wide on the unasked question, 754px under
+                a thread, as loom's StartPanel and ThreadPanel have it. */}
+            <div
+              className={
+                "mx-auto w-full rounded-[20px] border border-[#4b4a46] bg-[#2a2a28] px-5 pt-3 pb-3 shadow-[0_14px_24px_rgba(0,0,0,0.22)] " +
+                (fresh ? "max-w-[674px]" : "max-w-[754px]")
+              }
+            >
               {/* The pastes, each folded to a line, above the words they will
                   follow. Before the textarea rather than after: the question
                   is sent typed text first, and the composer reads in that
@@ -1263,12 +1292,17 @@ export default function Ask({
                 rows={1}
                 aria-label="Question"
                 placeholder={invite}
-                // 16px on a touch screen, and the same on the language select
-                // below: iOS Safari zooms the page in when a focused field
-                // renders under 16px and never zooms back out, leaving the app
-                // permanently wider than the viewport. Never an inline
-                // fontSize — it would out-specify the variant.
-                className="block w-full resize-none bg-transparent px-1 py-2 text-[15px] text-ink outline-none pointer-coarse:text-base"
+                // Never under 16px, and the language select below holds the
+                // same on a touch screen: iOS Safari zooms the page in when a
+                // focused field renders smaller and never zooms back out,
+                // leaving the app wider than the viewport. Never an inline
+                // fontSize.
+                // loom's composer text, 16/22.4, and its empty heights: 76px
+                // on the unasked question, 56px under a thread.
+                className={
+                  "block w-full resize-none bg-transparent px-1 pt-2 pb-2 text-base/[1.4rem] text-elevated-ink outline-none placeholder:text-[#aaa79e] " +
+                  (fresh ? "min-h-[76px]" : "min-h-[56px]")
+                }
               />
               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <fieldset
