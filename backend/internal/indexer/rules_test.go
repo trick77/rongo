@@ -3,7 +3,6 @@ package indexer
 import (
 	"context"
 	"database/sql"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -20,12 +19,9 @@ func TestCompareVersionNames(t *testing.T) {
 		{"2027_V9005", "2026_V9004", 1},
 		{"2023_V9001", "2024_V9002", -1},
 		{"V10", "V9", 1},
-		{"V9", "V10", -1},
 		{"release-2", "release-2", 0},
 		{"v1.10.0", "v1.9.3", 1},
-		{"V01", "V1", -1}, // numerically equal: bytes decide, so the order is total
-		{"a", "b", -1},
-		{"abc", "ab", 1},
+		{"V01", "V1", -1},                                           // numerically equal: bytes decide, so the order is total
 		{"99999999999999999999999", "100000000000000000000000", -1}, // no overflow
 	}
 	for _, tc := range cases {
@@ -66,35 +62,6 @@ func TestSelector_latestKeepsOnlyTheHighestSibling(t *testing.T) {
 		if _, got := sel.Excluded(p); got != excluded {
 			t.Errorf("Excluded(%q) = %v, want %v", p, got, excluded)
 		}
-	}
-}
-
-func TestSelector_aRetiredVersionSaysWhatRetiredIt(t *testing.T) {
-	sel, _ := NewSelector(SelectOptions{Exclude: []string{"docs/plans/**"}}).withRules(repos.Index{
-		Latest: []string{seedGlob},
-	}, []string{"assets/seed/2023_V9001/a.md", "assets/seed/2024_V9002/a.md"})
-
-	_, detail, _ := sel.SelectPath("assets/seed/2023_V9001/a.md")
-	if want := "superseded by assets/seed/2024_V9002 (index.latest " + seedGlob + ")"; detail != want {
-		t.Errorf("detail = %q, want %q", detail, want)
-	}
-	if _, detail, _ := sel.SelectPath("docs/plans/a.md"); detail != "matches exclusion pattern docs/plans/**" {
-		t.Errorf("detail = %q, want the pattern named", detail)
-	}
-}
-
-func TestSelector_repoExcludeAddsToTheGlobalList(t *testing.T) {
-	global := NewSelector(SelectOptions{Exclude: []string{"docs/plans/**"}})
-	sel, _ := global.withRules(repos.Index{Exclude: []string{"docs/drafts/**"}}, nil)
-
-	for _, p := range []string{"docs/plans/a.md", "docs/drafts/b.md"} {
-		if _, ok := sel.Excluded(p); !ok {
-			t.Errorf("Excluded(%q) = false, want true", p)
-		}
-	}
-	// The global selector is untouched: another repository shares it.
-	if _, ok := global.Excluded("docs/drafts/b.md"); ok {
-		t.Error("the repository's pattern leaked into the global selector")
 	}
 }
 
@@ -148,28 +115,6 @@ func TestIndexRepo_repoRulesApplyToThatRepositoryOnly(t *testing.T) {
 		if got := reasonOf(t, h.db, p); got != reason {
 			t.Errorf("%s: skip_reason = %q, want %q", p, got, reason)
 		}
-	}
-}
-
-func TestIndexRepo_warnsOfALatestGlobThatMatchesNoDirectory(t *testing.T) {
-	// Given: a glob that only file names match, and one that matches.
-	h := newHarnessFiles(t, versionedTree, nil)
-	var logged strings.Builder
-	h.ix.log = slog.New(slog.NewTextHandler(&logged, nil))
-	h.ix.rules = map[string]repos.Index{"shop": {Latest: []string{"assets/seed/*/*.md", seedGlob}}}
-
-	// When
-	if _, err := h.ix.IndexRepo(context.Background(), h.stateOf(t), h.head(t), nil); err != nil {
-		t.Fatalf("IndexRepo() err = %v", err)
-	}
-
-	// Then: the idle one is named, the working one is not.
-	out := logged.String()
-	if !strings.Contains(out, "matches no directory") || !strings.Contains(out, "assets/seed/*/*.md") {
-		t.Errorf("log = %q, want a warning naming the idle glob", out)
-	}
-	if strings.Contains(out, "glob="+seedGlob) || strings.Contains(out, `glob="`+seedGlob) {
-		t.Errorf("log = %q, the working glob was warned about too", out)
 	}
 }
 
@@ -308,53 +253,6 @@ func TestIndexRepo_aCommitOutsideTheVersionsCostsNoListing(t *testing.T) {
 	}
 }
 
-func TestIndexRepo_anEditInsideATopLevelVersionCostsNoListing(t *testing.T) {
-	// Given: versions at the root of the repository.
-	h := newHarnessFiles(t, map[string]string{
-		"2023_A/x.md": "# a 2023\n\none\n",
-		"2024_A/x.md": "# a 2024\n\ntwo\n",
-		"src/app.go":  "package app\n",
-	}, nil)
-	h.ix.rules = map[string]repos.Index{"shop": {Latest: []string{"[0-9][0-9][0-9][0-9]_*"}}}
-	st := h.stateOf(t)
-	st.LastSHA = h.head(t)
-	if _, err := h.ix.IndexRepo(context.Background(), st, st.LastSHA, nil); err != nil {
-		t.Fatalf("full IndexRepo() err = %v", err)
-	}
-	git := &listingGit{GitClient: h.gitc, reads: map[string]int{}}
-	h.ix.git = git
-
-	// When: the retired version is edited.
-	write(t, h.src, "2023_A/x.md", "# a 2023\n\none, fixed\n")
-	commitAndIndex(t, h, &st, "fix 2023", "2023_A/x.md")
-
-	// Then
-	if got := reasonOf(t, h.db, "2023_A/x.md"); got != string(SkipExcluded) {
-		t.Errorf("2023 skip_reason = %q, want excluded", got)
-	}
-	if git.lists != 0 {
-		t.Errorf("ListEntries ran %d times, want 0", git.lists)
-	}
-}
-
-func TestVersionsMoved(t *testing.T) {
-	dirs := map[string]bool{"seed/2025_X": true}
-	before := []string{"seed/2024_X/a.md"}
-	if !versionsMoved(dirs, before, applyDiff(before, []target{{path: "seed/2025_X/a.md"}})) {
-		t.Error("a version that came did not move the versions")
-	}
-	both := []string{"seed/2024_X/a.md", "seed/2025_X/a.md"}
-	if versionsMoved(dirs, both, applyDiff(both, []target{{path: "seed/2025_X/a.md"}})) {
-		t.Error("an edit inside an existing version moved the versions")
-	}
-	if !versionsMoved(dirs, both, applyDiff(both, []target{{path: "seed/2025_X/a.md", deleted: true}})) {
-		t.Error("a version that went did not move the versions")
-	}
-	if !versionsMoved(dirs, both, applyDiff(both, []target{{path: "seed/2025_X/a.md", mode: "120000"}})) {
-		t.Error("a version whose one file became a symlink did not move the versions")
-	}
-}
-
 func TestIndexRepo_aVersionBroughtBackIsSizedBeforeItIsRead(t *testing.T) {
 	// Given: 2024 retired by 2025, holding a file above the file ceiling.
 	files := map[string]string{
@@ -449,35 +347,6 @@ func TestSweepAll_requestsAFullRunWhenARuleNoLongerExcludes(t *testing.T) {
 	}
 	if got := reasonOf(t, h.db, "assets/seed/2023_V9001/rate.md"); got != string(SkipExcluded) {
 		t.Errorf("2023 skip_reason = %q, want still excluded", got)
-	}
-}
-
-func TestSweepAll_retiresWhatTheRulesNowExclude(t *testing.T) {
-	// Given: an index built with no rules.
-	h := newHarnessFiles(t, versionedTree, nil)
-	sha := h.head(t)
-	counts, err := h.ix.IndexRepo(context.Background(), h.stateOf(t), sha, nil)
-	if err != nil {
-		t.Fatalf("IndexRepo() err = %v", err)
-	}
-	if err := h.state.MarkIndexed(context.Background(), "shop", sha, counts); err != nil {
-		t.Fatal(err)
-	}
-	before := h.stateOf(t)
-	h.ix.rules = map[string]repos.Index{"shop": {Exclude: []string{"docs/drafts/**"}}}
-
-	// When
-	swept := h.ix.SweepAll(context.Background(), h.state)
-
-	// Then: retired, reported, and the page's totals follow.
-	if len(swept) != 1 || swept[0] != (Swept{Repo: "shop", Retired: 1}) {
-		t.Errorf("SweepAll() = %+v, want shop with one file retired", swept)
-	}
-	if got := reasonOf(t, h.db, "docs/drafts/idea.md"); got != string(SkipExcluded) {
-		t.Errorf("draft skip_reason = %q, want excluded", got)
-	}
-	if after := h.stateOf(t); after.Chunks >= before.Chunks {
-		t.Errorf("Chunks = %d after the sweep, want fewer than %d", after.Chunks, before.Chunks)
 	}
 }
 

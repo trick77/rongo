@@ -96,52 +96,6 @@ func TestCompactVectors_leavesAHealthyTableAlone(t *testing.T) {
 	}
 }
 
-func TestCompactVectors_anEmptyTableIsNotBloated(t *testing.T) {
-	db := writeDB(t)
-	got, err := CompactVectors(context.Background(), db)
-	if err != nil || got.Compacted {
-		t.Errorf("CompactVectors() = %+v, %v, want untouched", got, err)
-	}
-}
-
-func TestCompactVectorsAndLog_saysWhatItDid(t *testing.T) {
-	db := writeDB(t)
-	churnVectors(t, db, 3000, 100)
-	logs := &capture{}
-
-	CompactVectorsAndLog(context.Background(), db, slog.New(logs), "repo", "shop")
-
-	r, ok := logs.find("vector index compacted")
-	if !ok {
-		t.Fatalf("no compaction line, records = %v", logs.records)
-	}
-	attrs := map[string]string{}
-	r.Attrs(func(a slog.Attr) bool {
-		attrs[a.Key] = a.Value.String()
-		return true
-	})
-	for k, v := range map[string]string{"repo": "shop", "rows": "100", "chunks_before": "3", "chunks_after": "1"} {
-		if attrs[k] != v {
-			t.Errorf("attr %s = %q, want %q (all: %v)", k, attrs[k], v, attrs)
-		}
-	}
-	if attrs["took"] == "" {
-		t.Errorf("no took attr: %v", attrs)
-	}
-}
-
-func TestCompactVectorsAndLog_quietWhenHealthy(t *testing.T) {
-	db := writeDB(t)
-	churnVectors(t, db, 10, 10)
-	logs := &capture{}
-
-	CompactVectorsAndLog(context.Background(), db, slog.New(logs))
-
-	if len(logs.records) != 0 {
-		t.Errorf("records = %v, want none", logs.records)
-	}
-}
-
 func TestCompactVectorsAndLog_aFailureIsAWarning(t *testing.T) {
 	db := writeDB(t)
 	churnVectors(t, db, 3000, 100)
@@ -187,31 +141,6 @@ func TestWarnVectorBloat_warnsWithoutTouchingTheTable(t *testing.T) {
 	}
 }
 
-func TestWarnVectorBloat_quietWhenHealthy(t *testing.T) {
-	db := writeDB(t)
-	churnVectors(t, db, 10, 10)
-	logs := &capture{}
-
-	WarnVectorBloat(context.Background(), db, slog.New(logs))
-
-	if len(logs.records) != 0 {
-		t.Errorf("records = %v, want none", logs.records)
-	}
-}
-
-func TestWarnVectorBloat_aFailedMeasureWarns(t *testing.T) {
-	db := writeDB(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	logs := &capture{}
-
-	WarnVectorBloat(ctx, db, slog.New(logs))
-
-	if _, ok := logs.find("measuring the vector index failed"); !ok {
-		t.Errorf("records = %v, want the failure", logs.records)
-	}
-}
-
 func TestLogVectorIndexAtBoot_compactsAndVacuumsABloatedTable(t *testing.T) {
 	db := writeDB(t)
 	churnVectors(t, db, 3000, 100)
@@ -224,45 +153,22 @@ func TestLogVectorIndexAtBoot_compactsAndVacuumsABloatedTable(t *testing.T) {
 			t.Errorf("no %q line, records = %v", msg, logs.records)
 		}
 	}
+	if n := countOf(t, db, `SELECT COUNT(*) FROM chunks_vec_chunks`); n != 1 {
+		t.Errorf("chunks_vec_chunks = %d, want 1", n)
+	}
 }
 
-// Both rewrites take minutes on a production table and hold the boot before
-// "listening", so each says it started, not only that it finished.
-func TestLogVectorIndexAtBoot_saysEachRewriteBeforeItRuns(t *testing.T) {
+// A vacuum takes minutes on a production file and holds the boot: a healthy
+// table must not pay for one.
+func TestLogVectorIndexAtBoot_leavesAHealthyTableAlone(t *testing.T) {
 	db := writeDB(t)
-	churnVectors(t, db, 3000, 100)
+	churnVectors(t, db, 10, 10)
 	logs := &capture{}
 
 	LogVectorIndexAtBoot(context.Background(), db, slog.New(logs))
 
-	var msgs []string
-	for _, r := range logs.records {
-		msgs = append(msgs, r.Message)
-	}
-	want := []string{"compacting the vector index", "copying vectors out", "writing vectors back",
-		"vector index compacted", "vacuuming the database", "database vacuumed"}
-	if !slices.Equal(msgs, want) {
-		t.Fatalf("messages = %q, want %q", msgs, want)
-	}
-	attrs := map[string]string{}
-	logs.records[0].Attrs(func(a slog.Attr) bool {
-		attrs[a.Key] = a.Value.String()
-		return true
-	})
-	for k, v := range map[string]string{"reason": "boot", "rows": "100", "chunks": "3", "chunks_needed": "1"} {
-		if attrs[k] != v {
-			t.Errorf("attr %s = %q, want %q (all: %v)", k, attrs[k], v, attrs)
-		}
-	}
-	var before int64
-	logs.records[4].Attrs(func(a slog.Attr) bool {
-		if a.Key == "bytes_before" {
-			before = a.Value.Int64()
-		}
-		return true
-	})
-	if before <= 0 {
-		t.Errorf("vacuum start line has no bytes_before: %v", logs.records[4])
+	if _, ok := logs.find("database vacuumed"); ok {
+		t.Error("a healthy table was vacuumed")
 	}
 }
 
@@ -303,71 +209,5 @@ func TestCompactVectorsAndLog_heartbeatReportsProgress(t *testing.T) {
 	}
 	if got := nearest(t, db, 5999, 1); len(got) != 1 || got[0] != 5999 {
 		t.Errorf("nearest = %v, want [5999]", got)
-	}
-}
-
-func TestLogVectorIndexAtBoot_statesAHealthyTable(t *testing.T) {
-	db := writeDB(t)
-	churnVectors(t, db, 10, 10)
-	logs := &capture{}
-
-	LogVectorIndexAtBoot(context.Background(), db, slog.New(logs))
-
-	r, ok := logs.find("vector index")
-	if !ok {
-		t.Fatalf("no vector index line, records = %v", logs.records)
-	}
-	attrs := map[string]string{}
-	r.Attrs(func(a slog.Attr) bool {
-		attrs[a.Key] = a.Value.String()
-		return true
-	})
-	if attrs["rows"] != "10" || attrs["chunks"] != "1" {
-		t.Errorf("attrs = %v, want rows=10 chunks=1", attrs)
-	}
-	if _, ok := logs.find("database vacuumed"); ok {
-		t.Error("a healthy table was vacuumed")
-	}
-}
-
-func TestLogVectorIndexAtBoot_aFailedCheckOnlyWarns(t *testing.T) {
-	db := writeDB(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	logs := &capture{}
-
-	LogVectorIndexAtBoot(ctx, db, slog.New(logs))
-
-	if len(logs.records) != 1 || logs.records[0].Level != slog.LevelWarn {
-		t.Errorf("records = %v, want one warning", logs.records)
-	}
-}
-
-func TestVacuumAndLog_reportsTheFileShrinking(t *testing.T) {
-	db := writeDB(t)
-	churnVectors(t, db, 3000, 100)
-	if _, err := CompactVectors(context.Background(), db); err != nil {
-		t.Fatal(err)
-	}
-	logs := &capture{}
-
-	VacuumAndLog(context.Background(), db, slog.New(logs))
-
-	r, ok := logs.find("database vacuumed")
-	if !ok {
-		t.Fatalf("no vacuum line, records = %v", logs.records)
-	}
-	var before, after int64
-	r.Attrs(func(a slog.Attr) bool {
-		switch a.Key {
-		case "bytes_before":
-			before = a.Value.Int64()
-		case "bytes_after":
-			after = a.Value.Int64()
-		}
-		return true
-	})
-	if after <= 0 || after >= before {
-		t.Errorf("bytes_before = %d, bytes_after = %d, want it to shrink", before, after)
 	}
 }

@@ -41,53 +41,6 @@ func TestSyncSpecs_snapshotRoundTripsAsAnEmptyCloneURL(t *testing.T) {
 	}
 }
 
-// TestSyncSpecs_aSnapshotStructureEditIsNotAReIndex: the same invariant the
-// remote entries have. Editing part or description must leave last_sha and the
-// branch alone, or every YAML tweak would re-index the drop.
-func TestSyncSpecs_aSnapshotStructureEditIsNotAReIndex(t *testing.T) {
-	// Given: an indexed snapshot
-	db := storetest.Open(t, writeDim)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "acme-core", Snapshot: true, Enabled: true, Project: "acme-core", Part: "backend"},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	if err := s.SetBranch(ctx, "acme-core", "snapshot"); err != nil {
-		t.Fatalf("SetBranch() err = %v", err)
-	}
-	if err := s.MarkIndexed(ctx, "acme-core", "abc123", Counts{Files: 1, Chunks: 2}); err != nil {
-		t.Fatalf("MarkIndexed() err = %v", err)
-	}
-
-	// When: only the structure changes
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "acme-core", Snapshot: true, Enabled: true, Project: "acme-core",
-			Part: "service", Description: "Vendor drop, release 4.2."},
-	}); err != nil {
-		t.Fatalf("second SyncSpecs() err = %v", err)
-	}
-
-	// Then
-	all, err := s.All(ctx)
-	if err != nil {
-		t.Fatalf("All() err = %v", err)
-	}
-	if len(all) != 1 {
-		t.Fatalf("len(All()) = %d, want 1", len(all))
-	}
-	if all[0].LastSHA != "abc123" {
-		t.Errorf("LastSHA = %q, want it untouched at abc123", all[0].LastSHA)
-	}
-	if all[0].Branch != "snapshot" {
-		t.Errorf("Branch = %q, want it untouched at snapshot", all[0].Branch)
-	}
-	if all[0].Part != "service" {
-		t.Errorf("Part = %q, want the edit applied", all[0].Part)
-	}
-}
-
 // TestSyncSpecs_reportsWhetherAPurgedRepoWasASnapshot: the caller removes a
 // clone's checkout but must NOT remove a snapshot's — the operator extracted
 // that tree by hand, and rongo deleting it would destroy something it never

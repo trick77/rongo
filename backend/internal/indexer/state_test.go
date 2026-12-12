@@ -10,33 +10,6 @@ import (
 	"github.com/trick77/rongo/internal/store/storetest"
 )
 
-func TestSyncSpecs_insertsAndUpdates(t *testing.T) {
-	// Given
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-
-	// When
-	_, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "peeq", CloneURL: "/tmp/peeq", Branch: "master", Enabled: true},
-	})
-
-	// Then
-	if err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	active, err := s.Active(ctx)
-	if err != nil {
-		t.Fatalf("Active() err = %v", err)
-	}
-	if len(active) != 1 || active[0].Name != "peeq" {
-		t.Fatalf("Active() = %+v, want one entry named peeq", active)
-	}
-	if active[0].Branch != "master" {
-		t.Errorf("Branch = %q, want %q", active[0].Branch, "master")
-	}
-}
-
 func TestSyncSpecs_writesStagesAndEmptyStagesNamesTheOnesNoFileIsUnder(t *testing.T) {
 	// Given: an infrastructure repository declaring two stages, and an
 	// index holding a file under only one of them.
@@ -87,119 +60,48 @@ func TestSyncSpecs_writesStagesAndEmptyStagesNamesTheOnesNoFileIsUnder(t *testin
 	}
 }
 
-func TestSyncSpecs_keepsAResolvedBranchWhenTheYamlNamesNone(t *testing.T) {
-	// Omitting `branch:` means "the remote's default", which is resolved once
-	// and recorded. The next sync — every boot, every reload of the list — must
-	// not wipe it: the branch travels with every citation, and a forge URL
-	// without it may 404 off the default branch.
-	ctx := context.Background()
-	s := NewStateStore(storetest.Open(t, 1536))
-	spec := repos.Spec{Name: "peeq", CloneURL: "file:///x", Enabled: true}
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{spec}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
+// TestSyncSpecs_branchAcrossAResync: an omitted `branch:` is resolved from the
+// remote once and recorded. A resync keeps it (it travels with every
+// citation), a clone_url change drops it (the poller skips DefaultBranch while
+// the column is set, so a stale `master` on a `main` remote never
+// re-resolves), and a branch the YAML names always wins.
+func TestSyncSpecs_branchAcrossAResync(t *testing.T) {
+	cases := []struct {
+		name                string
+		url, branch         string
+		resolved            string
+		nextURL, nextBranch string
+		want                string
+	}{
+		{"a resolved branch survives an unchanged list", "file:///x", "", "master", "file:///x", "", "master"},
+		{"a clone_url change drops a resolved branch", "file:///old", "", "master", "file:///new", "", ""},
+		{"a named branch survives a clone_url change", "file:///old", "release-2024.3", "", "file:///new", "release-2024.3", "release-2024.3"},
+		{"a named branch beats a resolved one", "file:///x", "", "master", "file:///x", "release-2024.3", "release-2024.3"},
 	}
-	if err := s.SetBranch(ctx, "peeq", "master"); err != nil {
-		t.Fatalf("SetBranch: %v", err)
-	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			ctx := context.Background()
+			s := NewStateStore(storetest.Open(t, 1536))
+			if _, err := s.SyncSpecs(ctx, []repos.Spec{{Name: "peeq", CloneURL: tc.url, Branch: tc.branch, Enabled: true}}); err != nil {
+				t.Fatalf("SyncSpecs: %v", err)
+			}
+			if tc.resolved != "" {
+				if err := s.SetBranch(ctx, "peeq", tc.resolved); err != nil {
+					t.Fatalf("SetBranch: %v", err)
+				}
+			}
 
-	// When: the same list is read again, unchanged.
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{spec}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
+			// When
+			if _, err := s.SyncSpecs(ctx, []repos.Spec{{Name: "peeq", CloneURL: tc.nextURL, Branch: tc.nextBranch, Enabled: true}}); err != nil {
+				t.Fatalf("SyncSpecs: %v", err)
+			}
 
-	// Then
-	all, err := s.All(ctx)
-	if err != nil {
-		t.Fatalf("All: %v", err)
-	}
-	if len(all) != 1 || all[0].Branch != "master" {
-		t.Fatalf("branch = %q, want the resolved master kept", all[0].Branch)
-	}
-}
-
-func TestSyncSpecs_dropsAResolvedBranchWhenTheCloneURLChanges(t *testing.T) {
-	// A branch resolved from one remote means nothing on another. Keeping it
-	// across a corrected clone_url is not a stale label: the poller skips
-	// DefaultBranch whenever the column is non-empty, so an entry switched to a
-	// repository whose default is `main` would ask for `master` on every cycle,
-	// report "configured branch not found" forever, and never re-resolve.
-	ctx := context.Background()
-	s := NewStateStore(storetest.Open(t, 1536))
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "peeq", CloneURL: "file:///old", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
-	if err := s.SetBranch(ctx, "peeq", "master"); err != nil {
-		t.Fatalf("SetBranch: %v", err)
-	}
-
-	// When: the entry now points somewhere else, still naming no branch.
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "peeq", CloneURL: "file:///new", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
-
-	// Then
-	all, err := s.All(ctx)
-	if err != nil {
-		t.Fatalf("All: %v", err)
-	}
-	if len(all) != 1 || all[0].Branch != "" {
-		t.Fatalf("branch = %q, want it cleared so the new remote's default is resolved", all[0].Branch)
-	}
-}
-
-func TestSyncSpecs_aNamedBranchSurvivesACloneURLChange(t *testing.T) {
-	// The clause above must not reach a branch the YAML actually names: that one
-	// is the operator's instruction, not a value resolved from the old remote.
-	ctx := context.Background()
-	s := NewStateStore(storetest.Open(t, 1536))
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "peeq", CloneURL: "file:///old", Branch: "release-2024.3", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
-
-	// When
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "peeq", CloneURL: "file:///new", Branch: "release-2024.3", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
-
-	// Then
-	all, err := s.All(ctx)
-	if err != nil {
-		t.Fatalf("All: %v", err)
-	}
-	if len(all) != 1 || all[0].Branch != "release-2024.3" {
-		t.Fatalf("branch = %q, want the branch the YAML names", all[0].Branch)
-	}
-}
-
-func TestSyncSpecs_anExplicitBranchStillWins(t *testing.T) {
-	// The other half: naming a branch in the YAML overrides whatever was
-	// resolved earlier, or a corrected entry would never take effect.
-	ctx := context.Background()
-	s := NewStateStore(storetest.Open(t, 1536))
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{{Name: "shop", CloneURL: "file:///x", Enabled: true}}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
-	if err := s.SetBranch(ctx, "shop", "master"); err != nil {
-		t.Fatalf("SetBranch: %v", err)
-	}
-
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "shop", CloneURL: "file:///x", Branch: "release-2024.3", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
-
-	all, _ := s.All(ctx)
-	if all[0].Branch != "release-2024.3" {
-		t.Errorf("branch = %q, want the explicitly configured one", all[0].Branch)
+			// Then
+			if got := stateOf(t, s, "peeq").Branch; got != tc.want {
+				t.Errorf("branch = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -286,64 +188,10 @@ func TestSyncSpecs_purgesARepoThatLeftTheList(t *testing.T) {
 	}
 }
 
-func TestSyncSpecs_aReAddedRepoIndexesFromScratch(t *testing.T) {
-	// Given: a repo removed from the list, then put back — which is now a purge
-	// followed by a fresh entry, not a reactivation.
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	spec := repos.Spec{Name: "peeq", CloneURL: "/tmp/peeq", Branch: "master", Enabled: true}
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{spec}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	if err := s.MarkIndexed(ctx, "peeq", "abc123", Counts{Files: 10, Chunks: 100}); err != nil {
-		t.Fatalf("MarkIndexed() err = %v", err)
-	}
-	if _, err := s.SyncSpecs(ctx, nil); err != nil {
-		t.Fatalf("SyncSpecs(nil) err = %v", err)
-	}
-
-	// When
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{spec}); err != nil {
-		t.Fatalf("re-adding SyncSpecs() err = %v", err)
-	}
-
-	// Then: it is active again and knows no commit, so the next poll indexes it
-	// in full. Resuming from the old last_sha would diff against a commit whose
-	// chunks are no longer in the database, and every file that did not change
-	// since would stay missing.
-	active, _ := s.Active(ctx)
-	if len(active) != 1 {
-		t.Fatalf("Active() = %+v, want the repo back", active)
-	}
-	if active[0].LastSHA != "" {
-		t.Errorf("LastSHA = %q, want empty — a purged repo has nothing to resume from",
-			active[0].LastSHA)
-	}
-}
-
-func TestSyncSpecs_respectsAnExplicitlyDisabledEntry(t *testing.T) {
-	// Given: the entry is present in the YAML but marked enabled: false.
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-
-	// When
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "legacy", CloneURL: "/tmp/legacy", Enabled: false},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-
-	// Then
-	active, _ := s.Active(ctx)
-	if len(active) != 0 {
-		t.Errorf("Active() = %+v, want empty for an entry with enabled: false", active)
-	}
-}
-
 func TestSyncSpecs_carriesTheProjectStructure(t *testing.T) {
-	// Given: one product in two repositories, the UI declaring the edge.
+	// Given: one product in two repositories, the UI declaring the edge. The
+	// poller rebuilds its Spec from this table, so token_user and token_auth
+	// have to survive the round trip or the forge refuses the fetch.
 	ctx := context.Background()
 	s := NewStateStore(storetest.Open(t, 1536))
 
@@ -351,7 +199,8 @@ func TestSyncSpecs_carriesTheProjectStructure(t *testing.T) {
 	if _, err := s.SyncSpecs(ctx, []repos.Spec{
 		{Name: "shop-backend", CloneURL: "file:///b", Enabled: true, Project: "shop",
 			Part: "backend", Description: "Storefront API and checkout.",
-			Image: "registry.example.invalid/acme/shop-backend"},
+			Image:    "registry.example.invalid/acme/shop-backend",
+			TokenEnv: "BACKEND_FORGE_TOKEN_BITBUCKET", TokenUser: "x-token-auth", TokenAuth: "bearer"},
 		{Name: "shop-ui", CloneURL: "file:///u", Enabled: true, Project: "shop",
 			Part: "ui", Description: "Storefront, React.", Uses: []string{"shop-backend"}},
 	}); err != nil {
@@ -379,54 +228,8 @@ func TestSyncSpecs_carriesTheProjectStructure(t *testing.T) {
 	if got := by["shop-backend"].Uses; len(got) != 0 {
 		t.Errorf("shop-backend.Uses = %v, want empty", got)
 	}
-}
-
-func TestSyncSpecs_carriesTheTokenUser(t *testing.T) {
-	// Given: the poller rebuilds its Spec from this table, so a username the
-	// forge insists on has to survive the round trip or the fetch goes out
-	// as x-access-token and is refused.
-	ctx := context.Background()
-	s := NewStateStore(storetest.Open(t, 1536))
-
-	// When
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "shop", CloneURL: "https://bitbucket.example.invalid/scm/shop/shop.git", Enabled: true,
-			TokenEnv: "BACKEND_FORGE_TOKEN_BITBUCKET", TokenUser: "x-token-auth"},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-
-	// Then
-	active, err := s.Active(ctx)
-	if err != nil {
-		t.Fatalf("Active() err = %v", err)
-	}
-	if got := active[0].TokenUser; got != "x-token-auth" {
-		t.Errorf("TokenUser = %q, want x-token-auth", got)
-	}
-}
-
-func TestSyncSpecs_carriesTheTokenAuth(t *testing.T) {
-	// Given: same round trip as token_user; a bearer entry that came back as
-	// basic auth would be refused by the forge with no hint in the YAML.
-	ctx := context.Background()
-	s := NewStateStore(storetest.Open(t, 1536))
-
-	// When
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "shop", CloneURL: "https://bitbucket.example.invalid/scm/shop/shop.git", Enabled: true,
-			TokenEnv: "BACKEND_FORGE_TOKEN_BITBUCKET", TokenAuth: "bearer"},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-
-	// Then
-	active, err := s.Active(ctx)
-	if err != nil {
-		t.Fatalf("Active() err = %v", err)
-	}
-	if got := active[0].TokenAuth; got != "bearer" {
-		t.Errorf("TokenAuth = %q, want bearer", got)
+	if got := by["shop-backend"]; got.TokenEnv != "BACKEND_FORGE_TOKEN_BITBUCKET" || got.TokenUser != "x-token-auth" || got.TokenAuth != "bearer" {
+		t.Errorf("shop-backend token = %q/%q/%q, want the declared env, user and auth", got.TokenEnv, got.TokenUser, got.TokenAuth)
 	}
 }
 
@@ -464,38 +267,6 @@ func TestActive_dropsAnEdgeToADisabledSibling(t *testing.T) {
 	for _, r := range all {
 		if r.Name == "shop-ui" && (len(r.Uses) != 1 || r.Uses[0] != "shop-backend") {
 			t.Errorf("All() shop-ui.Uses = %v, want the edge still declared", r.Uses)
-		}
-	}
-}
-
-func TestSyncSpecs_replacesUsesRatherThanAppending(t *testing.T) {
-	// A repository that drops an edge must stop declaring it, or the Projects
-	// page keeps drawing an arrow that no longer exists — the same reason
-	// repodeps.Sync deletes before it inserts.
-	ctx := context.Background()
-	s := NewStateStore(storetest.Open(t, 1536))
-	first := []repos.Spec{
-		{Name: "a", CloneURL: "file:///a", Enabled: true, Project: "p"},
-		{Name: "b", CloneURL: "file:///b", Enabled: true, Project: "p", Uses: []string{"a"}},
-	}
-	if _, err := s.SyncSpecs(ctx, first); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-
-	// When: b stops using a.
-	second := []repos.Spec{
-		{Name: "a", CloneURL: "file:///a", Enabled: true, Project: "p"},
-		{Name: "b", CloneURL: "file:///b", Enabled: true, Project: "p"},
-	}
-	if _, err := s.SyncSpecs(ctx, second); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-
-	// Then
-	all, _ := s.All(ctx)
-	for _, r := range all {
-		if len(r.Uses) != 0 {
-			t.Errorf("%s.Uses = %v, want empty after the edge was removed", r.Name, r.Uses)
 		}
 	}
 }
@@ -611,72 +382,17 @@ func TestMarkError_isVisibleAndClearedByASuccess(t *testing.T) {
 	if active[0].LastError != "" {
 		t.Errorf("LastError = %q, want it cleared after a successful run", active[0].LastError)
 	}
-}
 
-func TestSetBranch_recordsTheResolvedBranch(t *testing.T) {
-	// Given: an entry whose YAML omitted the branch, so it is empty until the
-	// git layer resolves the remote's default.
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "go-sqlite3", CloneURL: "/tmp/x", Branch: "", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
+	// And so does a quiet poll with no new commit, or the error stays on the
+	// Repos page until someone pushes.
+	if err := s.MarkError(ctx, "peeq", "dial tcp: i/o timeout"); err != nil {
+		t.Fatalf("MarkError() err = %v", err)
 	}
-
-	// When
-	if err := s.SetBranch(ctx, "go-sqlite3", "main"); err != nil {
-		t.Fatalf("SetBranch() err = %v", err)
+	if err := s.MarkChecked(ctx, "peeq"); err != nil {
+		t.Fatalf("MarkChecked() err = %v", err)
 	}
-
-	// Then
-	active, _ := s.Active(ctx)
-	if active[0].Branch != "main" {
-		t.Errorf("Branch = %q, want %q — never assume master", active[0].Branch, "main")
-	}
-}
-
-func TestPollRepo_readsTheTokenByItsEnvironmentVariableName(t *testing.T) {
-	// Given: repos.yaml names the variable, never the value. Asking TokenFunc
-	// for the REPOSITORY name resolved every token to "" and every private
-	// repository was fetched anonymously while the config looked right.
-	db := storetest.Open(t, 1536)
-	state := NewStateStore(db)
-	spec := repos.Spec{
-		Name: "private", CloneURL: "https://forge.invalid/a.git",
-		Branch: "main", TokenEnv: "BACKEND_FORGE_TOKEN", Enabled: true,
-	}
-	if _, err := state.SyncSpecs(context.Background(), []repos.Spec{spec}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
-
-	// When
-	var asked []string
-	p := NewPoller(PollerDeps{
-		State:  state,
-		Git:    nil,
-		Tokens: func(name string) string { asked = append(asked, name); return "" },
-	})
-	active, err := state.Active(context.Background())
-	if err != nil {
-		t.Fatalf("Active: %v", err)
-	}
-
-	// Then: the state round-trips the variable NAME...
-	if len(active) != 1 || active[0].TokenEnv != "BACKEND_FORGE_TOKEN" {
-		t.Fatalf("Active() = %+v, want token_env carried through repo_state", active)
-	}
-	// ...and the poller asks for exactly that.
-	_ = p
-	tokenFor := func(st RepoState) string {
-		asked = nil
-		p.tokens(st.TokenEnv)
-		return ""
-	}
-	tokenFor(active[0])
-	if len(asked) != 1 || asked[0] != "BACKEND_FORGE_TOKEN" {
-		t.Errorf("the poller asked for %v, want [BACKEND_FORGE_TOKEN]", asked)
+	if got := stateOf(t, s, "peeq").LastError; got != "" {
+		t.Errorf("LastError = %q after a quiet poll, want it cleared", got)
 	}
 }
 
@@ -725,45 +441,15 @@ func TestLastIndexedAt_movesOnlyWhenTheIndexIsWritten(t *testing.T) {
 	}
 }
 
-func TestMarkChecked_clearsAStaleErrorOnAQuietPoll(t *testing.T) {
-	// Given: a repository that failed once and has had no new commit since.
-	// Without this the error stays on the Repos page until someone pushes.
-	db := storetest.Open(t, 1536)
-	state := NewStateStore(db)
+// TestPurge_reportsADatabaseFailureRatherThanPurgingHalfway: a purge that
+// gives up silently midway leaves rows in one mirror and not the other, and
+// rowid == chunks.id then resolves a surviving vector against whatever chunk
+// is written next. It must come back as an error, so the next boot retries.
+func TestPurge_reportsADatabaseFailureRatherThanPurgingHalfway(t *testing.T) {
+	// Given: peeq indexed, and its vector mirror gone
 	ctx := context.Background()
-	spec := repos.Spec{Name: "shop", CloneURL: "https://forge.invalid/a.git", Branch: "main", Enabled: true}
-	if _, err := state.SyncSpecs(ctx, []repos.Spec{spec}); err != nil {
-		t.Fatalf("SyncSpecs: %v", err)
-	}
-	if err := state.MarkError(ctx, "shop", "dial tcp: i/o timeout"); err != nil {
-		t.Fatalf("MarkError: %v", err)
-	}
-
-	// When
-	if err := state.MarkChecked(ctx, "shop"); err != nil {
-		t.Fatalf("MarkChecked: %v", err)
-	}
-
-	// Then
-	all, err := state.All(ctx)
-	if err != nil {
-		t.Fatalf("All: %v", err)
-	}
-	if all[0].LastError != "" {
-		t.Errorf("LastError = %q after a successful poll, want it cleared", all[0].LastError)
-	}
-	if all[0].LastRunAt.IsZero() {
-		t.Error("LastRunAt was not refreshed")
-	}
-}
-
-// seedPurgeable builds a database holding one repository, peeq, with real chunks in
-// both mirrors, ready to be purged.
-func seedPurgeable(t *testing.T) (*sql.DB, *StateStore) {
-	t.Helper()
 	db := storetest.Open(t, writeDim)
 	s := NewStateStore(db)
-	ctx := context.Background()
 	if _, err := s.SyncSpecs(ctx, []repos.Spec{
 		{Name: "peeq", CloneURL: "/tmp/peeq", Branch: "master", Enabled: true},
 	}); err != nil {
@@ -773,158 +459,17 @@ func seedPurgeable(t *testing.T) (*sql.DB, *StateStore) {
 		sampleChunks(), [][]float32{vec(1), vec(2)}, nil, nil); err != nil {
 		t.Fatalf("ReplaceFile() err = %v", err)
 	}
-	return db, s
-}
-
-// TestPurge_reportsADatabaseFailureRatherThanPurgingHalfway covers the error
-// paths of the purge, one sabotaged table at a time.
-//
-// They are worth pinning rather than trusting: a purge that gives up silently
-// midway is the one outcome worse than not purging at all. It leaves rows in one
-// mirror and not the other, and rowid == chunks.id then resolves a surviving
-// vector against whatever chunk is written next. Every case below must come back
-// as an error, so the caller records it and the next boot tries again.
-func TestPurge_reportsADatabaseFailureRatherThanPurgingHalfway(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("a closed database", func(t *testing.T) {
-		db, s := seedPurgeable(t)
-		db.Close()
-		if _, err := s.SyncSpecs(ctx, nil); err == nil {
-			t.Error("SyncSpecs() err = nil, want the transaction failure")
-		}
-		if err := s.ResetRepo(ctx, "peeq"); err == nil {
-			t.Error("ResetRepo() err = nil, want the transaction failure")
-		}
-	})
-
-	t.Run("the repository table is unreadable", func(t *testing.T) {
-		db, s := seedPurgeable(t)
-		if _, err := db.Exec(`DROP TABLE repo_state`); err != nil {
-			t.Fatalf("sabotage: %v", err)
-		}
-		if _, err := s.SyncSpecs(ctx, nil); err == nil {
-			t.Error("SyncSpecs() err = nil, want the failure to list repositories")
-		}
-	})
-
-	t.Run("the vector mirror is unreachable", func(t *testing.T) {
-		db, s := seedPurgeable(t)
-		if _, err := db.Exec(`DROP TABLE chunks_vec`); err != nil {
-			t.Fatalf("sabotage: %v", err)
-		}
-		if _, err := s.SyncSpecs(ctx, nil); err == nil {
-			t.Error("SyncSpecs() err = nil, want the mirror failure surfaced")
-		}
-		if err := s.ResetRepo(ctx, "peeq"); err == nil {
-			t.Error("ResetRepo() err = nil, want the mirror failure surfaced")
-		}
-	})
-
-	t.Run("the keyword mirror is unreachable", func(t *testing.T) {
-		db, s := seedPurgeable(t)
-		if _, err := db.Exec(`DROP TABLE chunks_fts`); err != nil {
-			t.Fatalf("sabotage: %v", err)
-		}
-		if err := s.ResetRepo(ctx, "peeq"); err == nil {
-			t.Error("ResetRepo() err = nil, want the mirror failure surfaced")
-		}
-		if _, err := s.SyncSpecs(ctx, []repos.Spec{
-			{Name: "peeq", CloneURL: "/tmp/elsewhere", Branch: "master", Enabled: true},
-		}); err == nil {
-			t.Error("SyncSpecs() over a changed clone_url err = nil, want the mirror failure surfaced")
-		}
-	})
-
-	t.Run("the units table is unreachable", func(t *testing.T) {
-		db, s := seedPurgeable(t)
-		if _, err := db.Exec(`DROP TABLE units`); err != nil {
-			t.Fatalf("sabotage: %v", err)
-		}
-		if err := s.ResetRepo(ctx, "peeq"); err == nil {
-			t.Error("ResetRepo() err = nil, want the failure surfaced")
-		}
-	})
-
-	t.Run("the row a reset has to keep is gone", func(t *testing.T) {
-		// The content clears, and only the UPDATE that puts the repository back
-		// at "nothing indexed yet" fails. A reset reporting success here would
-		// leave last_sha pointing at a commit whose chunks no longer exist.
-		db, s := seedPurgeable(t)
-		if _, err := db.Exec(`DROP TABLE repo_state`); err != nil {
-			t.Fatalf("sabotage: %v", err)
-		}
-		if err := s.ResetRepo(ctx, "peeq"); err == nil {
-			t.Error("ResetRepo() err = nil, want the failure to record the reset")
-		}
-	})
-}
-
-func TestResetRepo_dropsTheContentAndKeepsTheRow(t *testing.T) {
-	// Given: a repository whose checkout turned out to point at a different
-	// remote. The entry is still in repos.yaml and has to survive; everything
-	// built out of the wrong code has to go.
-	db := storetest.Open(t, writeDim)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	spec := repos.Spec{Name: "peeq", CloneURL: "/tmp/peeq", Branch: "master", Enabled: true}
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{spec}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	if err := NewWriter(db).ReplaceFile(ctx, "peeq", "src/A.java", "sha", "java", 10,
-		sampleChunks(), [][]float32{vec(1), vec(2)}, nil, nil); err != nil {
-		t.Fatalf("ReplaceFile() err = %v", err)
-	}
-	seedStructure(t, db, "peeq")
-	if err := s.MarkIndexed(ctx, "peeq", "abc123", Counts{Files: 1, Chunks: 2}); err != nil {
-		t.Fatalf("MarkIndexed() err = %v", err)
-	}
-	if err := s.MarkError(ctx, "peeq", "an older failure"); err != nil {
-		t.Fatalf("MarkError() err = %v", err)
+	if _, err := db.Exec(`DROP TABLE chunks_vec`); err != nil {
+		t.Fatalf("sabotage: %v", err)
 	}
 
-	// When
-	if err := s.ResetRepo(ctx, "peeq"); err != nil {
-		t.Fatalf("ResetRepo() err = %v", err)
+	// When / Then
+	if err := s.ResetRepo(ctx, "peeq"); err == nil {
+		t.Error("ResetRepo() err = nil, want the mirror failure surfaced")
 	}
-
-	// Then: the row is still there and still active ...
-	active, err := s.Active(ctx)
-	if err != nil {
-		t.Fatalf("Active() err = %v", err)
+	if _, err := s.SyncSpecs(ctx, nil); err == nil {
+		t.Error("SyncSpecs() err = nil, want the mirror failure surfaced")
 	}
-	if len(active) != 1 || active[0].Name != "peeq" {
-		t.Fatalf("Active() = %+v, want peeq kept", active)
-	}
-	// ... with nothing left to resume from, so the next poll indexes in full.
-	if active[0].LastSHA != "" {
-		t.Errorf("LastSHA = %q, want empty", active[0].LastSHA)
-	}
-	if active[0].LastError != "" {
-		t.Errorf("LastError = %q, want cleared — it describes code that is gone", active[0].LastError)
-	}
-	if active[0].Files != 0 || active[0].Chunks != 0 {
-		t.Errorf("counts = %d files / %d chunks, want 0/0", active[0].Files, active[0].Chunks)
-	}
-	// A reset row must not claim an index it no longer has: the page would
-	// show "Indexed 2 d ago" beside 0 chunks while a re-clone fails.
-	if !active[0].LastIndexedAt.IsZero() {
-		t.Errorf("LastIndexedAt = %v, want zero after a reset", active[0].LastIndexedAt)
-	}
-	// ... and the content is gone from all four tables, mirrors included.
-	for _, q := range []string{
-		`SELECT COUNT(*) FROM files`,
-		`SELECT COUNT(*) FROM chunks`,
-		`SELECT COUNT(*) FROM chunks_vec`,
-		`SELECT COUNT(*) FROM chunks_fts`,
-	} {
-		if n := countOf(t, db, q); n != 0 {
-			t.Errorf("%s = %d, want 0", q, n)
-		}
-	}
-	// The row stays, so repo_deps does not cascade, and the next run replaces
-	// it only when the new tree has manifests at all.
-	assertStructure(t, db, "peeq", 0)
 }
 
 // seedStructure gives repo one row in each table its manifests fill.

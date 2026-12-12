@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -139,88 +140,10 @@ func loggingPoller(t *testing.T, s *StateStore, idx IndexFunc) (*Poller, string,
 
 // TestPollOnce_reportsWhatItIndexed: a successful index used to log nothing at
 // all, so "the index is stale" and "the poller stopped running" produced
-// identical output — none. This is the line somebody looks for when they ask
-// whether a push has landed in the answers yet.
+// identical output — none. The counts on the line are whole-repo totals, so
+// `mode=incremental total_files=5000` needs `changed` beside it or it reads as
+// five thousand files touched when one was.
 func TestPollOnce_reportsWhatItIndexed(t *testing.T) {
-	// Given
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{snapshotSpec("acme-core")}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	p, root, cap := loggingPoller(t, s, (&recordingIndex{}).fn)
-	extract(t, root, map[string]string{"a.go": "package a\n"})
-
-	// When
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("PollOnce() err = %v", err)
-	}
-
-	// Then
-	rec, ok := cap.find("repository indexed")
-	if !ok {
-		t.Fatalf("no 'repository indexed' line; logged %v", cap.messages())
-	}
-	for key, want := range map[string]string{"repo": "acme-core", "mode": "full"} {
-		got, found := attr(rec, key)
-		if !found || got.String() != want {
-			t.Errorf("%s = %v, want %q", key, got, want)
-		}
-	}
-	for _, key := range []string{"sha", "total_files", "total_chunks", "took"} {
-		if _, found := attr(rec, key); !found {
-			t.Errorf("'repository indexed' carries no %s", key)
-		}
-	}
-	// A full run indexed everything, so a `changed` count would read as a diff
-	// size that does not exist.
-	if _, found := attr(rec, "changed"); found {
-		t.Error("'repository indexed' carries changed on a full run")
-	}
-}
-
-// TestPollOnce_durationsAreReadable: the production handler is
-// slog.NewJSONHandler, which encodes a time.Duration as integer nanoseconds —
-// `"took":1900000000`. Rounding a Duration and logging it was therefore a no-op
-// nobody could see. The value has to be rendered before it is logged.
-func TestPollOnce_durationsAreReadable(t *testing.T) {
-	// Given
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{snapshotSpec("acme-core")}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	p, root, cap := loggingPoller(t, s, (&recordingIndex{}).fn)
-	extract(t, root, map[string]string{"a.go": "package a\n"})
-
-	// When
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("PollOnce() err = %v", err)
-	}
-
-	// Then: a string with a unit on it, not a bare count of nanoseconds
-	rec, ok := cap.find("poll cycle finished")
-	if !ok {
-		t.Fatalf("no 'poll cycle finished' line; logged %v", cap.messages())
-	}
-	got, found := attr(rec, "took")
-	if !found {
-		t.Fatal("'poll cycle finished' carries no took")
-	}
-	if got.Kind() != slog.KindString {
-		t.Fatalf("took is a %v, want a string — the JSON handler renders a Duration as nanoseconds", got.Kind())
-	}
-	if !strings.ContainsAny(got.String(), "smµn") {
-		t.Errorf("took = %q, want a unit a person reads", got.String())
-	}
-}
-
-// TestPollOnce_incrementalRunSaysHowMuchChanged: the counts on the line are
-// whole-repo totals, so `mode=incremental total_files=5000` needs `changed`
-// beside it or it reads as five thousand files touched when one was.
-func TestPollOnce_incrementalRunSaysHowMuchChanged(t *testing.T) {
 	// Given
 	db := storetest.Open(t, 1536)
 	s := NewStateStore(db)
@@ -240,6 +163,34 @@ func TestPollOnce_incrementalRunSaysHowMuchChanged(t *testing.T) {
 	})
 	if err := p.PollOnce(ctx); err != nil {
 		t.Fatalf("first PollOnce() err = %v", err)
+	}
+	full, ok := cap.find("repository indexed")
+	if !ok {
+		t.Fatalf("no 'repository indexed' line; logged %v", cap.messages())
+	}
+	for key, want := range map[string]string{"repo": "acme-core", "mode": "full"} {
+		if got, found := attr(full, key); !found || got.String() != want {
+			t.Errorf("%s = %v, want %q", key, got, want)
+		}
+	}
+	for _, key := range []string{"sha", "total_files", "total_chunks", "took"} {
+		if _, found := attr(full, key); !found {
+			t.Errorf("'repository indexed' carries no %s", key)
+		}
+	}
+	// A full run indexed everything, so a `changed` count would read as a diff
+	// size that does not exist.
+	if _, found := attr(full, "changed"); found {
+		t.Error("'repository indexed' carries changed on a full run")
+	}
+	// The production handler is slog.NewJSONHandler, which encodes a
+	// time.Duration as integer nanoseconds: `took` must be rendered first.
+	finished, ok := cap.find("poll cycle finished")
+	if !ok {
+		t.Fatalf("no 'poll cycle finished' line; logged %v", cap.messages())
+	}
+	if got, _ := attr(finished, "took"); got.Kind() != slog.KindString || !strings.ContainsAny(got.String(), "smµn") {
+		t.Errorf("took = %v (%v), want a string with a unit a person reads", got, got.Kind())
 	}
 
 	// When: one file of three changes
@@ -261,54 +212,8 @@ func TestPollOnce_incrementalRunSaysHowMuchChanged(t *testing.T) {
 	if got, _ := attr(rec, "total_files"); got.Int64() != 5000 {
 		t.Errorf("total_files = %v, want the whole repository's 5000", got)
 	}
-}
-
-// TestPollOnce_bracketsTheCycleWithCounts: the summary is what makes an
-// unhealthy run obvious without reading every repository's own line.
-func TestPollOnce_bracketsTheCycleWithCounts(t *testing.T) {
-	// Given: one repository that indexes, and a second poll where nothing moved
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{snapshotSpec("acme-core")}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	p, root, cap := loggingPoller(t, s, (&recordingIndex{}).fn)
-	extract(t, root, map[string]string{"a.go": "package a\n"})
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("first PollOnce() err = %v", err)
-	}
-
-	// When: a cycle with nothing to do
-	cap.records = nil
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("second PollOnce() err = %v", err)
-	}
-
-	// Then
-	if _, ok := cap.find("poll cycle started"); !ok {
-		t.Errorf("no 'poll cycle started' line; logged %v", cap.messages())
-	}
-	rec, ok := cap.find("poll cycle finished")
-	if !ok {
-		t.Fatalf("no 'poll cycle finished' line; logged %v", cap.messages())
-	}
-	for key, want := range map[string]int64{
-		"checked": 1, "indexed": 0, "unchanged": 1, "failed": 0,
-	} {
-		got, found := attr(rec, key)
-		if !found || got.Int64() != want {
-			t.Errorf("%s = %v, want %d", key, got, want)
-		}
-	}
-	// An untouched repository does not earn an INFO line of its own; the count
-	// above already carries it.
-	if _, ok := cap.find("repository unchanged"); ok {
-		for _, r := range cap.records {
-			if r.Message == "repository unchanged" && r.Level >= slog.LevelInfo {
-				t.Errorf("'repository unchanged' logged at %v, want debug", r.Level)
-			}
-		}
+	if got, _ := attr(rec, "mode"); got.String() != "incremental" {
+		t.Errorf("mode = %v, want incremental", got)
 	}
 }
 
@@ -354,55 +259,28 @@ func TestPollOnce_countsAFailureWithoutStoppingTheCycle(t *testing.T) {
 	}
 }
 
-// TestPollOnce_saysWhenAnIndexWasIncremental: full and incremental are the
-// difference between a push costing a re-index of everything and of one file,
-// and reading which happened is the whole reason to log the mode.
-func TestPollOnce_saysWhenAnIndexWasIncremental(t *testing.T) {
-	// Given
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{snapshotSpec("acme-core")}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	p, root, cap := loggingPoller(t, s, (&recordingIndex{}).fn)
-	extract(t, root, map[string]string{"a.go": "package a\n"})
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("first PollOnce() err = %v", err)
-	}
-
-	// When: a newer archive lands over the drop
-	cap.records = nil
-	extract(t, root, map[string]string{"a.go": "package a // v2\n"})
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("second PollOnce() err = %v", err)
-	}
-
-	// Then
-	rec, ok := cap.find("repository indexed")
-	if !ok {
-		t.Fatalf("no 'repository indexed' line; logged %v", cap.messages())
-	}
-	if got, _ := attr(rec, "mode"); got.String() != "incremental" {
-		t.Errorf("mode = %v, want incremental", got)
-	}
-}
-
 // TestPollOnce_neverLogsATokenOrACredential: these lines carry a clone_url and
 // an error verbatim, and both are places a secret has leaked before.
 func TestPollOnce_neverLogsATokenOrACredential(t *testing.T) {
-	// Given: a repository whose remote does not exist, so the failure path runs
+	// Given: an https remote on a closed local port, so the clone carries the
+	// token in its URL and fails at once, without DNS or network
 	db := storetest.Open(t, 1536)
 	s := NewStateStore(db)
 	ctx := context.Background()
 	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "private", CloneURL: "https://forge.example.invalid/acme/private.git",
+		{Name: "private", CloneURL: "https://127.0.0.1:1/acme/private.git",
 			Branch: "main", TokenEnv: "TEST_FORGE_TOKEN", Enabled: true, Project: "private"},
 	}); err != nil {
 		t.Fatalf("SyncSpecs() err = %v", err)
 	}
 	p, _, cap := loggingPoller(t, s, (&recordingIndex{}).fn)
-	p.tokens = func(string) string { return "ghp_supersecrettokenvalue0000000000000000" } // ship:allow-secret: invented fixture
+	// The token is asked for by its environment variable NAME: asking for the
+	// repository name resolved every token to "" and fetched anonymously.
+	var asked []string
+	p.tokens = func(name string) string {
+		asked = append(asked, name)
+		return "ghp_supersecrettokenvalue0000000000000000" // ship:allow-secret: invented fixture
+	}
 
 	// When
 	if err := p.PollOnce(ctx); err != nil {
@@ -410,8 +288,14 @@ func TestPollOnce_neverLogsATokenOrACredential(t *testing.T) {
 	}
 
 	// Then
+	if len(asked) != 1 || asked[0] != "TEST_FORGE_TOKEN" {
+		t.Errorf("the poller asked for %v, want [TEST_FORGE_TOKEN]", asked)
+	}
 	cap.mu.Lock()
 	defer cap.mu.Unlock()
+	if !slices.ContainsFunc(cap.records, func(r slog.Record) bool { return r.Message == "repository poll failed" }) {
+		t.Fatalf("the failure path did not run; logged %v", cap.records)
+	}
 	for _, r := range cap.records {
 		var sb strings.Builder
 		sb.WriteString(r.Message)

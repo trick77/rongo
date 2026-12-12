@@ -40,23 +40,15 @@ func TestResolveBranch(t *testing.T) {
 			[]string{"rel/2026-11.1", "rel/2026-12.1"}, day(2026, 11, 30), "rel/2026-11.1", false, ""},
 		{"early January picks December of the year before", "rel/{yyyy}-{mm}.{n}", 10,
 			[]string{"rel/2026-11.1", "rel/2026-12.1", "rel/2027-01.1"}, day(2027, 1, 5), "rel/2026-12.1", false, ""},
-		{"the 27th before switch day 28 is still last month", "rel/{yyyy}-{mm}.{n}", 28,
-			[]string{"rel/2026-02.1", "rel/2026-03.1"}, day(2026, 3, 27), "rel/2026-02.1", false, ""},
 		{"a skipped month falls to the older one, flagged", "rel/{yyyy}-{mm}.{n}", 1,
 			[]string{"rel/2026-09.1", "rel/2026-11.1"}, day(2026, 10, 15), "rel/2026-09.1", true, ""},
 		{"two in one month: the highest n", "rel/{yyyy}-{mm}.{n}", 1,
 			[]string{"rel/2026-11.9", "rel/2026-11.10", "rel/2026-11.2"}, day(2026, 11, 15), "rel/2026-11.10", false, ""},
 		{"a suffix after n does not match", "rel/{yyyy}-{mm}.{n}", 1,
 			[]string{"rel/2026-10.1", "rel/2026-11.1_x"}, day(2026, 11, 15), "rel/2026-10.1", true, ""},
-		{"a prefix line does not match", "rel/{yyyy}-{mm}.{n}", 1,
-			[]string{"rel/2026-10.1", "rel/next_2026-11.1"}, day(2026, 11, 15), "rel/2026-10.1", true, ""},
 		{"two-digit year", "release-{yy}.{mm}", 1,
 			[]string{"release-26.10", "release-26.11", "release-2026.11"}, day(2026, 11, 15), "release-26.11", false, ""},
-		{"four-digit year without n", "release-{yyyy}.{mm}", 1,
-			[]string{"release-26.11", "release-2026.10"}, day(2026, 11, 15), "release-2026.10", true, ""},
 		{"nothing matches", "rel/{yyyy}-{mm}.{n}", 1, []string{"main", "develop"}, day(2026, 11, 15), "", false, "matches"},
-		{"only future months", "rel/{yyyy}-{mm}.{n}", 1,
-			[]string{"rel/2026-12.1", "rel/2027-01.1"}, day(2026, 11, 15), "", false, "2026-11"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

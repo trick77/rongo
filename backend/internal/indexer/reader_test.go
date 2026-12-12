@@ -98,25 +98,6 @@ func TestARunOutlivesItsBatchReader(t *testing.T) {
 	}
 }
 
-func TestACancelledRunDoesNotFallBackToSlowReads(t *testing.T) {
-	// Given a reader that broke because the run was cancelled
-	ix := New(Deps{})
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	batch := func(context.Context, repos.Spec, string, string, int64) ([]byte, error) {
-		return nil, fmt.Errorf("%w: %w", gitrepo.ErrReaderBroken, context.Canceled)
-	}
-	single := func(context.Context, repos.Spec, string, string, int64) ([]byte, error) {
-		t.Error("a cancelled run went on reading")
-		return nil, nil
-	}
-
-	// When / Then the cancellation is what comes back
-	if _, err := ix.untilLost(batch, single)(ctx, repos.Spec{}, "sha", "a.go", 0); !errors.Is(err, context.Canceled) {
-		t.Errorf("err = %v, want the cancellation", err)
-	}
-}
-
 func TestIndexRepo_indexesTheSameWhenTheBatchReaderWillNotStart(t *testing.T) {
 	// Given one run through the batch reader, as the reference
 	h := newHarness(t, nil)

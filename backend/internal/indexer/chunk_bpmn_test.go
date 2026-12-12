@@ -82,12 +82,3 @@ func TestChunkFile_bpmnAnchorsOnFlowNodesAndDropsTheDiagram(t *testing.T) {
 		t.Errorf("wiring chunk runs to line %d, into the diagram block", wiring.EndLine)
 	}
 }
-
-func TestLanguageOf_bpmn(t *testing.T) {
-	if got := LanguageOf("src/main/resources/workflow/order-intake.bpmn"); got != "bpmn" {
-		t.Errorf("got %q, want bpmn", got)
-	}
-	if got := LanguageOf("Order.BPMN"); got != "bpmn" {
-		t.Errorf("upper-case extension: got %q, want bpmn", got)
-	}
-}

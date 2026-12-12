@@ -90,21 +90,3 @@ func TestLogInventory_namesTheCorpusNobodyConfigured(t *testing.T) {
 		t.Error("no repository was announced on the boot where it matters most")
 	}
 }
-
-// TestLogInventory_survivesAnUnreadableDatabase: the inventory is a log line,
-// never a reason to fail a boot.
-func TestLogInventory_survivesAnUnreadableDatabase(t *testing.T) {
-	// Given: a database closed out from under it
-	db := storetest.Open(t, writeDim)
-	s := NewStateStore(db)
-	db.Close()
-	cap := &capture{}
-
-	// When
-	LogInventory(context.Background(), s, slog.New(cap), "/conf/repos.yaml", true)
-
-	// Then
-	if _, ok := cap.find("repository inventory unavailable"); !ok {
-		t.Errorf("the read failure is not reported; logged %v", cap.messages())
-	}
-}

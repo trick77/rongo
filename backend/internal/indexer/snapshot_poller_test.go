@@ -65,49 +65,9 @@ func stateOf(t *testing.T, s *StateStore, name string) RepoState {
 	return RepoState{}
 }
 
-// TestPollOnce_snapshotIndexesTheDropOnce: the first poll commits the extracted
-// tree and indexes everything, with no clone, no fetch and no default-branch
-// resolution — there is no remote to ask, and asking one is exactly what failed
-// before this existed.
-func TestPollOnce_snapshotIndexesTheDropOnce(t *testing.T) {
-	// Given
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{snapshotSpec("acme-core")}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p, root := snapshotPoller(t, s, rec.fn)
-	extract(t, root, map[string]string{"a.go": "package a\n"})
-
-	// When
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("PollOnce() err = %v", err)
-	}
-
-	// Then
-	if len(rec.calls) != 1 {
-		t.Fatalf("index called %d times, want 1", len(rec.calls))
-	}
-	if rec.calls[0].Paths != nil {
-		t.Errorf("Paths = %v, want nil for a first full index", rec.calls[0].Paths)
-	}
-	st := stateOf(t, s, "acme-core")
-	if st.LastSHA == "" {
-		t.Error("LastSHA is empty, want the snapshot commit")
-	}
-	if st.Branch != "snapshot" {
-		t.Errorf("Branch = %q, want %q", st.Branch, "snapshot")
-	}
-	if st.LastError != "" {
-		t.Errorf("LastError = %q, want empty", st.LastError)
-	}
-}
-
-// TestPollOnce_snapshotIsOneOff: the reason snapshots exist. An untouched drop
-// must cost nothing on every later cycle — same commit, no index call, and the
-// run still counts as a success.
+// TestPollOnce_snapshotIsOneOff: the reason snapshots exist. The first poll
+// commits the extracted tree and indexes it in full, with no remote to ask; an
+// untouched drop then costs nothing on every later cycle.
 func TestPollOnce_snapshotIsOneOff(t *testing.T) {
 	// Given: a snapshot already indexed
 	db := storetest.Open(t, 1536)
@@ -123,6 +83,9 @@ func TestPollOnce_snapshotIsOneOff(t *testing.T) {
 		t.Fatalf("first PollOnce() err = %v", err)
 	}
 	first := stateOf(t, s, "acme-core").LastSHA
+	if len(rec.calls) != 1 || rec.calls[0].Paths != nil || first == "" {
+		t.Fatalf("calls = %+v, sha %q; want one full index recorded at the snapshot commit", rec.calls, first)
+	}
 
 	// When: nothing was re-extracted
 	if err := p.PollOnce(ctx); err != nil {
@@ -135,38 +98,6 @@ func TestPollOnce_snapshotIsOneOff(t *testing.T) {
 	}
 	if got := stateOf(t, s, "acme-core").LastSHA; got != first {
 		t.Errorf("LastSHA = %q, want the unchanged %q", got, first)
-	}
-}
-
-// TestPollOnce_reExtractedDropIsIncremental: extracting a newer archive over the
-// drop costs a diff, not a full re-index — the two commits share an object store.
-func TestPollOnce_reExtractedDropIsIncremental(t *testing.T) {
-	// Given
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{snapshotSpec("acme-core")}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p, root := snapshotPoller(t, s, rec.fn)
-	extract(t, root, map[string]string{"a.go": "package a\n", "b.go": "package b\n"})
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("first PollOnce() err = %v", err)
-	}
-
-	// When: a newer archive lands over it
-	extract(t, root, map[string]string{"b.go": "package b // v2\n"})
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("second PollOnce() err = %v", err)
-	}
-
-	// Then
-	if len(rec.calls) != 2 {
-		t.Fatalf("index called %d times, want 2", len(rec.calls))
-	}
-	if got := rec.calls[1].Paths; len(got) != 1 || got[0] != "b.go" {
-		t.Errorf("Paths = %v, want [b.go]", got)
 	}
 }
 

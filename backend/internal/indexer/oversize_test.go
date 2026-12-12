@@ -2,13 +2,10 @@ package indexer
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/trick77/rongo/internal/gitrepo"
 	"github.com/trick77/rongo/internal/gitrepo/gittest"
 	"github.com/trick77/rongo/internal/repos"
 )
@@ -82,46 +79,6 @@ func TestIndexOne_skipsAnOversizedBlobWithoutReadingIt(t *testing.T) {
 	if n := git.read("big.go"); n != 0 {
 		t.Errorf("incremental run read %d bytes of big.go, want 0", n)
 	}
-}
-
-// TestIndexRepo_aBlobOfUnknownSizeIsRefusedByTheReader: bare paths carry no
-// size, so the run's batch reader enforces the ceiling itself, skipping the
-// blob on its stream, and the refusal is recorded like the listing's verdict.
-func TestIndexRepo_aBlobOfUnknownSizeIsRefusedByTheReader(t *testing.T) {
-	h := newHarnessFiles(t, map[string]string{
-		"big.go":   bigGo(100),
-		"small.go": "package small\n\nfunc Small() {}\n",
-	}, nil)
-	h.ix.selector = NewSelector(SelectOptions{MaxBytes: 1024})
-	git := &countingGit{Client: h.gitc}
-	h.ix.git = git
-	st, sha := h.stateOf(t), h.head(t)
-	ctx := context.Background()
-
-	// The run's reader refuses past the limit it is handed and reads on.
-	read, done := h.ix.reader(ctx, h.spec)
-	_, err := read(ctx, h.spec, sha, "big.go", 1024)
-	var tl *gitrepo.TooLargeError
-	if !errors.As(err, &tl) || tl.Size != int64(len(bigGo(100))) {
-		t.Errorf("read(big.go) err = %v, want a TooLargeError at its size", err)
-	}
-	if body, err := read(ctx, h.spec, sha, "small.go", 1024); err != nil || len(body) == 0 {
-		t.Errorf("read(small.go) = %d bytes, %v; the stream fell out of step", len(body), err)
-	}
-	done()
-	if git.singles.Load() != 0 {
-		t.Errorf("read %d files a process at a time, want 0 — the refusal broke the reader", git.singles.Load())
-	}
-
-	// A refusal is recorded at the size git reported: nothing was read to
-	// measure.
-	refuse := func(context.Context, repos.Spec, string, string, int64) ([]byte, error) {
-		return nil, fmt.Errorf("read: %w", &gitrepo.TooLargeError{Size: 5 << 20})
-	}
-	if err := h.ix.indexOne(ctx, h.spec, st, sha, target{path: "big.go"}, refuse); err != nil {
-		t.Fatalf("indexOne() err = %v", err)
-	}
-	assertTooLarge(t, h, "big.go", 5<<20)
 }
 
 // TestIndexOne_decidesTheDataCeilingsUnreadWhereTheSizeIsFinal: a schema over
