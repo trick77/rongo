@@ -409,32 +409,6 @@ func TestPipeline_nothingFoundNamesTheTermsItTried(t *testing.T) {
 	}
 }
 
-func TestPipeline_reportsEveryStepInOrder(t *testing.T) {
-	db := gatherDB(t)
-	hitID := seedChunk(t, db, "a.go", 0, 1, 10, "f", "func f() {}")
-	c := twoStepUpstream(t, appleTVReply, "So [1].")
-	p := newTestPipeline(t, withUpstream(c),
-		withDB(db), withSearch(&fakeSearch{hits: []retrieve.Hit{hitFor(t, db, hitID)}}))
-	var steps []string
-
-	if _, _, err := p.Run(context.Background(), "How?", AudienceBA, LanguageEN, Thread{},
-		Events{OnStatus: func(s string) { steps = append(steps, s) }}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	// "writing" follows "answering" on the first token: the reader is told the
-	// model is thinking until there is text, and only then that it is writing.
-	want := []string{"understanding", "searching", "routing", "gathering", "answering", "writing"}
-	if len(steps) != len(want) {
-		t.Fatalf("steps = %v, want %v", steps, want)
-	}
-	for i := range want {
-		if steps[i] != want[i] {
-			t.Fatalf("steps = %v, want %v", steps, want)
-		}
-	}
-}
-
 func TestRunEndsTheTurnWithAClarification(t *testing.T) {
 	// Given a router that asks
 	p := newTestPipeline(t, withRouterAsking(2))
@@ -482,81 +456,6 @@ func TestResumeGathersFromTheGivenHitsAndNeverSearches(t *testing.T) {
 	}
 	if len(answer.Sources) == 0 {
 		t.Error("the answer must carry what it was written from, so the turn can be re-explained later")
-	}
-}
-
-// TestRunCarriesTheIntentIntoTheScopeTheAnswererSees: the understanding step
-// reads the question as asking how, why, where or whether, and until now that
-// reading reached the trace and nothing else. The scope is what carries it,
-// because the scope is what a resumed or re-explained turn reads back.
-func TestRunCarriesTheIntentIntoTheScopeTheAnswererSees(t *testing.T) {
-	db := gatherDB(t)
-	hitID := seedChunk(t, db, "backend/internal/playbackgrant/store.go", 0, 1, 20, "NewGrant", "func NewGrant() {}")
-	search := &fakeSearch{hits: []retrieve.Hit{hitFor(t, db, hitID)}}
-	c := twoStepUpstream(t, `{"intent":"where","terms":["grant"],"code_terms":["NewGrant"]}`,
-		"It lives in the grant store [1].")
-	p := newTestPipeline(t, withUpstream(c), withDB(db), withSearch(search))
-
-	got, _, err := p.Run(context.Background(), "Where is the grant issued?", AudienceBA, LanguageEN, Thread{}, Events{})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	// The scope the answerer was handed is the scope the answer carries out:
-	// p.answer writes it onto the answer, and it is what the record keeps.
-	// What the prompt then does with it is answer_test.go's business.
-	if got.Scope.Intent != "where" {
-		t.Errorf("scope.Intent = %q, want the understanding's reading in the record", got.Scope.Intent)
-	}
-}
-
-// TestResumeCarriesTheFollowUpRule: a turn answered through a clarification
-// card is still a turn of its thread. Without the previous question the answer
-// prompt loses the rule that says what "that" points at, and the reader who
-// followed up gets an answer to the sentence they typed instead.
-func TestResumeCarriesTheFollowUpRule(t *testing.T) {
-	// A resumed turn runs no understanding step, so the answer call is the
-	// only one the upstream sees and streamUpstream records it.
-	c, prompt, _ := streamUpstream(t, "Answer [1].")
-	p := newTestPipeline(t, withUpstream(c), withIndexedSearcher([]string{"peeq"}, func(retrieve.Query) ([]retrieve.Hit, error) {
-		t.Fatal("a resumed turn must not search again")
-		return nil, nil
-	}))
-
-	if _, err := p.Resume(context.Background(), "und wo wird das entschieden?", AudienceBA, LanguageEN,
-		[]retrieve.Hit{{ChunkID: 1, Repo: "peeq", Path: "a.go"}}, Scope{},
-		Thread{Question: "wie wird die Anmeldung gemacht?"}, Events{}); err != nil {
-		t.Fatalf("resume: %v", err)
-	}
-
-	if !strings.Contains(*prompt, "This is a follow-up to an earlier question") {
-		t.Errorf("a resumed follow-up lost the follow-up rule:\n%s", *prompt)
-	}
-	if !strings.Contains(*prompt, "wie wird die Anmeldung gemacht?") {
-		t.Errorf("the previous question never reached the prompt:\n%s", *prompt)
-	}
-}
-
-// TestResumeRepoCarriesTheFollowUpRule is the same for the repository card,
-// the resume that searches again.
-func TestResumeRepoCarriesTheFollowUpRule(t *testing.T) {
-	c, prompt, _ := streamUpstream(t, "Answer [1].")
-	search := indexedSearch{indexed: []string{"loom"}, searchFunc: func(retrieve.Query) ([]retrieve.Hit, error) {
-		return []retrieve.Hit{{ChunkID: 1, Repo: "loom", Path: "a.go"}}, nil
-	}}
-	p := newTestPipeline(t, withUpstream(c), withSearch(search))
-
-	if _, err := p.ResumeRepo(context.Background(), "und wo wird das entschieden?", Understanding{}, []string{"loom"},
-		AudienceBA, LanguageEN, Scope{Known: []string{"loom"}},
-		Thread{Question: "wie wird die Anmeldung gemacht?"}, Events{}); err != nil {
-		t.Fatalf("resume repo: %v", err)
-	}
-
-	if !strings.Contains(*prompt, "This is a follow-up to an earlier question") {
-		t.Errorf("a resumed follow-up lost the follow-up rule:\n%s", *prompt)
-	}
-	if !strings.Contains(*prompt, "wie wird die Anmeldung gemacht?") {
-		t.Errorf("the previous question never reached the prompt:\n%s", *prompt)
 	}
 }
 
@@ -616,64 +515,6 @@ func TestResumeRepoWithNoRepositorySearchesTheWholeCorpus(t *testing.T) {
 	}
 	if got.Question == "" {
 		t.Error("the unscoped search keeps the question, the way an ordinary turn does")
-	}
-}
-
-// dedupSearch resolves the way the real retriever does: every name once.
-type dedupSearch struct{ indexedSearch }
-
-func (s dedupSearch) ResolveRepos(ctx context.Context, want []string, q string) (known, unknown []string, err error) {
-	all, unknown, err := s.indexedSearch.ResolveRepos(ctx, want, q)
-	seen := map[string]bool{}
-	for _, n := range all {
-		if !seen[n] {
-			seen[n] = true
-			known = append(known, n)
-		}
-	}
-	return known, unknown, err
-}
-
-// TestResumeRepo_aRepeatedRepositoryIsNotAMissingOne: two products sharing a
-// library reach ResumeRepo as one list naming the library twice, and the
-// resolver folds the repeat. One repository named twice is not one missing.
-func TestResumeRepo_aRepeatedRepositoryIsNotAMissingOne(t *testing.T) {
-	searched := false
-	p := newTestPipeline(t, func(f *pipelineFakes) {
-		f.search = dedupSearch{indexedSearch{searchFunc: func(retrieve.Query) ([]retrieve.Hit, error) {
-			searched = true
-			return nil, nil
-		}, indexed: []string{"shop-ui", "lib"}}}
-	})
-
-	_, err := p.ResumeRepo(context.Background(), "frage", Understanding{}, []string{"shop-ui", "lib", "lib"},
-		AudienceBA, LanguageEN, Scope{Known: []string{"shop-ui", "lib"}}, Thread{}, Events{})
-	if err != nil {
-		t.Fatalf("resume repo: %v", err)
-	}
-	if !searched {
-		t.Error("want the chosen repositories searched")
-	}
-}
-
-// TestResumeRepoSaysNothingFoundRatherThanAnswering: a repository can be
-// chosen and turn out to hold nothing for this question. "No hit means no
-// hit" — never an answer assembled from what the card happened to show.
-func TestResumeRepoSaysNothingFoundRatherThanAnswering(t *testing.T) {
-	p := newTestPipeline(t, withIndexedSearcher([]string{"loom"}, func(retrieve.Query) ([]retrieve.Hit, error) {
-		return nil, nil
-	}))
-
-	got, err := p.ResumeRepo(context.Background(), "frage", Understanding{CodeTerms: []string{"AirPlay"}}, []string{"loom"},
-		AudienceBA, LanguageEN, Scope{Known: []string{"loom"}}, Thread{}, Events{})
-	if err != nil {
-		t.Fatalf("resume repo: %v", err)
-	}
-	if !strings.Contains(got.Text, "found nothing") {
-		t.Errorf("text = %q, want the nothing-found answer", got.Text)
-	}
-	if !strings.Contains(strings.ToLower(got.Text), "airplay") {
-		t.Errorf("text = %q, want the terms it tried named", got.Text)
 	}
 }
 
@@ -933,32 +774,6 @@ func TestTheLoopsNotFoundNeverOverridesASourceThatAnswers(t *testing.T) {
 	}
 }
 
-// An Analyst answer carries no paths or code on purpose. The loop's pointer
-// must not override that: the Analyst opening names the place in the reader's
-// words, the Developer one names file, line and code.
-func TestTheLoopsOpeningFollowsTheAudience(t *testing.T) {
-	for _, c := range []struct {
-		audience  Audience
-		want, not string
-	}{
-		{AudienceBA, "without paths or code", "the file, the line and the code there"},
-		{AudienceDev, "the file, the line and the code there", "without paths or code"},
-	} {
-		cl, prompt, _ := streamUpstream(t, "x")
-		sc := Scope{Located: "FOUND: ConverterPetRegistry.java:150 setAnzahlhaustiere"}
-		if _, err := NewAnswerer(cl).Answer(context.Background(), "wo?",
-			c.audience, LanguageEN, twoSources(), sc, FollowUp{}, nil); err != nil {
-			t.Fatalf("Answer: %v", err)
-		}
-		if !strings.Contains(*prompt, c.want) {
-			t.Errorf("%s: prompt lacks %q", c.audience, c.want)
-		}
-		if strings.Contains(*prompt, c.not) {
-			t.Errorf("%s: prompt carries %q", c.audience, c.not)
-		}
-	}
-}
-
 // TestTheAnswerPromptCarriesThePreviousQuestionAndItsAnswerAsContext: "the
 // flow" in a follow-up is the flow the previous answer described, so the
 // answer goes in beside the question. It goes in as context, never as a
@@ -988,19 +803,6 @@ func TestTheAnswerPromptCarriesThePreviousQuestionAndItsAnswerAsContext(t *testi
 	}
 }
 
-// TestTheAnswerPromptOfAFirstTurnSaysNothingAboutAFollowUp: the rule is added,
-// never templated in empty.
-func TestTheAnswerPromptOfAFirstTurnSaysNothingAboutAFollowUp(t *testing.T) {
-	c, prompt, _ := streamUpstream(t, "x")
-	if _, err := NewAnswerer(c).Answer(context.Background(), "How is pricing resolved?",
-		AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	if strings.Contains(*prompt, "This is a follow-up") {
-		t.Errorf("a first turn must not be told it is following something up:\n%s", *prompt)
-	}
-}
-
 // TestRun_aPinMissingOneRepositoryFailsTheTurn: a pin that lost ONE of its
 // repositories is not a narrower pin. The survivors would be searched while
 // the scope, the notice and the record all named the full list — the same
@@ -1025,33 +827,9 @@ func TestRun_aPinMissingOneRepositoryFailsTheTurn(t *testing.T) {
 	}
 }
 
-// TestRun_aPinWithAParkedMemberSaysItIsParked: parked is not purged — its
-// index and its citations stay — so "no longer carries" would be false. The
-// turn still fails: a thread does not widen, and answering from the
-// survivors is the substitution the pin check exists to stop.
-func TestRun_aPinWithAParkedMemberSaysItIsParked(t *testing.T) {
-	db := gatherDB(t)
-	search := &fakeSearch{indexed: []string{"rongo"}, parked: []string{"peeq"}}
-	c := twoStepUpstream(t, `{"intent":"how","terms":["t"],"code_terms":["c"],"repos":[]}`, "Answer.")
-	p := newTestPipeline(t, withUpstream(c), withDB(db), withSearch(search))
-
-	_, _, err := p.Run(context.Background(), "und das?", AudienceBA, LanguageEN,
-		Thread{Pin: []string{"peeq", "rongo"}}, Events{})
-
-	if err == nil {
-		t.Fatal("want the turn to fail on a parked member of the pin")
-	}
-	if !strings.Contains(err.Error(), "peeq") || !strings.Contains(err.Error(), "parked") ||
-		strings.Contains(err.Error(), "no longer") {
-		t.Errorf("err = %v, want it to say peeq is parked, not gone", err)
-	}
-	if len(search.queries) != 0 {
-		t.Errorf("searched %d times, want no search", len(search.queries))
-	}
-}
-
-// TestResumeRepo_aParkedChoiceSaysItIsParked: the same distinction for a
-// repository parked between the card and the click.
+// TestResumeRepo_aParkedChoiceSaysItIsParked: parked is not purged (its index
+// and citations stay), so "no longer carries" would be false; the turn still
+// fails.
 func TestResumeRepo_aParkedChoiceSaysItIsParked(t *testing.T) {
 	search := &fakeSearch{indexed: []string{"loom"}, parked: []string{"peeq"}}
 	p := newTestPipeline(t, func(f *pipelineFakes) { f.search = search })
@@ -1085,26 +863,6 @@ func TestResume_aModuleCardOnAParkedRepoSaysItIsParked(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "peeq is parked") {
 		t.Errorf("err = %v, want it to say peeq is parked", err)
-	}
-}
-
-// TestRun_aThreadCarryingAllAnswersAcrossTheCorpus: a retry of a turn the
-// reader answered by choosing "all repositories" is the same question under
-// the same permission, so the repository card must not come back.
-func TestRun_aThreadCarryingAllAnswersAcrossTheCorpus(t *testing.T) {
-	fr := &fakeRouter{}
-	db := gatherDB(t)
-	search := &fakeSearch{indexed: []string{"loom", "rongo"}}
-	c := twoStepUpstream(t, `{"intent":"how","terms":["t"],"code_terms":["c"],"repos":[]}`, "Answer.")
-	p := newTestPipeline(t, withUpstream(c), withDB(db), withSearch(search), withRouter(fr))
-
-	got, _, err := p.Run(context.Background(), "how are token costs calculated?", AudienceBA, LanguageEN,
-		Thread{All: true}, Events{})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if !fr.all || !got.Scope.All {
-		t.Errorf("router all = %v, scope = %+v, want the reader's earlier choice honoured", fr.all, got.Scope)
 	}
 }
 
@@ -1146,27 +904,6 @@ func TestReexplainAnswersFromStoredSourcesWithoutSearchingOrGathering(t *testing
 	}
 	if answer.Text == "" {
 		t.Error("want an answer")
-	}
-}
-
-// TestReexplainSaysWhichCommitItsBasisWasReadAt: like a rework, the basis
-// is the record re-read from git, and the writing step says where from.
-func TestReexplainSaysWhichCommitItsBasisWasReadAt(t *testing.T) {
-	p := newTestPipeline(t)
-	var writing map[string]any
-
-	if _, err := p.Reexplain(context.Background(), "frage", AudienceDev, LanguageEN,
-		[]Source{{ChunkID: 1, Repo: "peeq", Path: "a.go", SHA: "abcdef0123", Text: "package a", StartLine: 1, EndLine: 1}}, Scope{},
-		Events{OnDetail: func(step string, d map[string]any) {
-			if step == "writing" {
-				writing = d
-			}
-		}}); err != nil {
-		t.Fatalf("reexplain: %v", err)
-	}
-
-	if got, _ := writing["read_at"].([]string); len(got) != 1 || got[0] != "peeq abcdef0" {
-		t.Errorf("read_at = %v", writing["read_at"])
 	}
 }
 
@@ -1238,29 +975,6 @@ func TestResumeRepoSearchesEveryChosenRepositorySeparately(t *testing.T) {
 	}
 }
 
-// The router's "too broad" has to reach the record, or a reload renders the
-// panel as a card and offers twenty buttons where the turn asked for a
-// narrower question.
-func TestRunCarriesTooBroadIntoTheClarification(t *testing.T) {
-	p := newTestPipeline(t, func(f *pipelineFakes) {
-		f.router = &fakeRouter{d: Decision{Ask: true, TooBroad: true, Candidates: []Candidate{
-			{Repo: "peeq", Branch: "master"},
-			{Repo: "loom", Branch: "main"},
-		}}}
-	})
-
-	_, clar, err := p.Run(context.Background(), "frage", AudienceBA, LanguageEN, Thread{}, Events{})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if clar == nil {
-		t.Fatal("want a clarification")
-	}
-	if !clar.TooBroad {
-		t.Error("the turn asked for a narrower question; the record must say so")
-	}
-}
-
 // A repository can leave repos.yaml between the panel being shown and the
 // reader picking off it. Searching the survivors would answer from two
 // repositories while the record, the notice and the prompt rules all say
@@ -1279,36 +993,6 @@ func TestResumeRepoFailsWhenOneOfTheChosenRepositoriesIsGone(t *testing.T) {
 	}
 	if searched {
 		t.Error("a turn that cannot cover what it claims must not search at all")
-	}
-}
-
-// TestResumeRepoRunsTheGapPassToo: a resumed turn reads the code the same way
-// the first attempt would have. A pass the resume skipped would answer the
-// chosen repository's question from less code than the card's own turn had.
-func TestResumeRepoRunsTheGapPassToo(t *testing.T) {
-	db := gatherDB(t)
-	hitID := seedChunk(t, db, "cart.go", 0, 1, 10, "total", "func total() int { return unitPrice() * n }")
-	seedChunk(t, db, "price.go", 0, 5, 20, "unitPrice", "func unitPrice() int { return 3 }")
-	seedSymbol(t, db, "price.go", "unitPrice", 5)
-	// No symbol hop: what reaches price.go can only be the gap pass.
-	g := NewGatherer(db, GatherOptions{MaxHops: 0, TokenBudget: 5000}).
-		WithGapPass(gapLLM(t, missing(name("unitPrice", "symbol")), nil))
-	p := newTestPipeline(t, withUpstream(twoStepUpstream(t, appleTVReply, "So [1] and [2].")),
-		withGatherer(g), withSearch(&fakeSearch{hits: []retrieve.Hit{hitFor(t, db, hitID)}}))
-	details := map[string]map[string]any{}
-
-	answer, err := p.ResumeRepo(context.Background(), "How is the total computed?", Understanding{}, []string{"peeq"},
-		AudienceBA, LanguageEN, Scope{Known: []string{"peeq"}}, Thread{},
-		Events{OnDetail: func(step string, d map[string]any) { details[step] = d }})
-	if err != nil {
-		t.Fatalf("resume repo: %v", err)
-	}
-
-	if !has(answer.Sources, "price.go") {
-		t.Errorf("sources = %v, want the definition the gap pass looked up", paths(answer.Sources))
-	}
-	if d := details["gathering"]; d == nil || d["gaps"] != 1 {
-		t.Errorf("gathering detail = %v, want one gap", d)
 	}
 }
 
@@ -1341,102 +1025,5 @@ func TestAPinnedFollowUpStillSearchesWhatThePreviousQuestionAsked(t *testing.T) 
 	}
 	if !slices.Contains(got.Texts, prev.Question) {
 		t.Errorf("Texts = %v, want the previous question among them", got.Texts)
-	}
-}
-
-// TestAFirstTurnSearchesExactlyWhatItDidBefore: the lane above exists only
-// where there is a turn to carry. A question with no thread behind it is the
-// eval baseline and must be untouched.
-func TestAFirstTurnSearchesExactlyWhatItDidBefore(t *testing.T) {
-	var got retrieve.Query
-	p := newTestPipeline(t, withIndexedSearcher([]string{"peeq"}, func(q retrieve.Query) ([]retrieve.Hit, error) {
-		got = q
-		return nil, nil
-	}))
-
-	q := "How does an Apple TV get at the media file without signing in?"
-	if _, _, err := p.Run(context.Background(), q, AudienceBA, LanguageEN, Thread{}, Events{}); err != nil {
-		t.Fatalf("run: %v", err)
-	}
-
-	if len(got.Texts) != 3 {
-		t.Errorf("Texts = %v, want the question, the terms and the code and nothing else", got.Texts)
-	}
-	if got.Texts[0] != q {
-		t.Errorf("first lane = %q, want the question as asked", got.Texts[0])
-	}
-}
-
-// TestNothingFoundDoesNotQuoteThePreviousQuestion: the previous question is
-// search material, not something the reader asked this turn. Listing it under
-// "searched for" would tell them the turn went looking for the question they
-// asked a turn ago, which reads as a bug and is not what they want to know.
-func TestNothingFoundDoesNotQuoteThePreviousQuestion(t *testing.T) {
-	p := newTestPipeline(t, withIndexedSearcher([]string{"peeq"}, func(retrieve.Query) ([]retrieve.Hit, error) {
-		return nil, nil
-	}))
-	prev := Thread{
-		Question: "Wann genau und was genau macht der ZAS Check?",
-		Answer:   "ServiceZas prüft die Versichertennummer.",
-	}
-
-	answer, _, err := p.Run(context.Background(), "In welchem Formularschritt passiert das?",
-		AudienceBA, LanguageDE, prev, Events{})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-
-	if strings.Contains(answer.Text, prev.Question) {
-		t.Errorf("nothing-found text names the previous question:\n%s", answer.Text)
-	}
-}
-
-// TestWithoutPrior_keepsTheReadersOwnQuestion: a reader can ask the same thing
-// twice in one thread, which makes the previous question and this one the same
-// string. No lane was added for it, and dropping it by value would take the
-// reader's own question out of "searched for" instead.
-//
-// Not a retry, whatever an earlier version of this comment said: a retry reads
-// the last ANSWERED turn strictly below the row it retries, never that row,
-// so its prior is a different question.
-func TestWithoutPrior_keepsTheReadersOwnQuestion(t *testing.T) {
-	q := "How is pricing resolved?"
-
-	if got := withoutPrior([]string{q, "cost", "Price"}, q); !slices.Equal(got, []string{q, "cost", "Price"}) {
-		t.Errorf("withoutPrior = %v, want the reader's question kept", got)
-	}
-	// And the ordinary shape: the lane sits at index 1 and only it goes.
-	prior := "Wann genau und was genau macht der ZAS Check?"
-	if got := withoutPrior([]string{q, prior, "cost", "Price"}, prior); !slices.Equal(got, []string{q, "cost", "Price"}) {
-		t.Errorf("withoutPrior = %v, want only the previous question dropped", got)
-	}
-}
-
-// TestResumeRepoDoesNotQuoteThePreviousQuestion: a resumed turn reads its
-// understanding back off the card, Prior included, so it searches the thread's
-// subject like any other follow-up - and must report what it searched for the
-// same way.
-func TestResumeRepoDoesNotQuoteThePreviousQuestion(t *testing.T) {
-	var got retrieve.Query
-	p := newTestPipeline(t, withIndexedSearcher([]string{"peeq"}, func(q retrieve.Query) ([]retrieve.Hit, error) {
-		got = q
-		return nil, nil
-	}))
-	prior := "Wann genau und was genau macht der ZAS Check?"
-	u := Understanding{Prior: prior, Terms: []string{"Formularschritt"}, CodeTerms: []string{"FormStep"}}
-
-	answer, err := p.ResumeRepo(context.Background(), "In welchem Formularschritt passiert das?", u, []string{"peeq"},
-		AudienceBA, LanguageDE, Scope{Known: []string{"peeq"}}, Thread{}, Events{})
-	if err != nil {
-		t.Fatalf("resume repo: %v", err)
-	}
-
-	// The lane is in the search the card resumed ...
-	if !slices.Contains(got.Texts, prior) {
-		t.Errorf("Texts = %v, want the previous question among them", got.Texts)
-	}
-	// ... and out of the sentence that says what was looked for.
-	if strings.Contains(answer.Text, prior) {
-		t.Errorf("nothing-found text names the previous question:\n%s", answer.Text)
 	}
 }

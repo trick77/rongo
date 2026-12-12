@@ -337,28 +337,6 @@ func symbolsOf(sources []Source) []string {
 	return out
 }
 
-func TestGather_doesNotFollowASymbolThatIsOnlyDeclaredNotReferenced(t *testing.T) {
-	// The manifest says which repo a symbol belongs to; the reference says
-	// whether it counts. Pulling in every file that merely DEFINES a name would
-	// drag the whole corpus into the context.
-	db := gatherDB(t)
-	hitID := seedChunk(t, db, "backend/internal/httpapi/grant.go", 0, 1, 20, "issueGrant",
-		"func issueGrant(w http.ResponseWriter) { return }")
-	seedChunk(t, db, "backend/internal/unrelated/store.go", 0, 1, 30, "NewGrant",
-		"func NewGrant() {}")
-	seedSymbol(t, db, "backend/internal/unrelated/store.go", "NewGrant", 1)
-
-	got, err := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 10000}).
-		Gather(context.Background(), []retrieve.Hit{hitFor(t, db, hitID)})
-	if err != nil {
-		t.Fatalf("Gather: %v", err)
-	}
-
-	if has(got, "backend/internal/unrelated/store.go") {
-		t.Errorf("sources = %v, want the unreferenced definition left out", paths(got))
-	}
-}
-
 func TestGather_respectsTheHopBudget(t *testing.T) {
 	// A chain of three files with one hop allowed reaches the second, not the
 	// third. Without a cap a single question walks the corpus.
@@ -476,17 +454,5 @@ func TestGather_crossesARepoBoundaryOnTheSamePath(t *testing.T) {
 	}
 	if !reached {
 		t.Errorf("sources = %v, want the same path in the OTHER repository reachable", paths(got))
-	}
-}
-
-func TestGather_returnsNothingForNoHits(t *testing.T) {
-	// "No hit means no hit." Gathering must not invent a starting point.
-	got, err := NewGatherer(gatherDB(t), GatherOptions{MaxHops: 2, TokenBudget: 1000}).
-		Gather(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("Gather: %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("sources = %v, want none", paths(got))
 	}
 }

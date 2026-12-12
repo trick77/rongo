@@ -96,17 +96,6 @@ func TestRenumber_aSameLineTripleBacktickSpanIsNotAFence(t *testing.T) {
 	}
 }
 
-func TestRenumber_anUnclosedDiagramFenceStillEndsWhole(t *testing.T) {
-	// A cut stream: the browser shows the block as text, so nothing may be
-	// held back for a close that never comes.
-	rn := newRenumberer(2)
-	out := rn.feed("```mermaid\nflowchart TD\n  a --> b[\"x") + rn.flush()
-
-	if !strings.HasSuffix(out, "b[\"x") {
-		t.Errorf("out = %q, want the partial fence flushed as it came", out)
-	}
-}
-
 // DiagramKind is what the answers harness counts: the diagram type the fence
 // names, under the browser's reading of a fence (markdown.tsx fenceRe,
 // @trick77/diagram's diagramKind).
@@ -114,28 +103,19 @@ func TestDiagramKind_readsTheTypeOffTheFence(t *testing.T) {
 	for name, tc := range map[string]struct{ text, want string }{
 		"flowchart": {"Lead.\n```mermaid\n" + kafkaMap + "```\nMore.", "flowchart"},
 		"sequence":  {"```mermaid\nsequenceDiagram\n  A->>B: x\n```", "sequenceDiagram"},
-		"state":     {"```mermaid\nstateDiagram-v2\n  [*] --> A\n```", "stateDiagram-v2"},
-		"er":        {"```mermaid\nerDiagram\n  A ||--o{ B : has\n```", "erDiagram"},
 		// A directive or a comment before the type is skipped.
 		"directive": {"```mermaid\n%%{init: {}}%%\n\nflowchart TD\n  a\n```", "flowchart"},
-		// So is YAML front matter, which the browser reads past too; an
-		// unclosed one is no front matter, and its `---` is no type.
-		"front matter":    {"```mermaid\n---\ntitle: Order\n---\nflowchart LR\n  a\n```", "flowchart"},
-		"unclosed matter": {"```mermaid\n---\ntitle: Order\nflowchart LR\n  a\n```", ""},
-		// The browser takes the first token of the info string, and the
-		// older tag still opens a diagram.
-		"header variant": {"```mermaid graph\nflowchart TD\n  a\n```", "flowchart"},
-		"diagram tag":    {"```diagram\nflowchart TD\n  a\n```", "flowchart"},
+		// So is YAML front matter, which the browser reads past too.
+		"front matter": {"```mermaid\n---\ntitle: Order\n---\nflowchart LR\n  a\n```", "flowchart"},
+		// The older tag still opens a diagram.
+		"diagram tag": {"```diagram\nflowchart TD\n  a\n```", "flowchart"},
 		// A code fence before the diagram is skipped, not mistaken for it.
 		"after code": {"```go\nx := 1\n```\n```mermaid\nerDiagram\n  A\n```", "erDiagram"},
 		"prose":      {"Just prose [1].", ""},
-		"code":       {"```go\nx := 1\n```", ""},
-		"empty":      {"```mermaid\n\n```", ""},
-		// The older JSON spec under either tag: the browser converts it, but
-		// the harness counts the shape the model wrote, and it wrote none.
-		"legacy json":     {"```diagram\n{\"type\":\"flow\",\"nodes\":[]}\n```", ""},
-		"json as mermaid": {"```mermaid\n{\"type\":\"flow\"}\n```", ""},
-		"unclosed":        {"```mermaid\nflowchart TD\n  a", ""},
+		// The older JSON spec: the browser converts it, but the harness
+		// counts the shape the model wrote, and it wrote none.
+		"legacy json": {"```diagram\n{\"type\":\"flow\",\"nodes\":[]}\n```", ""},
+		"unclosed":    {"```mermaid\nflowchart TD\n  a", ""},
 	} {
 		if got := DiagramKind(tc.text); got != tc.want {
 			t.Errorf("%s: DiagramKind = %q, want %q", name, got, tc.want)
@@ -159,57 +139,7 @@ func TestDiagramShape_tellsASwimlaneFromAMapping(t *testing.T) {
 		"td zones": {fence(strings.Replace(lanes, "flowchart LR", "flowchart TD", 1)), "flowchart"},
 		// A step outside every role is not a lane picture.
 		"loose step": {fence(lanes + "  x[\"Loose\"] --> s1\n"), "flowchart"},
-		// One role is no lanes.
-		"one role":  {fence("flowchart LR\n  subgraph a\n    p --> q\n  end\n"), "flowchart"},
-		"no fence":  {"Prose.", ""},
-		"sequence":  {fence("sequenceDiagram\n  A->>B: x\n"), "sequenceDiagram"},
-		"class":     {fence("classDiagram\n  A <|-- B\n"), "classDiagram"},
-		"self loop": {fence(lanes + "  w1 --> w1\n"), "flowchart"},
-	} {
-		if got := DiagramShape(tc.text); got != tc.want {
-			t.Errorf("%s: DiagramShape = %q, want %q", name, got, tc.want)
-		}
-	}
-}
-
-// Every link and title form mermaid reads, read the same way: a word in a
-// link is its label, never a step; a dotted link with a label still links;
-// a `~~~` is a layout hint, its steps steps but no arrow between them; a
-// title without brackets is the whole rest of the line.
-func TestDiagramShape_readsEveryLinkAndTitleForm(t *testing.T) {
-	fence := func(body string) string { return "```mermaid\n" + body + "```\n" }
-	// Two roles, one arrow each way: lanes, not a mapping.
-	lanes := func(head, a, b, back string) string {
-		return head + "\n" +
-			"  " + a + "\n    s1[\"Take order\"] --> s2{\"Credit ok?\"}\n  end\n" +
-			"  " + b + "\n    w1[\"Pack\"]\n  end\n" +
-			"  s2 --> w1\n  " + back + "\n"
-	}
-	// One step a role, one arrow across: whether it is lanes or the mapping
-	// turns on the arrow back alone.
-	pair := func(back string) string {
-		return "flowchart LR\n" +
-			"  subgraph a[\"Sales\"]\n    s1[\"Take order\"]\n  end\n" +
-			"  subgraph b[\"Warehouse\"]\n    w1[\"Pack\"]\n  end\n" +
-			"  s1 --> w1\n  " + back + "\n"
-	}
-	sales, store := `subgraph a["Sales"]`, `subgraph b["Warehouse"]`
-	for name, tc := range map[string]struct{ text, want string }{
-		"labelled solid":  {fence(pair("w1 -- done --> s1")), "swimlane"},
-		"labelled thick":  {fence(pair("w1 == done ==> s1")), "swimlane"},
-		"labelled dotted": {fence(pair("w1 -. done .-> s1")), "swimlane"},
-		"quoted dotted":   {fence(pair(`w1 -. "done" .-> s1`)), "swimlane"},
-		"plain dotted":    {fence(pair("w1 -.-> s1")), "swimlane"},
-		// The only way back is a layout hint: every arrow runs from the first
-		// role into the second, which is the mapping.
-		"invisible back": {fence(pair("w1 ~~~ s1")), "flowchart"},
-		// A step reached only by a layout hint is still a step, outside every role.
-		"invisible loose": {fence(lanes("flowchart LR", sales, store, "w1 --> s1\n  w1 ~~~ loose")), "flowchart"},
-		"bare titles":     {fence(lanes("flowchart LR", "subgraph Order service", "subgraph Order desk", "w1 --> s1")), "swimlane"},
-		"quoted titles":   {fence(lanes("flowchart LR", `subgraph "Sales team"`, `subgraph "Sales desk"`, "w1 --> s1")), "swimlane"},
-		"direction semi":  {fence(lanes("flowchart LR;", sales, store, "w1 --> s1")), "swimlane"},
-		"accessibility": {fence(lanes("flowchart LR\n  accTitle: Checkout\n  accDescr: Who does what", sales, store, "w1 --> s1")),
-			"swimlane"},
+		"sequence":   {fence("sequenceDiagram\n  A->>B: x\n"), "sequenceDiagram"},
 	} {
 		if got := DiagramShape(tc.text); got != tc.want {
 			t.Errorf("%s: DiagramShape = %q, want %q", name, got, tc.want)

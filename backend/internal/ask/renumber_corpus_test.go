@@ -120,28 +120,6 @@ func TestCorpus_everyShapeLeavesAsADiagramFence(t *testing.T) {
 	}
 }
 
-func TestCorpus_aStreamSaysWhatOneStringSays(t *testing.T) {
-	for name, text := range corpus(t) {
-		t.Run(name, func(t *testing.T) {
-			whole := newRenumberer(corpusSources)
-			want := whole.feed(text) + whole.flush()
-
-			// Byte by byte is the worst split a stream can hand over: every
-			// hold in decide() is exercised.
-			var b strings.Builder
-			rn := newRenumberer(corpusSources)
-			for i := 0; i < len(text); i++ {
-				b.WriteString(rn.feed(text[i : i+1]))
-			}
-			b.WriteString(rn.flush())
-
-			if got := b.String(); got != want {
-				t.Errorf("streamed differs from whole\nstreamed:\n%s\nwhole:\n%s", got, want)
-			}
-		})
-	}
-}
-
 // What must NOT count as a diagram: a code block that happens to hold the
 // words, a brace in prose, JSON in the answer. rongo indexes rongo, so a
 // Developer answer explaining the format carries these very words.

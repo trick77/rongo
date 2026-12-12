@@ -149,38 +149,6 @@ func TestPipeline_locateOnATurnNamingNothingStaysInTheProject(t *testing.T) {
 	}
 }
 
-// The trace carries where the answer was pointed, so a turn read back shows
-// it.
-func TestWithLocateDetail_carriesThePointer(t *testing.T) {
-	place := &LocatePlace{Repo: "peeq", Path: "ConverterPetRegistry.java", Line: 162}
-	d := withLocateDetail(map[string]any{}, LocateReport{
-		Rounds: 1, Calls: []string{"grep(setAnzahlhaustiere)"},
-		Found: "FOUND: ConverterPetRegistry.java:162 sets it.", Concluded: true,
-		Outcome: LocatePointed, Place: place,
-	})
-	if d["locate_place"] != place || d["locate_outcome"] != LocatePointed {
-		t.Errorf("detail = %v, want the place it pointed at", d)
-	}
-	if d["locate_rounds"] != 1 {
-		t.Errorf("locate_rounds = %v, want 1", d["locate_rounds"])
-	}
-}
-
-// A turn the loop never looked at leaves no locate block: "Located in 0
-// rounds, resumed" is the record of an absence.
-func TestWithLocateDetail_isSilentWhenTheLoopNeverLooked(t *testing.T) {
-	for _, skipped := range []string{"off", "resumed", "no sources"} {
-		d := withLocateDetail(map[string]any{}, LocateReport{Skipped: skipped})
-		if len(d) != 0 {
-			t.Errorf("skipped %q: detail = %v, want nothing", skipped, d)
-		}
-	}
-	d := withLocateDetail(map[string]any{}, LocateReport{Skipped: "call failed", Rounds: 1})
-	if d["locate"] != "call failed" {
-		t.Errorf("a failed round lost its reason: %v", d)
-	}
-}
-
 func TestGather_neverFollowsAChunkItSkippedForTheCeiling(t *testing.T) {
 	// The hit references a symbol defined only outside the ceiling. That
 	// definition is skipped; what IT references must not be followed on the

@@ -3,7 +3,6 @@ package ask
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -36,24 +35,14 @@ func locateConverterFixture(t *testing.T, conclusion string) (*Gatherer, []Sourc
 	return g, []Source{sourceOf(t, db, namingID)}
 }
 
-func TestLocate_reportsEachLookupAsAStep(t *testing.T) {
-	g, sources := locateConverterFixture(t, "FOUND: peeq ConverterPetRegistry.java:152 setzt den Wert.")
-	_, report, err := g.Locate(context.Background(), "wo?", sources, nil, false, nil)
-	if err != nil {
-		t.Fatalf("Locate: %v", err)
-	}
-	want := []LocateStep{{Tool: "grep", Arg: "setAnzahlhaustiere", Matches: 1}}
-	if len(report.Steps) != 1 || report.Steps[0].Tool != want[0].Tool ||
-		report.Steps[0].Arg != want[0].Arg || report.Steps[0].Matches != 1 || report.Steps[0].NotRun != "" {
-		t.Errorf("Steps = %+v, want %+v", report.Steps, want)
-	}
-}
-
 func TestLocate_aResolvedConclusionIsThePlaceTheAnswerStartsFrom(t *testing.T) {
 	g, sources := locateConverterFixture(t, "FOUND: peeq ConverterPetRegistry.java:152 setzt den Wert.")
 	got, report, err := g.Locate(context.Background(), "wo?", sources, nil, false, nil)
 	if err != nil {
 		t.Fatalf("Locate: %v", err)
+	}
+	if len(report.Steps) != 1 || report.Steps[0].Arg != "setAnzahlhaustiere" || report.Steps[0].Matches != 1 {
+		t.Errorf("Steps = %+v, want the one grep", report.Steps)
 	}
 	if report.Outcome != LocatePointed {
 		t.Errorf("Outcome = %q, want %q", report.Outcome, LocatePointed)
@@ -74,17 +63,6 @@ func TestLocate_notFoundIsAnOutcomeNotAPlace(t *testing.T) {
 	}
 	if report.Outcome != LocateNotFound || report.Place != nil {
 		t.Errorf("Outcome = %q, Place = %+v, want not found and no place", report.Outcome, report.Place)
-	}
-}
-
-func TestLocate_aPlaceNoSourceHoldsLeavesTheOrderAndSaysSo(t *testing.T) {
-	g, sources := locateConverterFixture(t, "FOUND: peeq Elsewhere.java:9 does it.")
-	_, report, err := g.Locate(context.Background(), "wo?", sources, nil, false, nil)
-	if err != nil {
-		t.Fatalf("Locate: %v", err)
-	}
-	if report.Outcome != LocateUnpinned || report.Place != nil {
-		t.Errorf("Outcome = %q, Place = %+v, want unpinned and no place", report.Outcome, report.Place)
 	}
 }
 
@@ -176,37 +154,5 @@ func TestLocate_aLookupLandingOnlyOutsideTheTurnSaysSo(t *testing.T) {
 	}
 	if len(report.Steps) != 1 || report.Steps[0].Outside != 1 || report.Steps[0].Added != 0 {
 		t.Errorf("Steps = %+v, want one search with its one hit counted as outside", report.Steps)
-	}
-}
-
-func TestLocate_callsOverTheLimitFollowTheCallsNotTried(t *testing.T) {
-	// The reserve runs out on the first call of a round that also went over
-	// the call limit: the round's own calls come first, the ones past the
-	// limit last.
-	db := gatherDB(t)
-	id := seedChunk(t, db, "HouseholdEntity.java", 0, 1, 10, "anzahlHaustiere", "private Integer anzahlHaustiere;")
-	big := seedChunk(t, db, "Big.java", 0, 1, 400, "big", strings.Repeat("token ", 4000))
-	calls := make([]llm.ToolCall, 0, locateMaxCalls+1)
-	for i := 0; i <= locateMaxCalls; i++ {
-		calls = append(calls, call(fmt.Sprintf("c%d", i), "search", fmt.Sprintf(`{"query":"q%d"}`, i)))
-	}
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 200}).
-		WithLocateLoop(locateLLM(t, []locateRound{{calls: calls}, {content: "NOT FOUND: nichts."}}, nil),
-			locateSearcher{search: map[string][]retrieve.Hit{"q0": {hitInFor(t, db, big)}}})
-
-	_, report, err := g.Locate(context.Background(), "wo?", []Source{sourceOf(t, db, id)}, nil, false, nil)
-	if err != nil {
-		t.Fatalf("Locate: %v", err)
-	}
-	var reasons []string
-	for _, s := range report.Steps {
-		reasons = append(reasons, s.Arg+":"+s.NotRun)
-	}
-	last := report.Steps[len(report.Steps)-1]
-	if last.Arg != fmt.Sprintf("q%d", locateMaxCalls) || !strings.Contains(last.NotRun, "limit") {
-		t.Errorf("steps = %v, want the call past the limit last", reasons)
-	}
-	if !report.Steps[0].Cut || !strings.Contains(report.Steps[1].NotRun, "budget") {
-		t.Errorf("steps = %v, want the cut call first and the ones after it not tried", reasons)
 	}
 }

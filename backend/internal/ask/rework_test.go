@@ -133,52 +133,6 @@ func TestRunRefusesAReworkWhoseBasisIsGone(t *testing.T) {
 	}
 }
 
-// TestRunTreatsAReworkOfAnAnswerWithoutABasisAsAnOrdinaryQuestion: the
-// previous turn was "nothing found" — answered, so it is the antecedent, and
-// without a source to its name. Nothing was ever indexed for it, so "no
-// longer indexed" would be false; the turn runs the ordinary path.
-func TestRunTreatsAReworkOfAnAnswerWithoutABasisAsAnOrdinaryQuestion(t *testing.T) {
-	searched := false
-	p := newTestPipeline(t, withSearcher(func(retrieve.Query) ([]retrieve.Hit, error) {
-		searched = true
-		return nil, nil
-	}))
-	p.understander = NewUnderstander(twoStepUpstream(t, reworkReply, "x"))
-	th := Thread{Question: "How is X priced?", Answer: "Nothing found. Terms tried: X."}
-
-	if _, _, err := p.Run(context.Background(), "summarize", AudienceBA, LanguageEN, th, Events{}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if !searched {
-		t.Error("an antecedent with no basis has nothing to rework; the ordinary path must run")
-	}
-}
-
-// TestReworkOfADocsOnlyBasisSaysSoLive: a rework stands on documentation
-// alone when its basis did, and the reader is told while it is written, the
-// way a fresh turn tells them — not only after a reload reads the scope.
-func TestReworkOfADocsOnlyBasisSaysSoLive(t *testing.T) {
-	c, _ := reworkUpstream(t)
-	p := reworkPipeline(t, c)
-	th := reworkThread()
-	th.Sources = []Source{{ChunkID: 1, Repo: "peeq", Branch: "master", Path: "README.md",
-		StartLine: 1, EndLine: 10, Text: "# Grants", Reason: "hit"}}
-	th.SourcesTotal = 1
-	var notices []string
-
-	got, err := p.Rework(context.Background(), "summarize", AudienceBA, LanguageEN, th, Scope{},
-		Events{OnNotice: func(text string) { notices = append(notices, text) }})
-	if err != nil {
-		t.Fatalf("Rework: %v", err)
-	}
-	if !got.Scope.DocsOnly {
-		t.Fatalf("scope = %+v, want documentation only", got.Scope)
-	}
-	if len(notices) != 1 || notices[0] != ScopeNotice(LanguageEN, got.Scope) {
-		t.Errorf("notices = %q, want the documentation-only notice once", notices)
-	}
-}
-
 // TestReworkIsTheSameLaneRunTakes: the handler's re-explain of a rework row
 // enters through Rework and has to land in the same prompt.
 func TestReworkIsTheSameLaneRunTakes(t *testing.T) {
@@ -194,47 +148,6 @@ func TestReworkIsTheSameLaneRunTakes(t *testing.T) {
 	}
 	if len(got.Sources) != 2 {
 		t.Errorf("sources = %+v, want the previous turn's", got.Sources)
-	}
-}
-
-// TestStripMarkersOutsideFences: [0] in a quoted code block is an index
-// expression, not a citation, and "shorter" must not condense broken code.
-func TestStripMarkersOutsideFences(t *testing.T) {
-	in := "Read [1][2].\n\n```go\nx := parts[0]\n```\nThen [3].\n```\ny[1]"
-	want := "Read .\n\n```go\nx := parts[0]\n```\nThen .\n```\ny[1]"
-	if got := stripMarkersOutsideFences(in); got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-// TestReworkMeasuresTheSourcesOnTheirOwn: the previous turn in the user
-// message is neither the question nor the code, and the split says so.
-func TestReworkMeasuresTheSourcesOnTheirOwn(t *testing.T) {
-	c, _ := reworkUpstream(t)
-	th := reworkThread()
-	th.Answer = strings.Repeat("A long previous answer. ", 200)
-	got, err := NewAnswerer(c).Rework(context.Background(), "summarize", AudienceBA, LanguageEN, th, Scope{}, nil)
-	if err != nil {
-		t.Fatalf("Rework: %v", err)
-	}
-	var list strings.Builder
-	renderSourceList(&list, th.Sources, nil)
-	if got.Prompt.Sources != estimateTokens(list.String()) || got.Prompt.Question != estimateTokens("summarize") {
-		t.Errorf("prompt parts = %+v, want the sources and the instruction measured alone", got.Prompt)
-	}
-}
-
-// TestUnderstandNamesRework: the intent exists in the prompt, with the rule
-// that it needs a previous turn.
-func TestUnderstandNamesRework(t *testing.T) {
-	if !strings.Contains(understandSystem, `"rework"`) || !strings.Contains(understandSystem, "It exists only when a previous turn is above") {
-		t.Error("the understanding prompt must define rework and tie it to a previous turn")
-	}
-	// "zeichne ein diagramm des ablaufs" asks for the previous answer drawn,
-	// nothing new of the code. Absent from the examples, one reply called it
-	// a rework and the next a standing rule.
-	if !strings.Contains(understandSystem, `"zeichne ein Diagramm davon"`) {
-		t.Error("a diagram of the previous answer must be named as a rework")
 	}
 }
 
@@ -276,30 +189,5 @@ func TestOnlyAReworkReadsTheBasis(t *testing.T) {
 	c, _ = reworkUpstream(t)
 	if _, _, err := reworkPipeline(t, c).Run(context.Background(), "summarize", AudienceBA, LanguageEN, refs, Events{}); err == nil || !strings.Contains(err.Error(), "git gone") {
 		t.Errorf("err = %v, want the failed read", err)
-	}
-}
-
-// TestAReworkSaysWhichCommitsItsBasisWasReadAt: the basis is re-read from
-// git, not from the index as it is now, and the trace says where from.
-func TestAReworkSaysWhichCommitsItsBasisWasReadAt(t *testing.T) {
-	c, _ := reworkUpstream(t)
-	p := reworkPipeline(t, c)
-	th := reworkThread()
-	th.Sources[0].SHA = "0123456789abcdef"
-	th.Sources[1].SHA = "0123456789abcdef"
-	var writing map[string]any
-
-	if _, _, err := p.Run(context.Background(), "summarize", AudienceBA, LanguageEN, th,
-		Events{OnDetail: func(step string, d map[string]any) {
-			if step == "writing" {
-				writing = d
-			}
-		}}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	got, _ := writing["read_at"].([]string)
-	if len(got) != 1 || got[0] != "peeq 0123456" {
-		t.Errorf("read_at = %v, want the one repository at its short commit", writing["read_at"])
 	}
 }

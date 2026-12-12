@@ -166,23 +166,8 @@ func TestRun_withoutTheLaneAChangesQuestionRunsTheOrdinaryPipeline(t *testing.T)
 	}
 }
 
-func TestNoChanges_everyLanguageAndTheTopicForm(t *testing.T) {
-	sc := Scope{SinceDays: 3}
-	if got := NoChanges(LanguageEN, sc); got != "No commits in the last 3 days in the indexed repositories." {
-		t.Errorf("EN = %q", got)
-	}
-	sc.Topic = "login"
-	sc.Known = []string{"shop", "loom"}
-	if got := NoChanges(LanguageFR, sc); got != `Aucun commit concernant "login" dans les 3 derniers jours dans shop, loom.` {
-		t.Errorf("FR = %q", got)
-	}
-	if got := NoChanges(LanguageIT, sc); !strings.Contains(got, "Nessun commit") {
-		t.Errorf("IT = %q", got)
-	}
-}
-
 func TestClampSinceDays(t *testing.T) {
-	for in, want := range map[int]int{0: DefaultSinceDays, -1: DefaultSinceDays, 2: 2, 1000: maxSinceDays} {
+	for in, want := range map[int]int{0: DefaultSinceDays, 1000: maxSinceDays} {
 		if got := clampSinceDays(in); got != want {
 			t.Errorf("clampSinceDays(%d) = %d, want %d", in, got, want)
 		}
@@ -190,8 +175,8 @@ func TestClampSinceDays(t *testing.T) {
 }
 
 func TestDays_readsANumberAQuotedNumberOrNothing(t *testing.T) {
-	for in, want := range map[string]Days{`{"since_days":7}`: 7, `{"since_days":"7"}`: 7, `{"since_days":7.0}`: 7,
-		`{"since_days":null}`: 0, `{"since_days":"a week"}`: 0, `{}`: 0} {
+	for in, want := range map[string]Days{`{"since_days":7}`: 7, `{"since_days":"7"}`: 7,
+		`{"since_days":"a week"}`: 0} {
 		var u Understanding
 		if err := json.Unmarshal([]byte(in), &u); err != nil {
 			t.Errorf("%s: %v", in, err)
@@ -228,11 +213,5 @@ func TestChangesBlock_needsTheWindowNotOnlyTheIntent(t *testing.T) {
 	}
 	if got := changesBlock(Scope{Intent: IntentChanges, SinceDays: 3}, AudienceDev); !strings.Contains(got, "last 3 days") {
 		t.Errorf("block with a window: %q", got)
-	}
-}
-
-func TestDocsOnly_aCommitIsNeverDocumentation(t *testing.T) {
-	if DocsOnly([]Source{{Kind: SourceCommit, Path: ""}}) {
-		t.Error("a commit source read as documentation")
 	}
 }

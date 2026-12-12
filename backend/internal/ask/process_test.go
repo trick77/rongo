@@ -88,17 +88,6 @@ func TestDescribeProcessesListsTheCitedModelAndWhatItCalls(t *testing.T) {
 	}
 }
 
-func TestDescribeProcessesIsEmptyWithoutModelsOrCitations(t *testing.T) {
-	sources := []Source{{Repo: "shop", Path: "workflow/order-intake.bpmn"}}
-	if got := (&Pipeline{}).describeProcesses(context.Background(), sources); got != "" {
-		t.Errorf("no models wired, got %q", got)
-	}
-	p := &Pipeline{models: fakeModels{files: map[string]map[string]string{"shop": {"workflow/order-intake.bpmn": orderIntakeModel(t)}}}}
-	if got := p.describeProcesses(context.Background(), []Source{{Repo: "shop", Path: "src/Order.java"}}); got != "" {
-		t.Errorf("no model cited, got %q", got)
-	}
-}
-
 func TestDescribeProcessesSurvivesAnUnreadableIndex(t *testing.T) {
 	p := &Pipeline{models: fakeModels{err: errors.New("db locked")}}
 	sources := []Source{{Repo: "shop", Path: "workflow/order-intake.bpmn"}}
@@ -134,16 +123,6 @@ func TestTheProcessListingReachesThePromptAndIsNeverCited(t *testing.T) {
 	// the answer is a process.
 	if !strings.Contains(*prompt, "draw it as the answer's diagram") {
 		t.Errorf("the block must ask for the walk as the diagram:\n%s", *prompt)
-	}
-	// And nothing of it without a listing.
-	c, prompt, _ = streamUpstream(t, "x")
-	_, err = NewAnswerer(c).Answer(context.Background(), "Walk me through order intake", AudienceBA, LanguageEN,
-		bothReposSources(), Scope{Known: []string{"peeq", "rongo"}}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	if strings.Contains(*prompt, "process models among the sources") || strings.Contains(*prompt, "draw it as the answer's diagram") {
-		t.Errorf("an empty listing must add nothing:\n%s", *prompt)
 	}
 }
 

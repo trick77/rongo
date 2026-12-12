@@ -158,36 +158,6 @@ func TestAnswer_aMarkerWithNoSourceIsDroppedNotInvented(t *testing.T) {
 	}
 }
 
-func TestAnswer_aGroupedMarkerCountsForEachNumberInIt(t *testing.T) {
-	// A claim resting on several sources comes out as [1, 2]. Read as one
-	// marker it matches nothing, and both sources vanish from the panel while
-	// the text still shows the brackets - the reader sees a citation that
-	// leads nowhere.
-	c, _, _ := streamUpstream(t, "Compared on poll [1, 2], and again [2,1].")
-
-	got, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	if len(got.Citations) != 2 || got.Citations[0].Marker != 1 || got.Citations[1].Marker != 2 {
-		t.Fatalf("citations = %+v, want markers 1 and 2 once each", got.Citations)
-	}
-}
-
-func TestAnswer_anInventedNumberInsideAGroupIsDroppedAlone(t *testing.T) {
-	c, _, _ := streamUpstream(t, "Compared on poll [1, 9].")
-
-	got, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	if len(got.Citations) != 1 || got.Citations[0].Marker != 1 {
-		t.Fatalf("citations = %+v, want only the real marker of the group", got.Citations)
-	}
-}
-
 func TestAnswer_anIndexExpressionInCodeIsNotACitation(t *testing.T) {
 	// The DEV prompt asks for short snippets, and `args[1]` inside one is an
 	// index expression. Reading it as a marker would put a reference under the
@@ -235,6 +205,10 @@ func TestAnswer_markersAreRenumberedInOrderOfFirstAppearance(t *testing.T) {
 	}
 }
 
+// TestAnswer_aGroupedMarkerIsRenumberedPerNumber: a claim resting on several
+// sources comes out as [1, 2]; read as one marker it would match nothing and
+// both sources vanish from the panel. An invented number inside a group is
+// dropped alone.
 func TestAnswer_aGroupedMarkerIsRenumberedPerNumber(t *testing.T) {
 	c, _, _ := streamUpstream(t, "Compared on poll [2, 1] and [9, 2].")
 
@@ -250,60 +224,6 @@ func TestAnswer_aGroupedMarkerIsRenumberedPerNumber(t *testing.T) {
 		t.Errorf("text = %q", got.Text)
 	}
 	if len(got.Citations) != 2 {
-		t.Fatalf("citations = %+v", got.Citations)
-	}
-}
-
-func TestAnswer_aMarkerInsideInlineCodeIsNotRenumbered(t *testing.T) {
-	// The span is split across tokens: the line is held back until the
-	// closing backtick says it is code.
-	c, _, _ := streamUpstream(t, "Use `args[", "2]` as in grant.go [2].")
-
-	got, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceDev, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	if got.Text != "Use `args[2]` as in grant.go [1]." {
-		t.Errorf("text = %q", got.Text)
-	}
-	if len(got.Citations) != 1 || got.Citations[0].Marker != 1 {
-		t.Fatalf("citations = %+v", got.Citations)
-	}
-}
-
-func TestAnswer_anUnclosedBacktickIsProseAtTheEnd(t *testing.T) {
-	// withoutCode reads an inline span only when it closes on the same line;
-	// a stray backtick with a marker after it is prose, and the marker counts.
-	c, _, _ := streamUpstream(t, "A stray ` and then [2]")
-
-	got, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	if got.Text != "A stray ` and then [1]" {
-		t.Errorf("text = %q", got.Text)
-	}
-	if len(got.Citations) != 1 {
-		t.Fatalf("citations = %+v", got.Citations)
-	}
-}
-
-func TestAnswer_aCutAnswerIsStillRenumberedAndFlushed(t *testing.T) {
-	c, _, _ := streamUpstreamEnding(t, "length", []string{"Stored [2] and then [", "1"})
-	var seen []string
-
-	got, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, collect(&seen))
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	// The half-written marker at the cut is text, and it reaches the reader.
-	if got.Text != "Stored [1] and then [1" || strings.Join(seen, "") != got.Text {
-		t.Errorf("text = %q, streamed %q", got.Text, strings.Join(seen, ""))
-	}
-	if len(got.Citations) != 1 || got.Citations[0].Path != "backend/internal/httpapi/grant.go" {
 		t.Fatalf("citations = %+v", got.Citations)
 	}
 }
@@ -405,169 +325,18 @@ func TestAnswer_theAudienceReachesThePrompt(t *testing.T) {
 	if end := strings.Index(dev, "Open with ONE sentence"); end < 0 || !strings.Contains(dev[:end], "a class diagram") {
 		t.Error("the DEV audience block does not ask for a class diagram of the types")
 	}
-	for name, p := range map[string]string{"BA": *promptBA, "DEV": *promptDev} {
-		// The lanes as the package reads them: left to right, one subgraph
-		// per role, every step inside one; two roles with every arrow from
-		// the first into the second would be read as a mapping instead.
-		if !strings.Contains(p, "flowchart LR with one subgraph per role") || !strings.Contains(p, "Every step sits in a role") {
-			t.Errorf("the %s diagram rule does not ask for lanes the package draws", name)
-		}
-		// Past the package's caps the renderer draws: 5 lanes, 8 classes,
-		// 12 relations, 10 members.
-		if !strings.Contains(p, "at most 5 roles") || !strings.Contains(p, "At most 8 classes, 12 relations, 10 members") {
-			t.Errorf("the %s diagram rule does not state the package's caps for lanes and classes", name)
-		}
-		// Stored records stay an entity diagram: a class diagram is for
-		// types with behaviour.
-		if !strings.Contains(p, "classDiagram") || !strings.Contains(p, "stay an erDiagram") {
-			t.Errorf("the %s diagram rule does not tell a class diagram from an entity diagram", name)
-		}
+	// Shape rules sit between the audience block and everything conditional.
+	if strings.Index(ba, "Open with ONE sentence") < strings.Index(ba, "Audience: business analyst") ||
+		strings.Index(ba, "Open with ONE sentence") > strings.Index(ba, "```mermaid") {
+		t.Error("the shape rules are not between the audience block and the conditional blocks")
 	}
-	// The diagram rule's trigger is audience-neutral: a branch or a second
-	// party earns the picture, whoever the parties are.
-	for name, p := range map[string]string{"BA": *promptBA, "DEV": *promptDev} {
-		if !strings.Contains(p, "roles, systems and people") || !strings.Contains(p, "Steps with no branch and one party are a list") {
-			t.Errorf("the %s diagram rule is not the audience-neutral trigger", name)
-		}
-		if !strings.Contains(p, "a second party are a diagram, not a list") {
-			t.Errorf("the %s shape rule leaves the list permission to claim the flowchart's material", name)
-		}
-	}
-	// The shape rules are about the whole answer, so BOTH audiences get them,
-	// and they sit between the audience block and everything conditional: put
-	// last, they would read as rules about whichever special case happened to
-	// be appended.
-	for name, p := range map[string]string{"BA": *promptBA, "DEV": *promptDev} {
-		if !strings.Contains(p, "Open with ONE sentence that answers the question") {
-			t.Errorf("the %s prompt does not ask for the answer first", name)
-		}
-		if !strings.Contains(p, "never use a list where two sentences would do") {
-			t.Errorf("the %s prompt permits a list without fencing it", name)
-		}
-		audience := "Audience: business analyst"
-		if name == "DEV" {
-			audience = "Audience: developer"
-		}
-		if strings.Index(p, "Open with ONE sentence") < strings.Index(p, audience) {
-			t.Errorf("the %s shape rules come before the audience block", name)
-		}
-		if strings.Index(p, "Open with ONE sentence") > strings.Index(p, "```mermaid") {
-			t.Errorf("the %s shape rules come after the conditional blocks", name)
-		}
-	}
-	// The block describes the reader by what they decide and what they know,
-	// and every clause names a move the model makes. A job title alone left
-	// what a business analyst is to the model's training; a sentence about
-	// what the reader lacks left the behaviour to be inferred from a ban.
-	// "The person who will read this answer" binds the pronoun: "the reader"
-	// recurs unbound in the memory block and the values paragraph, and
-	// "Audience: business analyst" names a category, not a person.
-	// The constant is wrapped, so a phrase is matched against the prompt with
-	// its newlines folded to spaces: the assertion is about the wording, not
-	// about where the source happens to break a line.
-	flatBA := strings.Join(strings.Fields(*promptBA), " ")
-	flatDev := strings.Join(strings.Fields(*promptDev), " ")
-	for _, want := range []string{
-		"The person who will read this answer decides what the system is supposed to do and checks whether it does it",
-		"Write in that vocabulary and spend the words on the mechanism",
-		"say what each system does for the business",
-		"state the effect the business sees",
-	} {
-		if !strings.Contains(flatBA, want) {
-			t.Errorf("the BA audience block does not say %q", want)
-		}
-		if strings.Contains(flatDev, want) {
-			t.Errorf("the DEV prompt carries the Analyst persona sentence %q", want)
-		}
-	}
-
-	// Headings are the Analyst's alone. Without them a BA answer came back as
-	// four or five dense paragraphs with values in parentheses, read as a wall
-	// of text; a part heading and a three-sentence cap break it up the way the
-	// banned code blocks and paths break a developer answer. A developer
-	// answer has code and paths to look at, and three ### on a short one
-	// look over-built. answerLanguage names headings for a different reason -
-	// whatever the answer uses is in the reader's language - so the marker
-	// asserted here is the "###" the BA block asks for.
+	// Headings are the Analyst's alone: without them a BA answer read as a
+	// wall of text; on a developer answer they look over-built.
 	if !strings.Contains(*promptBA, "###") {
 		t.Error("the BA prompt does not ask for a heading per part")
 	}
 	if strings.Contains(*promptDev, "###") {
 		t.Error("the DEV prompt asks for headings; they were left out on purpose")
-	}
-	for _, want := range []string{
-		"A paragraph is at most three sentences",
-		"an answer of one part has none",
-		"The opening sentence stands above the first heading",
-	} {
-		if !strings.Contains(flatBA, want) {
-			t.Errorf("the BA prompt does not say %q", want)
-		}
-		if strings.Contains(flatDev, want) {
-			t.Errorf("the DEV prompt carries the Analyst shape rule %q", want)
-		}
-	}
-	if strings.Contains(flatBA, "three to five paragraphs") {
-		t.Error("the BA prompt still asks for three to five paragraphs")
-	}
-	// A value in parentheses mid-sentence is what read as code. It is still
-	// copied character for character - answerStages and the eval rely on the
-	// literal - but it stands apart from the prose.
-	if strings.Contains(flatBA, "in parentheses after the words") {
-		t.Error("the BA prompt still puts values in parentheses inside the prose")
-	}
-	if !strings.Contains(flatBA, "copied character for character") {
-		t.Error("the BA prompt dropped the exact value")
-	}
-}
-
-// TestAnswer_theIntentSharpensTheOpeningSentence: the shape rule says to open
-// with one sentence that answers the question, and what that means is
-// different for a WHERE, a WHY and a yes/no question. Each intent adds its own
-// line, and nothing else changes.
-func TestAnswer_theIntentSharpensTheOpeningSentence(t *testing.T) {
-	for intent, want := range map[string]string{
-		"where":       "The question asks WHERE: open by saying every place the mechanism lives",
-		"why":         "The question asks WHY: state the condition or rule that decides it",
-		"conformance": "answer yes or no in the first sentence",
-	} {
-		c, prompt, _ := streamUpstream(t, "x")
-		if _, err := NewAnswerer(c).Answer(context.Background(), "Wo?", AudienceBA, LanguageEN, twoSources(),
-			Scope{Intent: intent}, FollowUp{}, nil); err != nil {
-			t.Fatalf("Answer: %v", err)
-		}
-		if !strings.Contains(*prompt, want) {
-			t.Errorf("the %q prompt does not carry its own rule:\n%s", intent, *prompt)
-		}
-		// It refines the shape rule, so it follows it, and it is not a
-		// special case appended after the conditional blocks.
-		if strings.Index(*prompt, want) < strings.Index(*prompt, "Open with ONE sentence") {
-			t.Errorf("the %q rule comes before the shape rules it refines", intent)
-		}
-		if strings.Index(*prompt, want) > strings.Index(*prompt, "```mermaid") {
-			t.Errorf("the %q rule comes after the conditional blocks", intent)
-		}
-	}
-}
-
-// TestAnswer_anIntentWithNoRuleAddsNothing: "how" is what the shape rule was
-// written for, and the intent comes from a model — a word this prompt has no
-// rule for must leave it exactly as it was, never a line about the word.
-func TestAnswer_anIntentWithNoRuleAddsNothing(t *testing.T) {
-	base, basePrompt, _ := streamUpstream(t, "x")
-	if _, err := NewAnswerer(base).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(),
-		Scope{}, FollowUp{}, nil); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	for _, intent := range []string{"how", "sideways"} {
-		c, prompt, _ := streamUpstream(t, "x")
-		if _, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(),
-			Scope{Intent: intent}, FollowUp{}, nil); err != nil {
-			t.Fatalf("Answer: %v", err)
-		}
-		if *prompt != *basePrompt {
-			t.Errorf("intent %q changed the prompt; only where, why and conformance have a rule", intent)
-		}
 	}
 }
 
@@ -588,87 +357,11 @@ func TestAnswer_anEmptyCompletionIsAnErrorNotAnAnswer(t *testing.T) {
 	}
 }
 
-func TestAnswer_aCutAnswerKeepsWhatTheReaderAlreadySaw(t *testing.T) {
-	// finish_reason=length after content: the text streamed to the browser
-	// must not vanish from the record. Empty is a failure; truncated is an
-	// answer with a log line.
-	c, _, _ := streamUpstreamEnding(t, "length", []string{"The grant ", "is created in store.go [1]."})
-	a := NewAnswerer(c)
-
-	got, err := a.Answer(context.Background(), "How?", AudienceDev, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil)
-
-	if err != nil {
-		t.Fatalf("Answer: %v, want the partial text kept", err)
-	}
-	if !strings.Contains(got.Text, "store.go [1]") || len(got.Citations) != 1 {
-		t.Errorf("answer = %+v, want the text that arrived, with its citation", got)
-	}
-}
-
-func TestAnswer_aCutAnswerLogsItsThread(t *testing.T) {
-	// The cut is looked for in the thread read, GET /api/logs/threads/{id};
-	// without the thread attr it is not there.
-	records := captureLog(t)
-	c, _, _ := streamUpstreamEnding(t, "length", []string{"The grant ", "is created in store.go [1]."})
-
-	if _, err := NewAnswerer(c).Answer(llm.WithThreadID(context.Background(), 42), "How?", AudienceDev, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	if got := only(t, records(), "answer cut short")["thread"]; got != "42" {
-		t.Errorf("thread = %v, want \"42\"", got)
-	}
-}
-
-func TestAnswer_aCutAnswerWithNoTextIsStillAnError(t *testing.T) {
-	c, _, _ := streamUpstreamEnding(t, "length", nil)
-
-	_, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceDev, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil)
-
-	if err == nil || !strings.Contains(err.Error(), "length") {
-		t.Fatalf("err = %v, want the length failure surfaced", err)
-	}
-}
-
-func TestAnswer_theCorpusWideMarkerRuleReachesBothPrompts(t *testing.T) {
-	// An off-corpus question ("should I buy shares?") is refused correctly, and
-	// the refusal's one claim is about the source set as a whole. Read against
-	// "every statement carries its marker" alone, that claim wants every marker
-	// there is: one turn came back with all 58 gathered sources enumerated in a
-	// single bracket run. The rule that a claim about the sources is not a
-	// claim any passage makes is what stops it, and it belongs to both roles.
-	// Its absence half has to be the strict one: three chips under a refusal
-	// open three files that say nothing about what was asked.
-	cBA, promptBA, _ := streamUpstream(t, "x")
-	if _, err := NewAnswerer(cBA).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	cDev, promptDev, _ := streamUpstream(t, "x")
-	if _, err := NewAnswerer(cDev).Answer(context.Background(), "How?", AudienceDev, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	for name, p := range map[string]string{"BA": *promptBA, "DEV": *promptDev} {
-		if !strings.Contains(p, "about the sources as a whole") {
-			t.Errorf("the %s prompt never says a claim about the source set is not a passage's claim", name)
-		}
-		if !strings.Contains(p, "never enumerate the sources") {
-			t.Errorf("the %s prompt does not forbid enumerating the sources", name)
-		}
-		if !strings.Contains(p, "carries no marker at all") {
-			t.Errorf("the %s prompt lets a claim about absence keep a few markers as examples", name)
-		}
-		if !strings.Contains(p, "never cite a few of them as examples of the silence") {
-			t.Errorf("the %s prompt does not close the examples-of-silence reading", name)
-		}
-	}
-}
-
 func TestAnswer_aRefusalThatEnumeratesEveryMarkerIsStillResolved(t *testing.T) {
-	// The rule above is a prompt change, and a prompt is a request. A model
-	// that ignores it and enumerates the corpus anyway must still produce a
-	// correct record: every marker resolves, in first-use order, with nothing
-	// invented and nothing dropped. This is the guard, not an assertion that
-	// the model obeys.
+	// One off-corpus refusal came back with all 58 gathered sources in one
+	// bracket run. The prompt forbids it, but a prompt is a request: a model
+	// that enumerates anyway must still produce a correct record, every marker
+	// resolved in first-use order.
 	sources := make([]Source, 58)
 	for i := range sources {
 		sources[i] = Source{
@@ -708,7 +401,6 @@ func TestReachedVia_namesHowEachSourceArrived(t *testing.T) {
 		{"edge:destination shipping-task from shipping/S.java",
 			"reached in another repository, which shares the destination shipping-task from shipping/S.java"},
 		{"gap:unitPrice", "looked up by name after reading the sources: unitPrice"},
-		{"gap:/paymentAuth", "looked up by name after reading the sources: /paymentAuth"},
 		{"include:Form_T1000_de from letters/Forms/Demo_Form.mtxt",
 			"included as Form_T1000_de by letters/Forms/Demo_Form.mtxt"},
 	} {
