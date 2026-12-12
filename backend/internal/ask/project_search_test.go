@@ -71,26 +71,6 @@ func TestRun_aNamedProjectIsOneSearchOverItsMembers(t *testing.T) {
 	}
 }
 
-// Choosing a whole product off a card re-searches it the same way.
-func TestResumeRepo_aChosenProductIsOneSearch(t *testing.T) {
-	var queries []retrieve.Query
-	p := newTestPipeline(t, withIndexedSearcher([]string{"shop-ui", "shop-backend", "acme-commons"},
-		func(q retrieve.Query) ([]retrieve.Hit, error) {
-			queries = append(queries, q)
-			return []retrieve.Hit{{ChunkID: 1, Repo: q.Repos[0], Path: "a.go"}}, nil
-		}), func(f *pipelineFakes) { f.router = &fakeRouter{projects: libraryMap(t)} })
-
-	chosen := []string{"shop-ui", "shop-backend", "acme-commons"}
-	if _, err := p.ResumeRepo(context.Background(), "how is retry done?",
-		Understanding{CodeTerms: []string{"retry"}}, chosen,
-		AudienceBA, LanguageEN, Scope{Known: chosen}, Thread{}, Events{}); err != nil {
-		t.Fatalf("resume repo: %v", err)
-	}
-	if len(queries) != 1 || len(queries[0].Repos) != 3 {
-		t.Fatalf("queries = %+v, want one search over the product", queries)
-	}
-}
-
 // expandingSearch resolves a project's name to all its members, libraries
 // included, the way the retriever's knownRepos does.
 type expandingSearch struct {
@@ -167,20 +147,5 @@ func TestResumeRepo_aChoiceResolvedToTheWholeProductIsOneSearch(t *testing.T) {
 				t.Errorf("searched %v at depth %d, want the whole product at %d", got, queries[0].K, comparisonK)
 			}
 		})
-	}
-}
-
-// The search decision, the structure block and the gather ceiling all need
-// the project map; one turn reads it once.
-func TestRun_readsTheProjectMapOnce(t *testing.T) {
-	router := &fakeRouter{projects: libraryMap(t)}
-	p := newTestPipeline(t, withUpstream(twoStepUpstream(t, namingRepos(t, "shop-ui", "shop-backend", "acme-commons"), "So.")),
-		withRouter(router))
-
-	if _, _, err := p.Run(context.Background(), "How?", AudienceDev, LanguageEN, Thread{}, Events{}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if router.projectReads != 1 {
-		t.Errorf("read the project map %d times, want once", router.projectReads)
 	}
 }

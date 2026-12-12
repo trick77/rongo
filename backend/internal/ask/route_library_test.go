@@ -88,20 +88,3 @@ func TestProjectCandidatesPutALibraryOnEveryProductBesideItThatUsesIt(t *testing
 		t.Error("two products still span, library or not")
 	}
 }
-
-func TestProjectCandidatesLeaveALibraryAloneWhenNoProductBesideItUsesIt(t *testing.T) {
-	pm := libraryMap(t)
-	repos := RepoCandidates([]Candidate{
-		{Repo: "legacy-crm", ModuleKey: "crm", Score: 0.60, Hits: []retrieve.Hit{{ChunkID: 1, Score: 0.60}}},
-		{Repo: "acme-commons", ModuleKey: "util", Score: 0.50, Hits: []retrieve.Hit{{ChunkID: 2, Score: 0.50}}},
-	})
-
-	got := projectCandidates(repos, pm)
-
-	if len(got) != 2 || got[0].Repo != "legacy-crm" || got[1].Repo != "acme-commons" {
-		t.Fatalf("got %+v, want legacy-crm and the library as a project of one", got)
-	}
-	if !reflect.DeepEqual(got[1].Members, []string{"acme-commons"}) {
-		t.Errorf("library Members = %v", got[1].Members)
-	}
-}

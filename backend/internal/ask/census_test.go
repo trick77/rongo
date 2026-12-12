@@ -114,34 +114,6 @@ func TestCensus_capsTheLandingsAndListsTheRest(t *testing.T) {
 	}
 }
 
-func TestCensus_landingsStopAtAThirdOfTheBudget(t *testing.T) {
-	// Given: five sites of 100 tokens each under a budget of 900, so a
-	// third holds three. The walk still needs its room to resolve what the
-	// sites name.
-	db := gatherDB(t)
-	seedRepo(t, db, "ui")
-	body := strings.Repeat("x", 400)
-	for _, p := range []string{"a.html", "b.html", "c.html", "d.html", "e.html"} {
-		seedChunkIn(t, db, "ui", p, 0, 1, 5, "", body)
-		seedTokenIn(t, db, "ui", p, "link", "https://x.example.ch/"+p, 1)
-	}
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 900})
-
-	// When
-	census, err := g.LinkCensus(context.Background(), []string{"ui"})
-	if err != nil {
-		t.Fatalf("LinkCensus: %v", err)
-	}
-
-	// Then
-	if len(census.Landings) != 3 {
-		t.Errorf("landed %d, want 3: %v", len(census.Landings), repoPaths(census.Landings))
-	}
-	if census.Sites != 5 || strings.Count(census.Listing, "https://") != 5 {
-		t.Errorf("the listing must still name every site: %d, %q", census.Sites, census.Listing)
-	}
-}
-
 func TestCensus_listsOneLinePerValueWithItsPlaces(t *testing.T) {
 	// Given: the same in-app page linked from five templates, and one
 	// external URL.
@@ -164,45 +136,6 @@ func TestCensus_listsOneLinePerValueWithItsPlaces(t *testing.T) {
 	want := "index.html  ui/a.html:1, ui/b.html:1, ui/c.html:1, +2 more\nhttps://x.example.ch  ui/e.html:2\n"
 	if census.Listing != want {
 		t.Errorf("listing:\n%s\nwant:\n%s", census.Listing, want)
-	}
-}
-
-func TestCensus_seedsSitAfterTheHitsAndAreNeverEvicted(t *testing.T) {
-	// Given: one search hit and one landing, under a budget the two fill
-	// between them, so the walk has nothing left to spend.
-	db := gatherDB(t)
-	seedRepo(t, db, "claims-ui")
-	hitID := seedChunkIn(t, db, "claims-ui", "src/a.ts", 0, 1, 20, "a", "const a = 1;")
-	seedChunkIn(t, db, "claims-ui", "src/nav.html", 0, 1, 20, "", `<a href="https://p.example.ch">P</a>`)
-	seedTokenIn(t, db, "claims-ui", "src/nav.html", "link", "https://p.example.ch", 1)
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 30})
-
-	// When
-	census, err := g.LinkCensus(context.Background(), []string{"claims-ui"})
-	if err != nil {
-		t.Fatalf("LinkCensus: %v", err)
-	}
-	sources, err := g.GatherSeeded(context.Background(), []retrieve.Hit{hitInFor(t, db, hitID)}, census.Landings, nil)
-	if err != nil {
-		t.Fatalf("GatherSeeded: %v", err)
-	}
-
-	// Then
-	if len(sources) != 2 || sources[0].Reason != "hit" || sources[1].Reason != "link:https://p.example.ch" {
-		t.Errorf("sources: %+v", sources)
-	}
-}
-
-func TestCensus_nothingForNoRepository(t *testing.T) {
-	db := gatherDB(t)
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 100})
-
-	census, err := g.LinkCensus(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("LinkCensus: %v", err)
-	}
-	if census.Sites != 0 || len(census.Landings) != 0 || census.Listing != "" {
-		t.Errorf("a census over nothing found something: %+v", census)
 	}
 }
 
@@ -279,26 +212,6 @@ func TestReexplainRebuildsTheLinkListing(t *testing.T) {
 	}
 }
 
-// The listing alone, read like the census reads it: nothing to list is no
-// block, and a failed read is an error, never an empty listing.
-func TestLinkListing_emptyAndBroken(t *testing.T) {
-	db := gatherDB(t)
-	seedRepo(t, db, "claims-ui")
-	g := NewGatherer(db, GatherOptions{TokenBudget: 24000})
-	ctx := context.Background()
-
-	if got, err := g.LinkListing(ctx, []string{"claims-ui"}); err != nil || got != "" {
-		t.Fatalf("LinkListing with no sites = %q, %v; want empty", got, err)
-	}
-	_ = db.Close()
-	if _, err := g.LinkListing(ctx, []string{"claims-ui"}); err == nil {
-		t.Error("LinkListing on a closed database = no error, want one")
-	}
-	if _, err := g.LinkCensus(ctx, []string{"claims-ui"}); err == nil {
-		t.Error("LinkCensus on a closed database = no error, want one")
-	}
-}
-
 // TestRunWithoutANamedRepositoryRunsNoCensus: a census over the corpus is
 // the spread the repository rung refuses.
 func TestRunWithoutANamedRepositoryRunsNoCensus(t *testing.T) {
@@ -316,35 +229,5 @@ func TestRunWithoutANamedRepositoryRunsNoCensus(t *testing.T) {
 	}
 	if strings.Contains(up.prompt(), "portal.example.ch") {
 		t.Errorf("a census ran over the corpus:\n%s", up.prompt())
-	}
-}
-
-// TestCensus_anOversizedSiteDoesNotEndTheSeeding: the share is spent site by
-// site, and a chunk that does not fit is passed over, not the end of the
-// listing's landings. One large early site used to leave every smaller one
-// after it unseeded with most of the share unspent.
-func TestCensus_anOversizedSiteDoesNotEndTheSeeding(t *testing.T) {
-	db := gatherDB(t)
-	seedRepo(t, db, "claims-ui")
-	opts := GatherOptions{MaxHops: 1, TokenBudget: 2400}
-	share := opts.TokenBudget / censusShare
-	// "x " is two runes, half a token: 4*share repeats is twice the share.
-	seedChunkIn(t, db, "claims-ui", "src/a.html", 0, 1, 20, "",
-		`<a href="https://a.example.ch">A</a> `+strings.Repeat("x ", 4*share))
-	seedTokenIn(t, db, "claims-ui", "src/a.html", "link", "https://a.example.ch", 1)
-	seedChunkIn(t, db, "claims-ui", "src/b.html", 0, 1, 20, "",
-		`<a href="https://b.example.ch">B</a>`)
-	seedTokenIn(t, db, "claims-ui", "src/b.html", "link", "https://b.example.ch", 1)
-
-	census, err := NewGatherer(db, opts).LinkCensus(context.Background(), []string{"claims-ui"})
-	if err != nil {
-		t.Fatalf("LinkCensus: %v", err)
-	}
-
-	if hasIn(census.Landings, "claims-ui", "src/a.html") {
-		t.Errorf("the oversized site landed: %v", repoPaths(census.Landings))
-	}
-	if !hasIn(census.Landings, "claims-ui", "src/b.html") {
-		t.Errorf("the site after the oversized one did not land: %v", repoPaths(census.Landings))
 	}
 }

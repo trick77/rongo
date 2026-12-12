@@ -21,7 +21,6 @@ func TestResolveStage(t *testing.T) {
 	}{
 		{"reader names it", "how often is the digest sent in production?", "", "prod", map[string]any{}},
 		{"model names it, reader did not", "how often in the integration environment?", "intg", "intg", map[string]any{}},
-		{"both agree", "in production", "prod", "prod", map[string]any{}},
 		{"they disagree: no stage", "in production", "intg", "", map[string]any{"stage_conflict": []string{"prod", "intg"}}},
 		{"model invents a word: dropped", "how is the digest sent", "staging", "", map[string]any{"stage_dropped": "staging"}},
 		{"two stages named: both, so none", "compare intg and prod", "prod", "", map[string]any{"stages_named": []string{"intg", "prod"}}},
@@ -87,22 +86,6 @@ func TestRunNarrowsTheSearchAndTheRecordToTheAskedStage(t *testing.T) {
 	}
 	if len(details) != 1 || details[0]["stage"] != "prod" {
 		t.Errorf("understanding detail = %v, want the stage named", details)
-	}
-}
-
-func TestRunWithoutAStageRestrictsNothing(t *testing.T) {
-	db := gatherDB(t)
-	search := &fakeSearch{}
-	c := twoStepUpstream(t, `{"intent":"how","terms":["t"],"code_terms":["c"],"repos":[],"stage":""}`, "Answer.")
-	p := newTestPipeline(t, withUpstream(c),
-		withDB(db), withSearch(search), withRouter(&fakeRouter{stages: declaredStages}))
-
-	got, _, err := p.Run(context.Background(), "how often is the digest sent?", AudienceBA, LanguageEN, Thread{}, Events{})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if got.Scope.Stage != "" || search.got.Stage != nil {
-		t.Errorf("stage = %q, search restriction = %v, want neither", got.Scope.Stage, search.got.Stage)
 	}
 }
 

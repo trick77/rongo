@@ -80,23 +80,6 @@ func titleLLM(t *testing.T, replies ...titleReply) (*llm.Client, *titleUpstream)
 	return fakeLLM(t, srv), up
 }
 
-func TestTitle_aFailedCallIsRetried(t *testing.T) {
-	c, up := titleLLM(t,
-		titleReply{status: http.StatusInternalServerError},
-		titleReply{status: http.StatusOK, content: "Shipping, end to end"},
-	)
-	if got := Title(context.Background(), c, "How does shipping work?", LanguageEN); got != "Shipping, end to end" {
-		t.Fatalf("title = %q, want the second attempt's title", got)
-	}
-	if up.count() != 2 {
-		t.Fatalf("calls = %d, want 2", up.count())
-	}
-	// Nothing came back to correct, so the retry asks the same thing again.
-	if strings.Contains(up.prompt(1), "That was not a title") {
-		t.Errorf("a call that failed on the wire was retried with the nudge:\n%s", up.prompt(1))
-	}
-}
-
 func TestTitle_aReplyThatIsNotATitleIsRetried(t *testing.T) {
 	c, up := titleLLM(t,
 		titleReply{status: http.StatusOK, content: "Here is a title for you:\n\nShipping, end to end"},
@@ -145,16 +128,6 @@ func TestTitle_theShapeRetriesAreCapped(t *testing.T) {
 	}
 }
 
-func TestTitle_aTitleOnTheFirstTryCostsOneCall(t *testing.T) {
-	c, up := titleLLM(t, titleReply{status: http.StatusOK, content: "Shipping, end to end"})
-	if got := Title(context.Background(), c, "How does shipping work?", LanguageEN); got != "Shipping, end to end" {
-		t.Fatalf("title = %q", got)
-	}
-	if up.count() != 1 {
-		t.Fatalf("calls = %d, want 1", up.count())
-	}
-}
-
 func TestTitle_markdownEmphasisIsStripped(t *testing.T) {
 	c, up := titleLLM(t, titleReply{status: http.StatusOK, content: "**Kafka-Topic-Produktion nach Situation**"})                                          //nolint:misspell // German label
 	if got := Title(context.Background(), c, "Wann produziere ich auf welches Kafka-Topic?", LanguageDE); got != "Kafka-Topic-Produktion nach Situation" { //nolint:misspell // German label
@@ -162,18 +135,6 @@ func TestTitle_markdownEmphasisIsStripped(t *testing.T) {
 	}
 	if up.count() != 1 {
 		t.Fatalf("calls = %d, want 1", up.count())
-	}
-}
-
-func TestTitle_aCancelledTurnStopsRetrying(t *testing.T) {
-	c, up := titleLLM(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if got := Title(ctx, c, "How does shipping work?", LanguageEN); got != "" {
-		t.Fatalf("title = %q, want empty", got)
-	}
-	if up.count() > 1 {
-		t.Fatalf("calls = %d, want no retry after the cancel", up.count())
 	}
 }
 

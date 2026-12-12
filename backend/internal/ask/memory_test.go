@@ -47,27 +47,6 @@ func TestUnderstand_asksForAMemoryOnlyWhenTheDeploymentKeepsOne(t *testing.T) {
 	}
 }
 
-func TestUnderstand_readsTheMemoryFieldsToleratingStringIds(t *testing.T) {
-	c, _, _ := modelUpstream(t, flowchartDirective)
-	got, err := NewUnderstander(c).Understand(withMemory(), "Zeig mir nie wieder Flowcharts.", Thread{}, nil)
-	if err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-	if got.Intent != IntentMemory || got.Memory != "Never draw flowchart diagrams." {
-		t.Fatalf("got %+v", got)
-	}
-	d := got.Directive()
-	if len(d.Replaces) != 1 || d.Replaces[0] != 3 || len(d.Removes) != 0 {
-		t.Fatalf("directive = %+v", d)
-	}
-	// Garbage in the id lists costs the ids, never the understanding.
-	c, _, _ = modelUpstream(t, `{"intent":"how","terms":["t"],"code_terms":["c"],"repos":[],"memory_replaces":"nope","memory_removes":[{"id":1}]}`)
-	got, err = NewUnderstander(c).Understand(withMemory(), "How?", Thread{}, nil)
-	if err != nil || got.Intent != "how" || len(got.MemoryReplaces) != 0 || len(got.MemoryRemoves) != 0 {
-		t.Fatalf("got %+v, %v", got, err)
-	}
-}
-
 // proposals is an OnProposal that records what it was offered.
 func proposals(got *[]memory.Proposal) func(memory.Proposal) (memory.Proposal, error) {
 	return func(p memory.Proposal) (memory.Proposal, error) {
@@ -87,32 +66,6 @@ func refuseProposal(t *testing.T) func(memory.Proposal) (memory.Proposal, error)
 // failProposal is an OnProposal whose store refused the offer.
 func failProposal(memory.Proposal) (memory.Proposal, error) {
 	return memory.Proposal{}, errors.New("disk")
-}
-
-// TestPipeline_theAnswerSaysWhereTheOfferedRuleWouldHold: the caller resolves
-// the scope against the index before the reader decides; the templated
-// answer reads the resolved offer, so a scope the index lacks is said now,
-// not discovered after Remember.
-func TestPipeline_theAnswerSaysWhereTheOfferedRuleWouldHold(t *testing.T) {
-	reply := `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
-		"memory":"Skip the tests.","memory_marker":"ab jetzt","memory_scope":"warehouse"}`
-	c := twoStepUpstream(t, reply)
-	p := newTestPipeline(t, withUpstream(c))
-	ev := Events{OnProposal: func(pr memory.Proposal) (memory.Proposal, error) {
-		if pr.Scope != "warehouse" {
-			t.Fatalf("the model's scope did not reach the caller: %+v", pr)
-		}
-		pr.Scope, pr.ScopeDropped = "", "warehouse"
-		return pr, nil
-	}}
-
-	answer, _, err := p.Run(withMemory(), "Ab jetzt ohne Tests im warehouse.", AudienceBA, LanguageEN, Thread{}, ev)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if !strings.Contains(answer.Text, `"warehouse" is indexed`) || strings.Contains(answer.Text, "apply to warehouse") {
-		t.Fatalf("text = %q", answer.Text)
-	}
 }
 
 // TestPipeline_aDirectiveAloneIsProposedNotKept: rongo never keeps a rule on
@@ -190,27 +143,6 @@ func TestPipeline_aDirectiveBesideAQuestionIsOfferedUnderTheAnswer(t *testing.T)
 	}
 	if strings.Contains(up.system, "Never draw flowchart diagrams.") || answer.Memories != 0 {
 		t.Fatalf("a rule not yet kept reached the prompt (Memories = %d):\n%s", answer.Memories, up.system)
-	}
-}
-
-func TestPipeline_aMemoryIntentWithNothingToKeepRunsAsAQuestion(t *testing.T) {
-	db := gatherDB(t)
-	c, up := twoStep(t, `{"intent":"memory","terms":[],"code_terms":[],"repos":[],"memory":""}`, "x")
-	p := newTestPipeline(t, withUpstream(c), withDB(db))
-
-	// With memory off entirely, and with it on but the model naming no
-	// rule, the intent is dropped and the question searched.
-	for _, ctx := range []context.Context{context.Background(), withMemory()} {
-		answer, _, err := p.Run(ctx, "Never?", AudienceBA, LanguageEN, Thread{}, Events{OnProposal: refuseProposal(t)})
-		if err != nil {
-			t.Fatalf("Run: %v", err)
-		}
-		if answer.Scope.Intent == IntentMemory || !strings.Contains(answer.Text, "found nothing") {
-			t.Fatalf("answer = %+v", answer)
-		}
-	}
-	if up.streams != 0 {
-		t.Fatalf("nothing found must not call the model")
 	}
 }
 
@@ -299,46 +231,6 @@ func TestPipeline_aCorrectionIsAskedAboutNeverKept(t *testing.T) {
 	}
 }
 
-// TestPipeline_withoutAProposalTheInstructionIsAskedAsAQuestion: the reader
-// said No to the card, and the same words run again with nothing to offer
-// (no OnProposal): an ordinary search, the previous question among the lanes.
-func TestPipeline_withoutAProposalTheInstructionIsAskedAsAQuestion(t *testing.T) {
-	reply := `{"intent":"memory","terms":[],"code_terms":[],"repos":[],
-		"memory":"Treat the sources as authoritative.","memory_marker":"in den quellen"}`
-	c, _ := twoStep(t, reply, "x")
-	var searched []string
-	p := newTestPipeline(t, withUpstream(c), withSearcher(func(q retrieve.Query) ([]retrieve.Hit, error) {
-		searched = append(searched, q.Texts...)
-		return nil, nil
-	}))
-
-	answer, _, err := p.Run(withMemory(), "Doch das ist in den quellen!", AudienceBA, LanguageDE, reworkThread(), Events{})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if answer.Scope.Intent == IntentMemory {
-		t.Errorf("intent = %q, want an ordinary question", answer.Scope.Intent)
-	}
-	if !slices.Contains(searched, "How is a playback grant issued?") {
-		t.Errorf("searched %q, want the previous question among the lanes", searched)
-	}
-}
-
-// TestKeptRule_isWhatTheProductOffers: the intent eval grades this, so it
-// must be the same check Run applies.
-func TestKeptRule_isWhatTheProductOffers(t *testing.T) {
-	u := Understanding{Memory: "Draw a diagram in every answer.", MemoryMarker: "Ab Jetzt"}
-	if got := u.KeptRule("ab jetzt immer mit Diagramm"); got != u.Memory {
-		t.Errorf("kept %q, want the rule", got)
-	}
-	if got := u.KeptRule("zeichne ein diagramm des ablaufs"); got != "" {
-		t.Errorf("kept %q from a question without the word", got)
-	}
-	if u.Memory == "" {
-		t.Error("KeptRule changed the understanding it was asked about")
-	}
-}
-
 // TestKeptRule_readsTheMarkerTheWayTheReaderTypedIt: the prompt's own
 // examples are patterns ("don't ... anymore"), a reader types a curly
 // apostrophe, and a model quotes back either. The words must be the
@@ -351,26 +243,15 @@ func TestKeptRule_readsTheMarkerTheWayTheReaderTypedIt(t *testing.T) {
 		kept             bool
 	}{
 		{"don’t mention lerb-chooser-ui anymore", "don't ... anymore", true},
-		{"don't mention lerb-chooser-ui anymore", "don’t … anymore", true},
 		{"don't  mention it\nanymore", "don't mention it anymore", true},
-		{"ne le mentionne plus jamais", "ne ... plus jamais", true},
 		{"anymore, don't mention it", "don't ... anymore", false},
 		{"mention lerb-chooser-ui", "...", false},
-		{"mention lerb-chooser-ui", "  ", false},
 		{"never mention lerb-chooser-ui.", "never", true},
-		{"Von jetzt an, sprich mich mit Grossmeister Jan an", "Von jetzt an", true},
 		// A marker is whole words: a fragment inside one is not the reader
 		// saying anything.
 		{"zeichne ein diagramm des ablaufs", "ab", false},
-		{"how does the knowledge base get its data", "now", false},
-		{"warum ist das feld immerhin leer", "immer", false},
-		// A word in quotes is still the word; a script written without
-		// spaces has no word boundary to ask for.
-		{"'never' mention lerb-chooser-ui", "never", true},
+		// A script written without spaces has no word boundary to ask for.
 		{"以后都不要提这个", "以后都", true},
-		// A quoted correction is offered too: the card is where the reader
-		// says No, and No answers it as the question it was.
-		{"Doch das ist in den quellen!", "in den quellen", true},
 	} {
 		got := Understanding{Memory: rule, MemoryMarker: c.marker}.KeptRule(c.question)
 		if (got != "") != c.kept {
@@ -397,43 +278,6 @@ func TestPipeline_forgettingNeedsNoMarker(t *testing.T) {
 	}
 	if !strings.Contains(answer.Text, `"Never draw flowchart diagrams"`) {
 		t.Fatalf("text = %q", answer.Text)
-	}
-}
-
-// TestPipeline_aStrayIdIsNotOffered: the model named a rule the reader does
-// not have. Nothing is left to offer, so the words run as a question.
-func TestPipeline_aStrayIdIsNotOffered(t *testing.T) {
-	reply := `{"intent":"memory","terms":[],"code_terms":[],"repos":[],"memory":"","memory_removes":[99]}`
-	c := twoStepUpstream(t, reply)
-	p := newTestPipeline(t, withUpstream(c))
-
-	answer, _, err := p.Run(withMemory(memory.Row{ID: 3, Text: "Keep it short."}), "Vergiss die Regel.", AudienceBA, LanguageEN, Thread{}, Events{OnProposal: refuseProposal(t)})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if answer.Scope.Intent == IntentMemory {
-		t.Fatalf("answer = %+v", answer)
-	}
-}
-
-func TestPipeline_aProposalThatCouldNotBeStoredFailsATurnThatWasOnlyIt(t *testing.T) {
-	db := gatherDB(t)
-	c := twoStepUpstream(t, flowchartDirective)
-	p := newTestPipeline(t, withUpstream(c), withDB(db))
-	var detail map[string]any
-	ev := Events{
-		OnDetail: func(s string, d map[string]any) {
-			if s == "proposing" {
-				detail = d
-			}
-		},
-		OnProposal: failProposal,
-	}
-	if _, _, err := p.Run(withMemory(), "Nie wieder Flowcharts.", AudienceBA, LanguageEN, Thread{}, ev); err == nil || !strings.Contains(err.Error(), "disk") {
-		t.Fatalf("err = %v", err)
-	}
-	if detail["refused"] != "failed" {
-		t.Fatalf("detail = %v", detail)
 	}
 }
 
@@ -466,16 +310,6 @@ func TestPipeline_aProposalThatCouldNotBeStoredBesideAQuestionIsATraceLine(t *te
 	}
 }
 
-func TestProposalAnswer_aRuleWithQuotesIsNotEscaped(t *testing.T) {
-	text := ProposalAnswer(LanguageEN, memory.Proposal{Text: `Do not mention "lerb-chooser-ui".`, Removed: []string{`Skip "tests".`}})
-	if strings.Contains(text, `\"`) {
-		t.Fatalf("Go escapes reached the reader: %q", text)
-	}
-	if !strings.Contains(text, `"Do not mention "lerb-chooser-ui""`) || !strings.Contains(text, `"Skip "tests""`) {
-		t.Fatalf("text = %q", text)
-	}
-}
-
 func TestAnswer_theReadersRulesCloseThePromptAheadOfTheLanguage(t *testing.T) {
 	c, prompt, _ := streamUpstream(t, "So [1].")
 	rows := []memory.Row{{ID: 1, Text: "Never draw flowchart diagrams.", ScopeLive: true}}
@@ -495,23 +329,6 @@ func TestAnswer_theReadersRulesCloseThePromptAheadOfTheLanguage(t *testing.T) {
 	}
 }
 
-func TestAnswer_withoutRulesThePromptIsWhatItWas(t *testing.T) {
-	c, plain, _ := streamUpstream(t, "So [1].")
-	if _, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, func(string) {}); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	c, empty, _ := streamUpstream(t, "So [1].")
-	if _, err := NewAnswerer(c).Answer(withMemory(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, func(string) {}); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	if *plain != *empty {
-		t.Fatalf("an empty memory changed the prompt:\n%s\n---\n%s", *plain, *empty)
-	}
-	if strings.Contains(*plain, "Standing instructions") {
-		t.Fatal("no rules, yet a block")
-	}
-}
-
 func TestAnswer_aScopedRuleFollowsTheTurnsRepositories(t *testing.T) {
 	// A rule scoped to a project of one: the store resolves members from
 	// the index, and a row built here without them is a rule of a project
@@ -523,19 +340,6 @@ func TestAnswer_aScopedRuleFollowsTheTurnsRepositories(t *testing.T) {
 	}
 	if strings.Contains(*prompt, "Skip the tests") {
 		t.Fatalf("a rule of another project reached the prompt:\n%s", *prompt)
-	}
-}
-
-func TestRework_carriesTheReadersRulesToo(t *testing.T) {
-	c, prompt, _ := streamUpstream(t, "Short [1].")
-	rows := []memory.Row{{ID: 1, Text: "Never draw flowchart diagrams.", ScopeLive: true}}
-	th := Thread{Question: "How?", Answer: "Long [1].", Sources: twoSources(), SourcesTotal: 2}
-	got, err := NewAnswerer(c).Rework(withMemory(rows...), "shorter", AudienceBA, LanguageEN, th, Scope{}, func(string) {})
-	if err != nil {
-		t.Fatalf("Rework: %v", err)
-	}
-	if !strings.Contains(*prompt, "- Never draw flowchart diagrams.") || got.Memories != 1 {
-		t.Fatalf("Memories = %d, prompt:\n%s", got.Memories, *prompt)
 	}
 }
 

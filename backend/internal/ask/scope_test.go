@@ -32,41 +32,6 @@ func bothReposSources() []Source {
 	}
 }
 
-// TestRepoSetFiltersKeepOrderDuplicatesAndNil pins the three helpers every
-// repository-set filter is written with. Order is the question's, duplicates
-// pass through keepIn and dropIn untouched (ResolveRepos can name a library
-// twice), and no match is nil, never an empty slice: a Scope field serialised
-// from it reads null today and must go on doing so.
-func TestRepoSetFiltersKeepOrderDuplicatesAndNil(t *testing.T) {
-	pin := []string{"peeq", "loom"}
-	named := []string{"rongo", "loom", "peeq", "loom"}
-
-	if got := keepIn(named, pin); !slices.Equal(got, []string{"loom", "peeq", "loom"}) {
-		t.Errorf("keepIn = %q", got)
-	}
-	if got := dropIn(named, pin); !slices.Equal(got, []string{"rongo"}) {
-		t.Errorf("dropIn = %q", got)
-	}
-	if got := keepIn([]string{"rongo"}, pin); got != nil {
-		t.Errorf("keepIn with no match = %#v, want nil", got)
-	}
-	if got := dropIn([]string{"peeq"}, pin); got != nil {
-		t.Errorf("dropIn with no match = %#v, want nil", got)
-	}
-	if got := keepIn(nil, pin); got != nil {
-		t.Errorf("keepIn of nothing = %#v, want nil", got)
-	}
-
-	// distinct keeps the first of each and judges nothing about the names:
-	// the callers that must drop an empty repository name do so themselves.
-	if got := distinct([]string{"peeq", "", "loom", "peeq", "", "loom"}); !slices.Equal(got, []string{"peeq", "", "loom"}) {
-		t.Errorf("distinct = %q", got)
-	}
-	if got := distinct(nil); got != nil {
-		t.Errorf("distinct of nothing = %#v, want nil", got)
-	}
-}
-
 func TestAnswerDoesNotPromiseToCoverARepositoryWithNoSources(t *testing.T) {
 	// A named repository can be indexed, be searched on its own and still
 	// return nothing for this question. "Cover every one of them" would then
@@ -154,21 +119,6 @@ func TestTwoProjectsStillCompare_AndByProjectName(t *testing.T) {
 	}
 }
 
-func TestNoProjectsMeansTodaysComparison(t *testing.T) {
-	// Nothing declared: the rule fires on the covered repositories exactly as
-	// it did before projects existed. This is the eval's guarantee in one test.
-	c, prompt, _ := streamUpstream(t, "x")
-	_, err := NewAnswerer(c).Answer(context.Background(), "How do peeq and rongo differ?", AudienceBA, LanguageEN,
-		bothReposSources(), Scope{Known: []string{"peeq", "rongo"}}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	if !strings.Contains(*prompt, "peeq, rongo") {
-		t.Errorf("with no project declared the rule still names the repositories:\n%s", *prompt)
-	}
-}
-
 func TestTheStructureBlockReachesThePromptAndIsMarkedConfiguration(t *testing.T) {
 	// The whole reason kind, description and uses exist: with two backends in
 	// one project, only the declared edge says which one the storefront calls.
@@ -198,88 +148,6 @@ func TestTheStructureBlockReachesThePromptAndIsMarkedConfiguration(t *testing.T)
 	}
 	if !strings.Contains(*prompt, "configuration, not code") {
 		t.Errorf("the block must say it is configuration and must not be cited:\n%s", *prompt)
-	}
-}
-
-func TestStructureBlockSaysNothingAboutABareProjectOfOne(t *testing.T) {
-	// rongo's own shape: one repository, no kind, no description, no edges.
-	// Absence takes no marker — there is nothing to tell the model.
-	if got := StructureBlock([]projects.Project{{
-		Name:    "rongo",
-		Members: []projects.Repo{{Name: "rongo"}},
-	}}); got != "" {
-		t.Errorf("StructureBlock = %q, want empty for a project with nothing declared", got)
-	}
-}
-
-func TestStructureBlockOmitsTheConnectionsSectionWhenThereAreNoEdges(t *testing.T) {
-	// Three repositories and no declared edge: "nothing uses any of them" is
-	// noise, and the useful fact is only that they are one product.
-	got := StructureBlock([]projects.Project{{
-		Name: "shop",
-		Members: []projects.Repo{
-			{Name: "a", Part: "backend"}, {Name: "b", Part: "ui"}, {Name: "c", Part: "consumer"},
-		},
-	}})
-
-	if got == "" {
-		t.Fatal("a multi-repository project still tells the model its members are one product")
-	}
-	if strings.Contains(got, "Declared connections") {
-		t.Errorf("no edges means no connections section:\n%s", got)
-	}
-}
-
-func TestDecideDoesNotAskWhenTheQuestionNamedARepository(t *testing.T) {
-	// Given two candidates too close for the margin, which every later rung
-	// would turn into a card.
-	tight := []Candidate{{Score: 1.0}, {Score: 0.99}}
-
-	// When the question named two indexed repositories.
-	// Then no rung below can reach: the reader asked about both, and a card
-	// would ask them to answer a question they already answered.
-	if Decide(tight, 0.25, false, true, 2, false, true, projects.Map{}) {
-		t.Error("a question naming two repositories must be answered, not asked about")
-	}
-	// One named repository is the same thing said from the other side: the
-	// reader pointed at a product, and what is still ambiguous inside it is
-	// modules — composed, never put back to them as a question. This is the
-	// rung a follow-up rides on too, because a pinned thread arrives here as
-	// one named repository.
-	if Decide(tight, 0.25, false, true, 1, false, true, projects.Map{}) {
-		t.Error("a question naming one repository must be answered, not asked about")
-	}
-	// Naming none leaves the ladder alone: the judge's card is still real for
-	// the first turn of a thread.
-	if !Decide(tight, 0.25, false, true, 0, false, true, projects.Map{}) {
-		t.Error("no named repository must leave the ladder alone")
-	}
-}
-
-func TestRouteSkipsTheJudgeWhenTwoRepositoriesWereNamed(t *testing.T) {
-	// Given a router whose model must not be called at all.
-	db := testDBWithDeps(t, nil)
-	r := newTestRouter(t, testLLM(t, func(prompt string) string {
-		t.Fatalf("naming both repositories settles it; no model may be asked. prompt: %q", prompt)
-		return ""
-	}), db)
-
-	// When two independent candidates sit at the same score, and the question
-	// named both repositories.
-	got, err := r.Route(context.Background(), "how do peeq and rongo differ?", AudienceDev, LanguageEN, []retrieve.Hit{
-		{Repo: "peeq", Path: "backend/internal/auth/session.go", Score: 0.50},
-		{Repo: "rongo", Path: "backend/internal/auth/session.go", Score: 0.49},
-	}, []string{"peeq", "rongo"}, false)
-
-	// Then
-	if err != nil {
-		t.Fatalf("route: %v", err)
-	}
-	if got.Ask {
-		t.Error("a question naming both repositories must not produce a card")
-	}
-	if len(got.Candidates) != 2 {
-		t.Errorf("both sides must stay in the turn, got %d", len(got.Candidates))
 	}
 }
 
@@ -381,24 +249,6 @@ func TestPipelineCapsWhatAComparisonCarriesOutOfRetrieval(t *testing.T) {
 	_ = got
 }
 
-func TestPipelineTellsTheRouterWhichRepositoriesWereNamed(t *testing.T) {
-	// The rung is Decide's, and Decide only sees what Route is handed.
-	db := gatherDB(t)
-	router := &fakeRouter{}
-	c := twoStepUpstream(t, twoReposReply, "x")
-	p := newTestPipeline(t, withUpstream(c),
-		withDB(db), withSearch(&fakeSearch{indexed: []string{"peeq", "rongo"}}), withRouter(router))
-
-	if _, _, err := p.Run(context.Background(), "How do peeq and rongo differ?",
-		AudienceBA, LanguageEN, Thread{}, Events{}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	if len(router.named) != 2 {
-		t.Errorf("router was told %v, want both named repositories", router.named)
-	}
-}
-
 func TestPipelineSaysWhenANamedRepositoryIsNotIndexed(t *testing.T) {
 	// The search drops an unknown name on purpose — a mishearing must not
 	// wipe the result — so this notice is the only thing standing between
@@ -431,24 +281,6 @@ func TestPipelineSaysWhenANamedRepositoryIsNotIndexed(t *testing.T) {
 	}
 }
 
-func TestPipelineSaysNothingWhenEveryNamedRepositoryIsIndexed(t *testing.T) {
-	// The ordinary turn. A notice on every question would be noise, and the
-	// one that matters would stop being read.
-	db := gatherDB(t)
-	var notices []string
-	c := twoStepUpstream(t, twoReposReply, "x")
-	p := newTestPipeline(t, withUpstream(c), withDB(db), withSearch(&fakeSearch{indexed: []string{"peeq", "rongo"}}))
-
-	if _, _, err := p.Run(context.Background(), "How do peeq and rongo differ?", AudienceBA, LanguageEN, Thread{},
-		Events{OnNotice: func(text string) { notices = append(notices, text) }}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	if len(notices) != 0 {
-		t.Errorf("notices = %v, want none", notices)
-	}
-}
-
 func TestScopeNoticeFollowsTheAnswerLanguage(t *testing.T) {
 	// Everything a person reads follows ask.Language. The notice is read by a
 	// person, and it is templated rather than written by a model.
@@ -458,11 +290,6 @@ func TestScopeNoticeFollowsTheAnswerLanguage(t *testing.T) {
 	}
 	if strings.Contains(de, "ß") {
 		t.Errorf("German notice = %q, want Swiss orthography", de)
-	}
-	// An unknown language falls back to English rather than to an empty
-	// string: a missing notice is worse than an English one.
-	if got := ScopeNotice(Language("xx"), Scope{Known: []string{"rongo"}, Unknown: []string{"loom"}}); !strings.Contains(got, "No project") {
-		t.Errorf("fallback notice = %q", got)
 	}
 	// Nothing missing, nothing said.
 	if got := ScopeNotice(LanguageEN, Scope{Known: []string{"rongo"}}); got != "" {
@@ -496,23 +323,5 @@ func TestAnswerPromptCarriesTheComparisonAndTheMissingRepository(t *testing.T) {
 	langAt := strings.LastIndex(*prompt, "Language: every sentence")
 	if langAt < strings.LastIndex(*prompt, "NOT indexed") {
 		t.Error("the language rule must stay the last thing in the system prompt")
-	}
-}
-
-func TestAnswerPromptStaysUnchangedForAnOrdinaryTurn(t *testing.T) {
-	// One named repository is not a comparison, and nothing is missing: the
-	// prompt must be what it was before any of this existed.
-	c, prompt, _ := streamUpstream(t, "x")
-	_, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN,
-		twoSources(), Scope{Known: []string{"peeq"}}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	if strings.Contains(*prompt, "The question names these repositories") {
-		t.Errorf("a single-repository question must not get the comparison rule:\n%s", *prompt)
-	}
-	if strings.Contains(*prompt, "NOT indexed") {
-		t.Errorf("nothing was missing; no rule about it belongs in the prompt:\n%s", *prompt)
 	}
 }

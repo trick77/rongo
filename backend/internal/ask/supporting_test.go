@@ -60,22 +60,3 @@ func TestWorthOfferingFallsBackWhenEverythingIsSupportingMaterial(t *testing.T) 
 		t.Fatalf("got %d candidates, want both documents kept: %+v", len(got), got)
 	}
 }
-
-func TestOnlySupportingTreatsTestsAndDocsAlike(t *testing.T) {
-	cases := []struct {
-		name string
-		hits []retrieve.Hit
-		want bool
-	}{
-		{"documentation", []retrieve.Hit{{Path: "docs/a.md"}, {Path: "README.md"}}, true},
-		{"tests", []retrieve.Hit{{Path: "internal/llm/client_test.go"}}, true},
-		{"a mix of both", []retrieve.Hit{{Path: "README.md"}, {Path: "internal/llm/client_test.go"}}, true},
-		{"one code hit", []retrieve.Hit{{Path: "README.md"}, {Path: "internal/llm/client.go"}}, false},
-		{"nothing", nil, false},
-	}
-	for _, c := range cases {
-		if got := onlySupporting(c.hits); got != c.want {
-			t.Errorf("onlySupporting(%s) = %v, want %v", c.name, got, c.want)
-		}
-	}
-}

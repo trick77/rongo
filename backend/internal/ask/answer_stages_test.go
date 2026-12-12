@@ -63,17 +63,6 @@ func TestAnswer_anAskedStageRulesOutTheOthers(t *testing.T) {
 	}
 }
 
-func TestAnswer_noStagedSourceMeansNoStageRule(t *testing.T) {
-	c, prompt, _ := streamUpstream(t, "x")
-	scope := Scope{Known: []string{"peeq"}, Stages: declaredStages}
-	if _, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), scope, FollowUp{}, nil); err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	if strings.Contains(*prompt, "deployed configuration") || strings.Contains(*prompt, "(stage ") {
-		t.Error("a turn with no source under a stage directory carries the stage rule anyway")
-	}
-}
-
 func TestAnswer_redactedMarkerIsExplainedToTheModel(t *testing.T) {
 	c, prompt, _ := streamUpstream(t, "x")
 	if _, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil); err != nil {

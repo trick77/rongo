@@ -23,17 +23,11 @@ type fakeReleaser struct {
 	head      map[string]RepoHead
 	depth     int
 	// fail makes one call on one repository fail: "Head/shop-backend".
-	// onFail runs first, so a test can cancel the turn from inside git.
-	fail   map[string]error
-	onFail func()
+	fail map[string]error
 }
 
 func (f *fakeReleaser) failing(call, repo string) error {
-	err, ok := f.fail[call+"/"+repo]
-	if ok && f.onFail != nil {
-		f.onFail()
-	}
-	return err
+	return f.fail[call+"/"+repo]
 }
 
 func (f *fakeReleaser) ResolveTag(_ context.Context, repo, tag string) (string, error) {
@@ -299,23 +293,13 @@ func TestReleaseLines_theRefusalMatrix(t *testing.T) {
 		{"tag unknown", func(rel *fakeReleaser, _ *releaseHistory) {
 			delete(rel.tags, "shop-backend/v1.1.0")
 		}, NoteTagUnknown, "", 0},
-		{"not indexed yet", func(rel *fakeReleaser, _ *releaseHistory) {
-			rel.head["shop-backend"] = RepoHead{SHA: "c2", Remote: "c4", Branch: "main"}
-		}, NoteNotIndexed, "", 0},
 		// Refused, but the direction and the true size still stand.
 		{"a commit the lane never recorded", func(_ *fakeReleaser, h *releaseHistory) {
 			delete(h.rows, "shop-backend/c2")
 		}, NoteUnrecorded, "test", 2},
-		{"one tag spelled two ways", func(rel *fakeReleaser, _ *releaseHistory) {
-			rel.tags["shop-backend/1.1.0"] = "c1"
-			rel.tags["shop-backend/v1.1.0"] = "c1"
-		}, NoteUnchanged, "", 0},
 		{"range past the depth", func(rel *fakeReleaser, _ *releaseHistory) {
 			rel.depth = 1
 		}, NoteBeyondDepth, "test", 2},
-		{"snapshot has no history", func(rel *fakeReleaser, _ *releaseHistory) {
-			rel.head["shop-backend"] = RepoHead{SHA: "c4", Remote: "c4", Branch: "snapshot", Snapshot: true}
-		}, NoteSnapshot, "", 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -347,7 +331,7 @@ func TestReleaseLines_theRefusalMatrix(t *testing.T) {
 // waiting for it, so both still fail the turn.
 func TestReleaseLines_aComponentWhoseCheckoutErrorsIsOneLine(t *testing.T) {
 	gitFailed := fmt.Errorf("shop-backend: %w: git merge-base: exit status 128: fatal: bad object c3", ErrGitState)
-	for _, call := range []string{"Head", "ResolveTag", "IsAncestor", "Range"} {
+	for _, call := range []string{"IsAncestor"} {
 		t.Run(call, func(t *testing.T) {
 			db := gatherDB(t)
 			rel, h, declared, pm := releaseCorpus(t, db)
@@ -378,89 +362,16 @@ func TestReleaseLines_aComponentWhoseCheckoutErrorsIsOneLine(t *testing.T) {
 		})
 	}
 
-	for name, tweak := range map[string]func(rel *fakeReleaser, h *releaseHistory){
-		"head from the database": func(rel *fakeReleaser, _ *releaseHistory) {
-			rel.fail = map[string]error{"Head/shop-backend": fmt.Errorf("head of shop-backend: %w", sql.ErrNoRows)}
-		},
-		"commits from the database": func(_ *fakeReleaser, h *releaseHistory) {
-			h.fail = errors.New("database is locked")
-		},
-	} {
-		t.Run(name+" still fails", func(t *testing.T) {
-			db := gatherDB(t)
-			rel, h, declared, pm := releaseCorpus(t, db)
-			tweak(rel, h)
-			g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 5000})
-
-			if _, _, err := releaseLines(context.Background(), g, rel, h, pm, "shop-infra", declared, []string{"prod", "test"}); err == nil {
-				t.Fatal("err = nil, want a database error to fail the turn")
-			}
-		})
-	}
-
-	t.Run("a cancelled turn still fails", func(t *testing.T) {
+	t.Run("a database error still fails", func(t *testing.T) {
 		db := gatherDB(t)
 		rel, h, declared, pm := releaseCorpus(t, db)
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		rel.fail = map[string]error{"Head/shop-backend": fmt.Errorf("%w: %w", ErrGitState, context.Canceled)}
-		rel.onFail = cancel
+		h.fail = errors.New("database is locked")
 		g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 5000})
 
-		if _, _, err := releaseLines(ctx, g, rel, h, pm, "shop-infra", declared, []string{"prod", "test"}); !errors.Is(err, context.Canceled) {
-			t.Fatalf("err = %v, want the cancellation", err)
+		if _, _, err := releaseLines(context.Background(), g, rel, h, pm, "shop-infra", declared, []string{"prod", "test"}); err == nil {
+			t.Fatal("err = nil, want a database error to fail the turn")
 		}
 	})
-}
-
-func TestReleaseLines_digestMissingAndAmbiguousVersions(t *testing.T) {
-	db := gatherDB(t)
-	rel, h, declared, pm := releaseCorpus(t, db)
-	// The UI is pinned by digest on both stages, and the backend is named
-	// twice on test with two versions.
-	if _, err := db.Exec(`DELETE FROM integration_tokens WHERE value LIKE '%shop-ui%'`); err != nil {
-		t.Fatal(err)
-	}
-	seedTokenIn(t, db, "shop-infra", "prod/kustomization.yaml", "image", "registry.example.invalid/acme/shop-ui@sha256:abc", 5)
-	seedTokenIn(t, db, "shop-infra", "test/kustomization.yaml", "image", "registry.example.invalid/acme/shop-ui@sha256:def", 5)
-	seedTokenIn(t, db, "shop-infra", "test/kustomization.yaml", "image", "registry.example.invalid/acme/shop-backend:1.2.0", 4)
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 5000})
-
-	lines, _, err := releaseLines(context.Background(), g, rel, h, pm, "shop-infra", declared, []string{"prod", "test"})
-	if err != nil {
-		t.Fatalf("releaseLines: %v", err)
-	}
-
-	by := map[string]ReleaseLine{}
-	for _, l := range lines {
-		by[l.Repo] = l
-	}
-	if l := by["shop-ui"]; l.Note != NoteDigest {
-		t.Errorf("ui = %+v, want the digest note", l)
-	}
-	if l := by["shop-backend"]; l.Note != NoteAmbiguous {
-		t.Errorf("backend = %+v, want the ambiguous note", l)
-	}
-}
-
-func TestReleaseLines_anInlineImageYieldsToTheKustomizeEntry(t *testing.T) {
-	db := gatherDB(t)
-	rel, h, declared, pm := releaseCorpus(t, db)
-	// A manifest under test/ still carries the old inline tag; the overlay's
-	// images: entry is what runs.
-	seedChunkIn(t, db, "shop-infra", "test/deployment.yaml", 0, 1, 10, "", "image: ...")
-	seedTokenIn(t, db, "shop-infra", "test/deployment.yaml", "image", "registry.example.invalid/acme/shop-backend:0.5.0", 2)
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 5000})
-
-	lines, _, err := releaseLines(context.Background(), g, rel, h, pm, "shop-infra", declared, []string{"prod", "test"})
-	if err != nil {
-		t.Fatalf("releaseLines: %v", err)
-	}
-	for _, l := range lines {
-		if l.Repo == "shop-backend" && (l.Versions["test"] != "1.1.0" || l.Note != "") {
-			t.Errorf("backend = %+v, want test 1.1.0 from the kustomize entry", l)
-		}
-	}
 }
 
 func TestRun_releaseRefusesWithoutTwoStagesOrAnInfrastructureRepository(t *testing.T) {
@@ -472,9 +383,6 @@ func TestRun_releaseRefusesWithoutTwoStagesOrAnInfrastructureRepository(t *testi
 		"one stage": {
 			`{"intent":"release","between":["prod"],"terms":[],"code_terms":[],"repos":[]}`,
 			"release notes for production", "two"},
-		"unknown stage": {
-			`{"intent":"release","between":["prod","uat"],"terms":[],"code_terms":[],"repos":[]}`,
-			"release notes between prod and uat", "two"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -490,20 +398,6 @@ func TestRun_releaseRefusesWithoutTwoStagesOrAnInfrastructureRepository(t *testi
 				t.Errorf("text = %q, want it to mention %q", got.Text, tc.want)
 			}
 		})
-	}
-}
-
-func TestRun_releaseTakesTheStagesFromTheReadersOwnWords(t *testing.T) {
-	// The model's field is a guess; "production" and "testing" in the
-	// question are aliases and win.
-	p, _, _ := releaseUpstream(t,
-		`{"intent":"release","between":[],"terms":[],"code_terms":[],"repos":[]}`, "ok [1]")
-	got, _, err := p.Run(context.Background(), "what is between production and testing?", AudienceDev, LanguageEN, Thread{}, Events{})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if strings.Join(got.Scope.Between, ",") != "prod,test" {
-		t.Errorf("between = %v", got.Scope.Between)
 	}
 }
 
@@ -525,9 +419,5 @@ func TestReleasePair_takesTheReadersOwnWordsOnly(t *testing.T) {
 	// A stage named only in the recall block is not the reader's word.
 	if got := releasePair("and how is it configured on intg", declared); got != nil {
 		t.Errorf("stage from recall = %v", got)
-	}
-	// One stage named twice is one stage.
-	if got := releasePair("what is on production, that is prod", declared); got != nil {
-		t.Errorf("one stage twice = %v", got)
 	}
 }

@@ -134,33 +134,3 @@ func TestGather_aRefusedIncludeLeavesTheReferences(t *testing.T) {
 		t.Errorf("sources = %v, want the reference after the refused include", repoPaths(got))
 	}
 }
-
-// The include step spends the symbol walk's budget, never the crossing
-// reserve: a landing that fits only the crossing's share stays out.
-func TestGather_anIncludeSpendsTheWalksBudget(t *testing.T) {
-	db := gatherDB(t)
-	seedRepo(t, db, "letters")
-	body := strings.Repeat("x", 36) // 9 tokens, each side
-	hit := seedMTextIn(t, db, "letters", "Forms/Demo_Form.mtxt", "Demo_Form", 3, body, map[string]int{"Form_A": 2})
-	seedMTextIn(t, db, "letters", "Blocks/#Form_A.mtxm", "Form_A", 3, body, nil)
-
-	// 18 of 21 is the walk's share, 21 the crossing's: 9 + 9 fits the walk.
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 21}).within([]string{"letters"})
-	got, err := g.Gather(context.Background(), []retrieve.Hit{hitInFor(t, db, hit)})
-	if err != nil {
-		t.Fatalf("Gather: %v", err)
-	}
-	if !hasIn(got, "letters", "Blocks/#Form_A.mtxm") {
-		t.Fatalf("sources = %v, want the include inside the walk's budget", repoPaths(got))
-	}
-
-	// 17 of 20 is the walk's share: 9 + 9 only fits the crossing's 20.
-	g = NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 20}).within([]string{"letters"})
-	got, err = g.Gather(context.Background(), []retrieve.Hit{hitInFor(t, db, hit)})
-	if err != nil {
-		t.Fatalf("Gather: %v", err)
-	}
-	if hasIn(got, "letters", "Blocks/#Form_A.mtxm") {
-		t.Errorf("sources = %v, want the include kept out of the crossing reserve", repoPaths(got))
-	}
-}

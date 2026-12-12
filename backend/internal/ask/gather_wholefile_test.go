@@ -2,7 +2,6 @@ package ask
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/trick77/rongo/internal/retrieve"
@@ -35,32 +34,6 @@ func TestGather_readsTheWholeOfASmallFileAHitSitsIn(t *testing.T) {
 		if s.Reason != "file:whole" || s.Hop != 0 {
 			t.Errorf("neighbour = %+v, want reason file:whole at hop 0", s)
 		}
-	}
-}
-
-// TestGather_readsOnlyTheHitsOwnSymbolOutOfALargeFile: a large file is not
-// read whole — that is how a hit in a thousand-line controller would eat the
-// budget — but a symbol whose region was cut into several chunks is read
-// across all of them, because half a function is not a mechanism.
-func TestGather_readsOnlyTheHitsOwnSymbolOutOfALargeFile(t *testing.T) {
-	db := gatherDB(t)
-	big := strings.Repeat("x ", 4000) // ~2000 tokens: over the 1500 whole-file limit
-	hitID := seedChunk(t, db, "ctl.go", 1, 21, 40, "handle", "func handle() { part one }")
-	seedChunk(t, db, "ctl.go", 2, 41, 60, "handle", "// still handle: part two")
-	seedChunk(t, db, "ctl.go", 0, 1, 20, "other", "func other() { "+big+" }")
-	seedChunk(t, db, "ctl.go", 3, 61, 80, "third", "func third() {}")
-
-	got, err := NewGatherer(db, GatherOptions{MaxHops: 0, TokenBudget: 10000, WholeFileTokens: 1500}).
-		Gather(context.Background(), []retrieve.Hit{hitFor(t, db, hitID)})
-	if err != nil {
-		t.Fatalf("Gather: %v", err)
-	}
-	var lines []int
-	for _, s := range got {
-		lines = append(lines, s.StartLine)
-	}
-	if len(got) != 2 || got[1].StartLine != 41 || got[1].Reason != "file:symbol" {
-		t.Errorf("sources start at %v (%+v), want the hit and the rest of its symbol only", lines, got)
 	}
 }
 

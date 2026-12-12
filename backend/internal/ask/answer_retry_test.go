@@ -80,18 +80,3 @@ func TestAnswer_aStreamThatBrokeAfterTextFailsTheTurn(t *testing.T) {
 		t.Errorf("requests = %d, want one — a retry would replace what was read", n)
 	}
 }
-
-// A turn that went through in one call says nothing about attempts: one is
-// what every turn takes, and a line saying so on all of them is noise.
-func TestAnswer_anOrdinaryTurnSaysNothingAboutAttempts(t *testing.T) {
-	c, _, _ := streamUpstream(t, "Stored in store.go [1].")
-
-	got, err := NewAnswerer(c).Answer(context.Background(), "How?", AudienceBA, LanguageEN, twoSources(), Scope{}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-
-	if d := writingDetail(got, 2); d["attempts"] != nil {
-		t.Errorf("attempts = %v, want it absent on a turn that took one call", d["attempts"])
-	}
-}

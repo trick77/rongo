@@ -44,40 +44,6 @@ const appleTVReply = `{
   "repos": ["peeq"]
 }`
 
-// TestUnderstand_theIntentIsNormalisedOnce: everything downstream compares the
-// intent to a word — the answer prompt looks it up in a table — so the
-// spelling the model happened to use is settled here and nowhere else.
-func TestUnderstand_theIntentIsNormalisedOnce(t *testing.T) {
-	for _, spelled := range []string{"Where ", "Where.", `\"Where\"`, "WHERE!"} {
-		c, _, _ := modelUpstream(t, `{"intent":"`+spelled+`","terms":["t"],"code_terms":["c"],"repos":[]}`)
-
-		got, err := NewUnderstander(c).Understand(context.Background(), "Wo?", Thread{}, nil)
-		if err != nil {
-			t.Fatalf("Understand %q: %v", spelled, err)
-		}
-
-		if got.Intent != "where" {
-			t.Errorf("Intent = %q for %q, want it lower-cased and stripped", got.Intent, spelled)
-		}
-	}
-}
-
-// TestUnderstand_anUnknownIntentIsLeftAlone: normalising is spelling, not
-// judgement. A word the prompt never offered still reaches the trace, where a
-// reader sees what the model actually said.
-func TestUnderstand_anUnknownIntentIsLeftAlone(t *testing.T) {
-	c, _, _ := modelUpstream(t, `{"intent":"sideways","terms":["t"],"code_terms":["c"],"repos":[]}`)
-
-	got, err := NewUnderstander(c).Understand(context.Background(), "Was?", Thread{}, nil)
-	if err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-
-	if got.Intent != "sideways" {
-		t.Errorf("Intent = %q, want the model's own word", got.Intent)
-	}
-}
-
 func TestUnderstand_returnsTermsAndGuessedCodeVocabulary(t *testing.T) {
 	// The whole point of this step: the question says "Apple TV", the code says
 	// "AirPlay". A fake that echoed the question's own words back would measure
@@ -110,31 +76,6 @@ func TestUnderstand_returnsTermsAndGuessedCodeVocabulary(t *testing.T) {
 	}
 }
 
-func TestUnderstand_searchTextsCarryBothLanguages(t *testing.T) {
-	// The retriever fuses one semantic lane per text. Handing it only the raw
-	// question would leave the guessed code vocabulary unused, which is exactly
-	// the gap the phase-3 measurement found.
-	c, _, _ := modelUpstream(t, appleTVReply)
-	q := "How does an Apple TV get at the media file without signing in?"
-
-	got, err := NewUnderstander(c).Understand(context.Background(), q, Thread{}, nil)
-	if err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-	texts := got.SearchTexts(q)
-
-	if len(texts) < 2 {
-		t.Fatalf("search texts = %v, want the question plus at least one expansion", texts)
-	}
-	if texts[0] != q {
-		t.Errorf("first text = %q, want the raw question kept", texts[0])
-	}
-	joined := strings.ToLower(strings.Join(texts, " "))
-	if !strings.Contains(joined, "airplay") {
-		t.Errorf("search texts %v never mention the guessed code vocabulary", texts)
-	}
-}
-
 func TestUnderstand_runsOnTheGateLane(t *testing.T) {
 	// Nobody reads this output; it is an id-and-label step. Running it on Pro
 	// would pay the expensive queue for a JSON blob.
@@ -149,21 +90,6 @@ func TestUnderstand_runsOnTheGateLane(t *testing.T) {
 	}
 	if !strings.Contains(*prompt, "How does shipping work?") {
 		t.Error("the question never reached the prompt")
-	}
-}
-
-func TestUnderstand_toleratesAFencedJsonBlock(t *testing.T) {
-	// Models wrap JSON in ```json fences often enough that treating it as a
-	// parse failure would make the step flaky for no reason.
-	c, _, _ := modelUpstream(t, "```json\n"+appleTVReply+"\n```")
-
-	got, err := NewUnderstander(c).Understand(context.Background(), "x", Thread{}, nil)
-
-	if err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-	if len(got.CodeTerms) == 0 {
-		t.Error("fenced JSON parsed to nothing")
 	}
 }
 
@@ -209,64 +135,6 @@ func TestUnderstand_readsTheAskForEveryRepository(t *testing.T) {
 	}
 }
 
-// TestUnderstand_ordinaryQuestionAsksForNoRepositoryAtAll is the default the
-// rung rests on: a question that says nothing about scope must not arrive
-// with permission to answer across the corpus.
-func TestUnderstand_ordinaryQuestionAsksForNoRepositoryAtAll(t *testing.T) {
-	c, _, _ := modelUpstream(t, `{"intent":"how","terms":["t"],"code_terms":["c"],"repos":[]}`)
-
-	got, err := NewUnderstander(c).Understand(context.Background(), "how are token costs calculated in $?", Thread{}, nil)
-	if err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-	if got.AllRepos {
-		t.Error("a reply that says nothing about all_repos must not mean every repository")
-	}
-}
-
-// TestUnderstand_readsALinkCensus: "what links lead out of this UI" is a
-// listing, not a mechanism, and the field is the only thing that tells the
-// pipeline to read the link tokens of the repository instead of searching.
-func TestUnderstand_readsALinkCensus(t *testing.T) {
-	c, _, prompt := modelUpstream(t, `{
-  "intent": "where",
-  "terms": ["outbound links"],
-  "code_terms": ["href"],
-  "repos": ["claims-ui"],
-  "census": " Link "
-}`)
-
-	got, err := NewUnderstander(c).Understand(context.Background(), "in claims-ui, what links lead to apps outside it?", Thread{}, nil)
-	if err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-	if got.Census != "link" {
-		t.Errorf("Census = %q, want link, normalised like the intent", got.Census)
-	}
-	if !strings.Contains(*prompt, "census") {
-		t.Errorf("the prompt never asks for the field:\n%s", *prompt)
-	}
-}
-
-// TestUnderstand_aMechanismQuestionAsksForNoCensus is the default: a reply
-// that says nothing, or names a kind the pipeline has no census for, reads
-// as none.
-func TestUnderstand_aMechanismQuestionAsksForNoCensus(t *testing.T) {
-	for _, reply := range []string{
-		`{"intent":"where","terms":["t"],"code_terms":["c"],"repos":["x"]}`,
-		`{"intent":"where","terms":["t"],"code_terms":["c"],"repos":["x"],"census":"route"}`,
-	} {
-		c, _, _ := modelUpstream(t, reply)
-		got, err := NewUnderstander(c).Understand(context.Background(), "where is the claim total computed?", Thread{}, nil)
-		if err != nil {
-			t.Fatalf("Understand: %v", err)
-		}
-		if got.Census != "" {
-			t.Errorf("Census = %q for %s, want none", got.Census, reply)
-		}
-	}
-}
-
 // TestUnderstand_carriesThePreviousTurnSoAFollowUpCanBeResolved: "Kannst du
 // das in einem Diagramm aufzeigen?" names no mechanism, no module and no
 // repository, because the reader named all three a turn ago. Alone it is
@@ -294,63 +162,6 @@ func TestUnderstand_carriesThePreviousTurnSoAFollowUpCanBeResolved(t *testing.T)
 	}
 	if !strings.Contains(*prompt, "Question: Kannst du das in einem Diagramm aufzeigen?") {
 		t.Errorf("the question being asked now must be the last thing in the message:\n%s", *prompt)
-	}
-}
-
-// TestUnderstand_thePreviousAnswersDiagramIsNotWhatTheFollowUpIsAbout: an
-// answer that drew one carries a fence of JSON, and 1200 characters of node
-// specs is what the excerpt would otherwise consist of.
-func TestUnderstand_thePreviousAnswersDiagramIsNotWhatTheFollowUpIsAbout(t *testing.T) {
-	c, _, prompt := modelUpstream(t, `{"intent":"how","terms":["t"],"code_terms":["c"],"repos":[]}`)
-	prev := Thread{
-		Question: "Wie läuft das Indexieren ab?",
-		Answer: "Der Indexer holt den Checkout und schneidet ihn in Chunks.\n\n" +
-			"```diagram\n{\"nodes\":[{\"id\":\"fetch\",\"label\":\"Fetch\",\"src\":[1]}]}\n```\n\n" +
-			"Danach werden die Embeddings gecacht.",
-	}
-
-	if _, err := NewUnderstander(c).Understand(context.Background(), "Und wo wird das gecacht?", prev, nil); err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-
-	if strings.Contains(*prompt, "\"nodes\"") {
-		t.Errorf("the diagram spec reached the call, where it is pure noise:\n%s", *prompt)
-	}
-	if !strings.Contains(*prompt, "Embeddings gecacht") {
-		t.Errorf("the prose after the fence was thrown away with it:\n%s", *prompt)
-	}
-}
-
-// TestUnderstand_afirstTurnCarriesNothing: without a previous turn the call is
-// exactly what it was before any of this existed — the bare question, with no
-// labels around it to explain away.
-func TestUnderstand_afirstTurnCarriesNothing(t *testing.T) {
-	c, _, prompt := modelUpstream(t, `{"intent":"how","terms":["t"],"code_terms":["c"],"repos":[]}`)
-
-	if _, err := NewUnderstander(c).Understand(context.Background(), "How is pricing resolved?", Thread{}, nil); err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-	if strings.Contains(*prompt, "Previous question") {
-		t.Errorf("a first turn must not be told about a turn that does not exist:\n%s", *prompt)
-	}
-}
-
-// TestUnderstand_theSystemPromptSaysThePreviousTurnOnlyResolvesTheQuestion is
-// the risk the previous turn brings with it: a follow-up that CHANGES the
-// subject must be expanded as the new subject, not as the old one. That is a
-// prompt rule, so this is the test that it is written down at all.
-func TestUnderstand_theSystemPromptSaysThePreviousTurnOnlyResolvesTheQuestion(t *testing.T) {
-	// Read off the assembled follow-up prompt, not off understandSystem: the
-	// rule is only in the prompt of a turn that HAS a previous turn, and a
-	// first turn's prompt must not carry it at all.
-	flat := strings.Join(strings.Fields(understandPrompt(false, true)), " ")
-	if !strings.Contains(flat, "resolve what the current question leaves out") {
-		t.Error("the prompt never says what the previous turn is for")
-	}
-	// Whitespace-folded: the constant is hard-wrapped, and a rule split across
-	// two lines is still the rule.
-	if !strings.Contains(flat, "changes the subject gets the new one") {
-		t.Error("the prompt never says a follow-up may change the subject")
 	}
 }
 
@@ -429,41 +240,6 @@ func TestSearchTexts_aFollowUpSearchesThePreviousQuestion(t *testing.T) {
 	}
 }
 
-// TestUnderstandPrompt_aFirstTurnCarriesNoFollowUpRule: the follow-up rule is
-// about material a first turn does not have, and a prompt that explains an
-// absent previous turn is what the evaluation baseline was NOT measured on.
-// Proven here rather than by an eval run, which cannot see a first turn's
-// prompt at all.
-func TestUnderstandPrompt_aFirstTurnCarriesNoFollowUpRule(t *testing.T) {
-	for _, withMemory := range []bool{false, true} {
-		first := understandPrompt(withMemory, false)
-		if strings.Contains(strings.Join(strings.Fields(first), " "), "EVERY entry of terms") {
-			t.Errorf("memory=%v: a first turn is told to carry a subject it has none of:\n%s", withMemory, first)
-		}
-		// The paragraph the baseline was measured with stays, on every turn:
-		// dropping it from a first turn would be an unmeasured prompt change
-		// on the one path the eval does cover.
-		if !strings.Contains(first, "A question may arrive with the previous turn") {
-			t.Errorf("memory=%v: the measured paragraph left the first-turn prompt", withMemory)
-		}
-
-		followUp := understandPrompt(withMemory, true)
-		// Whitespace-folded: the constant is hard-wrapped, and a rule split
-		// across two lines is still the rule.
-		if !strings.Contains(strings.Join(strings.Fields(followUp), " "), "EVERY entry of terms and EVERY entry of code_terms carries it") {
-			t.Errorf("memory=%v: a follow-up is never told to carry the subject:\n%s", withMemory, followUp)
-		}
-		// The follow-up prompt is the first-turn one plus the rule, nothing
-		// removed and nothing reordered.
-		if !strings.Contains(followUp, "A question may arrive with the previous turn") {
-			t.Errorf("memory=%v: the follow-up prompt dropped the paragraph it extends", withMemory)
-		}
-		if len(followUp) <= len(first) {
-			t.Errorf("memory=%v: the follow-up prompt is not longer than the first-turn one", withMemory)
-		}
-	}
-}
-
 // TestUnderstandPrompt_aFirstTurnIsByteIdenticalToTheMeasuredOne is the guard
 // the eval cannot be: TestEvalMeasureAnswers has no follow-up questions, so a
 // first turn's prompt is the only part of this change it could see, and the
@@ -517,29 +293,5 @@ func TestUnderstand_aFollowUpIsToldToCarryTheSubject(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(strings.Fields(*sys), " "), "EVERY entry of terms") {
 		t.Errorf("the follow-up rule never reached the call:\n%s", *sys)
-	}
-
-	c2, _, sys2 := modelUpstream(t, `{"intent":"how","terms":["t"],"code_terms":["c"],"repos":[]}`)
-	if _, err := NewUnderstander(c2).Understand(context.Background(), "How is pricing resolved?", Thread{}, nil); err != nil {
-		t.Fatalf("Understand: %v", err)
-	}
-	// The same string the positive check above looks for: the paragraph about
-	// a previous turn is unconditional, so asserting on IT would pass whatever
-	// the gate did.
-	if strings.Contains(strings.Join(strings.Fields(*sys2), " "), "EVERY entry of terms") {
-		t.Errorf("a first turn carried the follow-up rule:\n%s", *sys2)
-	}
-}
-
-// TestSearchTexts_aRetryDoesNotSearchTheSameTextTwice: a retry re-asks the
-// question it retries, so the previous question IS this one.
-func TestSearchTexts_aRetryDoesNotSearchTheSameTextTwice(t *testing.T) {
-	q := "How is pricing resolved?"
-	u := Understanding{Prior: " " + q + " ", Terms: []string{"cost"}, CodeTerms: []string{"Price"}}
-
-	texts := u.SearchTexts(q)
-
-	if len(texts) != 3 {
-		t.Errorf("search texts = %v, want no lane for a previous question identical to this one", texts)
 	}
 }

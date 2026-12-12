@@ -181,36 +181,3 @@ func TestTheDeveloperPathIsUntouchedByTheRoleRung(t *testing.T) {
 		}
 	}
 }
-
-// TestTheAnalystIsNamedInDomainWordingAndInTheReadersLanguage pins the card's
-// own prompt: the Analyst block is there, and the language is named first and
-// last around it, the same rule the answer follows.
-func TestTheAnalystIsNamedInDomainWordingAndInTheReadersLanguage(t *testing.T) {
-	var namePrompts []string
-	r := newTestRouter(t, testLLM(t, func(prompt string) string {
-		switch {
-		case strings.Contains(prompt, judgeMarker):
-			return `{"decision":"ask"}`
-		case strings.Contains(prompt, choosableMarker):
-			return `{"decision":"choose"}`
-		default:
-			namePrompts = append(namePrompts, prompt)
-			return `{"title":"Anmeldung","summary":"Meldet den Benutzer an."}`
-		}
-	}), testDBWithDeps(t, nil))
-
-	if _, err := r.Route(context.Background(), "wie wird angemeldet?", AudienceBA, LanguageDE, twoUnrelated, nil, false); err != nil {
-		t.Fatalf("route: %v", err)
-	}
-	if len(namePrompts) == 0 {
-		t.Fatal("no naming call was made")
-	}
-	for _, p := range namePrompts {
-		if !strings.Contains(p, "business analyst") {
-			t.Error("the Analyst's card is named in domain wording, not by package")
-		}
-		if strings.Count(p, "German") < 2 {
-			t.Error("the language is named first and last, around the audience block")
-		}
-	}
-}

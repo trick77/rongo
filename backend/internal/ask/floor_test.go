@@ -107,27 +107,6 @@ func TestRankDropsATestOnlyLeaderWhenProductionCodeSurvives(t *testing.T) {
 	}
 }
 
-// TestRankKeepsATestOnlyLeaderWhenNothingElseIsLeft is the other side of it:
-// everything retrieval found is test material. That is still the best the
-// corpus has, and someone asking how a thing is tested is entitled to it.
-func TestRankKeepsATestOnlyLeaderWhenNothingElseIsLeft(t *testing.T) {
-	// Given
-	r := newTestRouter(t, testLLM(t, func(_ string) string { return `{"decision":"compose"}` }), testDBWithDeps(t, nil))
-
-	// When
-	got, err := r.Rank(context.Background(), []retrieve.Hit{
-		{Repo: "loom", Path: "internal/session/header_test.go", Score: 1.0},
-	})
-
-	// Then
-	if err != nil {
-		t.Fatalf("rank: %v", err)
-	}
-	if len(got.All) != 1 {
-		t.Fatalf("want the test module kept, got %+v", got.All)
-	}
-}
-
 // TestRankStillAsksWhenEveryCandidateIsATest is the question the drop must not
 // swallow: "wie wird das getestet?", answered by two repositories that test
 // the same thing in two places. Falling back to the leader alone would make

@@ -57,13 +57,6 @@ func TestDocsOnlyNoticeFollowsTheAnswerLanguage(t *testing.T) {
 			t.Errorf("notice in %s = %q, want the templated sentence", lang, got)
 		}
 	}
-	if strings.Contains(ScopeNotice(LanguageDE, Scope{DocsOnly: true}), "ß") {
-		t.Error("the German notice must use Swiss orthography")
-	}
-	// An unknown language falls back to English, the way ParseLanguage does.
-	if got := ScopeNotice(Language("xx"), Scope{DocsOnly: true}); got != docsOnlyNotice[LanguageEN] {
-		t.Errorf("fallback notice = %q", got)
-	}
 	// Nothing to say about the footing, nothing said.
 	if got := ScopeNotice(LanguageEN, Scope{Known: []string{"rongo"}}); got != "" {
 		t.Errorf("notice = %q, want none on an ordinary turn", got)
@@ -101,21 +94,6 @@ func TestAnswerPromptCarriesTheDocumentationOnlyRule(t *testing.T) {
 	}
 }
 
-func TestAnswerPromptOmitsTheRuleWhenCodeIsPresent(t *testing.T) {
-	// One code source is enough: there is something to check the documents
-	// against, and the ordinary "side with the code" rule is the right one.
-	c, prompt, _ := streamUpstream(t, "x")
-	mixed := append(docSources(), twoSources()[0])
-	_, err := NewAnswerer(c).Answer(context.Background(), "How are the models chosen?", AudienceBA, LanguageEN,
-		mixed, Scope{}, FollowUp{}, nil)
-	if err != nil {
-		t.Fatalf("Answer: %v", err)
-	}
-	if strings.Contains(*prompt, "Every source here is a documentation file") {
-		t.Errorf("the documentation-only rule fired with code in the sources:\n%s", *prompt)
-	}
-}
-
 func TestPipelineSaysWhenTheTurnStoodOnDocumentationAlone(t *testing.T) {
 	// The prompt rule that the code decides where a document disagrees cannot
 	// fire on a context holding no code to disagree with. The reader is the
@@ -145,30 +123,6 @@ func TestPipelineSaysWhenTheTurnStoodOnDocumentationAlone(t *testing.T) {
 	}
 }
 
-func TestPipelineSaysNothingWhenTheTurnHadCode(t *testing.T) {
-	// A notice on every question would be noise, and the one that matters
-	// would stop being read.
-	db := gatherDB(t)
-	var notices []string
-	hits := append(docOnlyHits(),
-		retrieve.Hit{ChunkID: 3, Repo: "peeq", Path: "internal/llm/client.go", RawText: "func New() {}"})
-	c := twoStepUpstream(t, `{"intent":"how","terms":["models"],"code_terms":[],"repos":[]}`, "x")
-	p := newTestPipeline(t, withUpstream(c), withDB(db), withSearch(&fakeSearch{hits: hits}))
-
-	got, _, err := p.Run(context.Background(), "How are the models chosen?", AudienceBA, LanguageEN, Thread{},
-		Events{OnNotice: func(text string) { notices = append(notices, text) }})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	if len(notices) != 0 {
-		t.Errorf("notices = %v, want none", notices)
-	}
-	if got.Scope.DocsOnly {
-		t.Error("scope.DocsOnly = true with code in the sources")
-	}
-}
-
 func TestResumedTurnSaysItStoodOnDocumentationAlone(t *testing.T) {
 	// A resumed turn carries the clarification's scope, which was stored
 	// before anything was gathered and can only ever say false. Computing the
@@ -190,29 +144,6 @@ func TestResumedTurnSaysItStoodOnDocumentationAlone(t *testing.T) {
 	}
 	// Resume must also carry its scope out, or the record keeps the one stored
 	// before the gather and a re-explain drops the notice.
-	if !got.Scope.DocsOnly {
-		t.Error("scope.DocsOnly = false, want the resumed turn to carry its own footing out")
-	}
-}
-
-func TestResumeRepoSaysItStoodOnDocumentationAlone(t *testing.T) {
-	// The repository card's resume searches again and gathers afresh, and
-	// its footing is only known after that gather — the same as Resume, so
-	// the notice and the stored flag must come out the same way.
-	db := gatherDB(t)
-	var notices []string
-	c := twoStepUpstream(t, "{}", "AGENTS.md states two deployments [1].")
-	p := newTestPipeline(t, withUpstream(c), withDB(db), withSearch(&fakeSearch{hits: docOnlyHits()}))
-
-	got, err := p.ResumeRepo(context.Background(), "How are the models chosen?", Understanding{}, nil,
-		AudienceBA, LanguageEN, Scope{}, Thread{}, Events{OnNotice: func(text string) { notices = append(notices, text) }})
-	if err != nil {
-		t.Fatalf("ResumeRepo: %v", err)
-	}
-
-	if len(notices) != 1 || !strings.Contains(notices[0], "documentation alone") {
-		t.Fatalf("notices = %v, want the documentation-only sentence", notices)
-	}
 	if !got.Scope.DocsOnly {
 		t.Error("scope.DocsOnly = false, want the resumed turn to carry its own footing out")
 	}

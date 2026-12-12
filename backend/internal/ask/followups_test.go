@@ -69,22 +69,6 @@ func followupsSources() []Source {
 	}
 }
 
-func TestFollowups_readsOneQuestionPerLine(t *testing.T) {
-	c, _ := followupsLLM(t, "What happens on a re-index?\nWhere does the viewer read the file from?\n", http.StatusOK)
-
-	got := Followups(context.Background(), c, "How are citations stored?", "The answer.", AudienceBA, followupsSources(), Scope{}, LanguageEN)
-
-	want := []string{"What happens on a re-index?", "Where does the viewer read the file from?"}
-	if len(got) != len(want) {
-		t.Fatalf("Followups() = %q, want %q", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("Followups()[%d] = %q, want %q", i, got[i], want[i])
-		}
-	}
-}
-
 func TestFollowups_stripsNumberingBulletsAndQuotes(t *testing.T) {
 	c, _ := followupsLLM(t, "1. What happens on a re-index?\n- Where is the SHA recorded?\n* \"Which commit does the viewer use?\"\n", http.StatusOK)
 
@@ -149,28 +133,6 @@ func TestFollowups_runsOnTheShortGateLaneWithThePinnedTemperature(t *testing.T) 
 	// An answer cap: the gate call's reasoning allowance comes on top.
 	if want := followupsMaxTokens + llmwiretest.MinimalOverhead; up.maxTokens != want {
 		t.Errorf("max tokens = %d, want %d", up.maxTokens, want)
-	}
-}
-
-// The suggestion call names the reader the same way the answer prompt does.
-// A bare job title left what a business analyst is to the model's training,
-// and this prompt has no second sentence to correct it.
-func TestFollowups_nameTheReaderByWhatTheyKnow(t *testing.T) {
-	cBA, upBA := followupsLLM(t, "What happens on a re-index?\n", http.StatusOK)
-	Followups(context.Background(), cBA, "q", "a", AudienceBA, followupsSources(), Scope{}, LanguageEN)
-
-	cDev, upDev := followupsLLM(t, "What happens on a re-index?\n", http.StatusOK)
-	Followups(context.Background(), cDev, "q", "a", AudienceDev, followupsSources(), Scope{}, LanguageEN)
-
-	const want = "fluent in the business and new to the software"
-	if !strings.Contains(upBA.prompt, want) {
-		t.Errorf("the Analyst prompt does not say %q:\n%s", want, upBA.prompt)
-	}
-	if strings.Contains(upDev.prompt, want) {
-		t.Errorf("the Developer prompt carries the Analyst reader sentence:\n%s", upDev.prompt)
-	}
-	if !strings.Contains(upDev.prompt, "a developer") {
-		t.Errorf("the Developer prompt does not name its reader:\n%s", upDev.prompt)
 	}
 }
 

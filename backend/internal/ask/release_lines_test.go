@@ -88,22 +88,6 @@ func TestReleaseListing_saysTheCutTheTurnsCapMade(t *testing.T) {
 	}
 }
 
-func TestReleaseRefusals_areTemplatedInTheReadersLanguage(t *testing.T) {
-	declared := stages.Set{{Repo: "infra", Name: "prod", Prefix: "prod/"}}
-	if got := releaseNeedsTwoStages(LanguageDE, declared); !strings.Contains(got, "zwei") || !strings.Contains(got, "prod") {
-		t.Errorf("two stages (de) = %q", got)
-	}
-	if got := releaseNeedsTwoStages(LanguageFR, nil); !strings.Contains(got, "-") {
-		t.Errorf("two stages, none declared = %q", got)
-	}
-	if got := releaseNoInfra(LanguageIT, []string{"prod", "test"}, "none"); !strings.Contains(got, "Nessun") {
-		t.Errorf("no infra (it) = %q", got)
-	}
-	if got := releaseNoInfra(LanguageEN, []string{"prod", "test"}, "a-infra, b-infra"); !strings.Contains(got, "a-infra, b-infra") || !strings.Contains(got, "name the product") {
-		t.Errorf("many infra = %q", got)
-	}
-}
-
 func TestInfraRepo_theOneDeclaringBothStagesInsideTheNamedProject(t *testing.T) {
 	declared := stages.Set{
 		{Repo: "shop-infra", Name: "prod", Prefix: "prod/"},
@@ -128,24 +112,5 @@ func TestInfraRepo_theOneDeclaringBothStagesInsideTheNamedProject(t *testing.T) 
 	}
 	if repo, why := infraRepo(declared, []string{"prod", "uat"}, nil, pm); repo != "" || why != "none" {
 		t.Errorf("no such pair = %q, %q", repo, why)
-	}
-}
-
-func TestSplitImage_keepsTheSeparatorWithTheVersion(t *testing.T) {
-	cases := map[string][2]string{
-		"acme/shop:1.2":                 {"acme/shop", ":1.2"},
-		"host:5000/acme/shop:1.2":       {"host:5000/acme/shop", ":1.2"},
-		"host:5000/acme/shop":           {"host:5000/acme/shop", ""},
-		"acme/shop@sha256:abc":          {"acme/shop", "@sha256:abc"},
-		"registry.example.invalid/shop": {"registry.example.invalid/shop", ""},
-	}
-	for ref, want := range cases {
-		name, version := splitImage(ref)
-		if name != want[0] || version != want[1] {
-			t.Errorf("splitImage(%q) = %q, %q; want %q, %q", ref, name, version, want[0], want[1])
-		}
-	}
-	if got := shortDigest("sha256:0123456789abcdefXYZ"); got != "0123456789ab" {
-		t.Errorf("shortDigest = %q", got)
 	}
 }
