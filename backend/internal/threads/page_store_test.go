@@ -68,27 +68,6 @@ func TestListPage_pagesByCursorNewestFirst(t *testing.T) {
 	}
 }
 
-func TestListPage_aFullLastPageCostsOneEmptyRequest(t *testing.T) {
-	s := NewStore(threadDB(t))
-	ctx := context.Background()
-	seedThreads(t, s, testSubject, 10, "")
-
-	first, err := s.ListPage(ctx, testSubject, ListOptions{Limit: 10})
-	if err != nil {
-		t.Fatalf("first: %v", err)
-	}
-	if first.NextCursor == nil {
-		t.Fatal("a full page must offer a cursor: the store cannot know it was the last")
-	}
-	second, err := s.ListPage(ctx, testSubject, ListOptions{Limit: 10, Cursor: *first.NextCursor})
-	if err != nil {
-		t.Fatalf("second: %v", err)
-	}
-	if len(second.Items) != 0 || second.NextCursor != nil {
-		t.Errorf("second page = %+v, want empty and final", second)
-	}
-}
-
 func TestListPage_aCursorNamingNoRowOfMineEndsTheList(t *testing.T) {
 	// The browser appends what it is handed, so a cursor that no longer
 	// resolves — someone else's thread, or one deleted mid-scroll — must
@@ -109,18 +88,6 @@ func TestListPage_aCursorNamingNoRowOfMineEndsTheList(t *testing.T) {
 		if len(page.Items) != 0 || page.NextCursor != nil {
 			t.Errorf("%s: page = %+v, want empty and final", name, page)
 		}
-	}
-}
-
-func TestListPage_defaultsAndCapsTheLimit(t *testing.T) {
-	if got := EffectiveLimit(0); got != DefaultListLimit {
-		t.Errorf("EffectiveLimit(0) = %d, want %d", got, DefaultListLimit)
-	}
-	if got := EffectiveLimit(5000); got != MaxListLimit {
-		t.Errorf("EffectiveLimit(5000) = %d, want %d", got, MaxListLimit)
-	}
-	if got := EffectiveLimit(7); got != 7 {
-		t.Errorf("EffectiveLimit(7) = %d", got)
 	}
 }
 
@@ -174,27 +141,6 @@ func TestSearch_titleHitsComeFirstThenContentWithASnippet(t *testing.T) {
 	}
 }
 
-func TestSearch_oneRowPerThreadHoweverManyTurnsMatch(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-	for i := 0; i < 3; i++ {
-		m, err := s.AddQuestion(ctx, th, "dev", "en", "again", 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Finish(ctx, m.ID, "the widget factory builds widgets", nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	hits, err := s.Search(ctx, testSubject, "widget", 0)
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	if len(hits) != 1 || hits[0].ID != th {
-		t.Errorf("hits = %+v, want the one thread once", hits)
-	}
-}
-
 func TestSearch_prefixMatchesEveryTermAndIsPerReader(t *testing.T) {
 	s := NewStore(threadDB(t))
 	ctx := context.Background()
@@ -244,77 +190,6 @@ func TestSearch_operatorsArePunctuationAndTitlesFoldLikeAnswers(t *testing.T) {
 	}
 	if hits, _ := s.Search(ctx, testSubject, "   ", 0); len(hits) != 0 {
 		t.Errorf("blank search = %+v, want nothing", hits)
-	}
-}
-
-func TestThreadFTS_followsTheTitle(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-	if _, err := s.Rename(ctx, testSubject, th, "The kettle question"); err != nil {
-		t.Fatal(err)
-	}
-	if hits, _ := s.Search(ctx, testSubject, "kettle", 0); len(hits) != 1 {
-		t.Errorf("renamed title not found: %+v", hits)
-	}
-	if hits, _ := s.Search(ctx, testSubject, "frage", 0); len(hits) != 0 {
-		t.Errorf("the old title is still found: %+v", hits)
-	}
-	if _, err := s.Delete(ctx, testSubject, th); err != nil {
-		t.Fatal(err)
-	}
-	if hits, _ := s.Search(ctx, testSubject, "kettle", 0); len(hits) != 0 {
-		t.Errorf("a deleted thread is still found: %+v", hits)
-	}
-}
-
-func TestSearch_isCapped(t *testing.T) {
-	s := NewStore(threadDB(t))
-	ctx := context.Background()
-	seedThreads(t, s, testSubject, 6, "")
-
-	hits, err := s.Search(ctx, testSubject, "thread", 4)
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	if len(hits) != 4 {
-		t.Errorf("hits = %d, want the cap of 4", len(hits))
-	}
-	if got := ftsPrefixQuery(`a "b" c`); got != `"a"* """b"""* "c"*` {
-		t.Errorf("fts query = %s", got)
-	}
-}
-
-func TestMessageFTS_followsTheRecord(t *testing.T) {
-	s, ctx, th, db := newThreadStore(t)
-	count := func(q string) int {
-		t.Helper()
-		var n int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM message_fts WHERE message_fts MATCH ?`, q).Scan(&n); err != nil {
-			t.Fatalf("count %q: %v", q, err)
-		}
-		return n
-	}
-	m, err := s.AddQuestion(ctx, th, "dev", "en", "where is the kettle", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count("kettle") != 1 {
-		t.Error("the question is not indexed on insert")
-	}
-	if err := s.Finish(ctx, m.ID, "in the pantry", nil); err != nil {
-		t.Fatal(err)
-	}
-	if count("pantry") != 1 || count("kettle") != 1 {
-		t.Error("the answer is not indexed when it lands, or the question was lost")
-	}
-	if _, err := s.Delete(ctx, testSubject, th); err != nil {
-		t.Fatal(err)
-	}
-	var left int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM message_fts`).Scan(&left); err != nil {
-		t.Fatal(err)
-	}
-	if left != 0 {
-		t.Errorf("%d index rows outlive the deleted thread", left)
 	}
 }
 

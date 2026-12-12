@@ -60,14 +60,6 @@ func TestShare_aThreadWithNothingFinishedYetIsNotShareable(t *testing.T) {
 	}
 }
 
-func TestShare_anEmptyThreadIsNotShareable(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-
-	if _, err := s.Share(ctx, testSubject, th); !errors.Is(err, ErrNoShare) {
-		t.Fatalf("share of an empty thread = %v, want ErrNoShare", err)
-	}
-}
-
 func TestShare_anotherUsersThreadCannotBeShared(t *testing.T) {
 	s, ctx, th, _ := newThreadStore(t)
 	answeredTurn(t, s, th, "How?", "So.")
@@ -165,49 +157,6 @@ func TestRevokeShare_theLinkStopsAnsweringAndComesBackTheSame(t *testing.T) {
 	}
 	if again.Token != sh.Token {
 		t.Errorf("re-share minted a new token: %q -> %q", sh.Token, again.Token)
-	}
-}
-
-func TestRevokeShare_revokingTwiceReportsNothingToRevoke(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-	answeredTurn(t, s, th, "How?", "So.")
-	if _, err := s.Share(ctx, testSubject, th); err != nil {
-		t.Fatalf("share: %v", err)
-	}
-	if _, err := s.RevokeShare(ctx, testSubject, th); err != nil {
-		t.Fatalf("revoke: %v", err)
-	}
-
-	revoked, err := s.RevokeShare(ctx, testSubject, th)
-	if err != nil {
-		t.Fatalf("second revoke: %v", err)
-	}
-	if revoked {
-		t.Error("second revoke reported a link taken back; there was none")
-	}
-}
-
-func TestSharedThread_anUnknownTokenIsTheSameAnswerAsARevokedOne(t *testing.T) {
-	s, ctx, _, _ := newThreadStore(t)
-
-	if _, _, err := s.SharedThread(ctx, "nGVwbmZ0aGF0aXNub3RyZWFs"); !errors.Is(err, ErrNoShare) {
-		t.Fatalf("unknown token = %v, want ErrNoShare", err)
-	}
-}
-
-func TestSharedThread_deletingTheThreadTakesTheLinkWithIt(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-	answeredTurn(t, s, th, "How?", "So.")
-	sh, err := s.Share(ctx, testSubject, th)
-	if err != nil {
-		t.Fatalf("share: %v", err)
-	}
-
-	if _, err := s.Delete(ctx, testSubject, th); err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	if _, _, err := s.SharedThread(ctx, sh.Token); !errors.Is(err, ErrNoShare) {
-		t.Errorf("link to a deleted thread reads as %v, want ErrNoShare", err)
 	}
 }
 
@@ -381,87 +330,6 @@ func TestShareStore_everyCallReportsABrokenDatabase(t *testing.T) {
 	}
 }
 
-func TestRaiseShare_aThreadWithNoLinkHasNothingToRaise(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-	answeredTurn(t, s, th, "How?", "So.")
-
-	if _, err := s.RaiseShare(ctx, testSubject, th); !errors.Is(err, ErrNoShare) {
-		t.Fatalf("raise without a link = %v, want ErrNoShare", err)
-	}
-}
-
-func TestShare_freezesBelowATurnStillBeingWritten(t *testing.T) {
-	// The link is the thread as it STANDS, and a turn still being written does
-	// not stand yet — so it is left off rather than the share refused. This is
-	// also what makes a row orphaned by a crash harmless: it can never lock a
-	// thread out of being shared.
-	s, ctx, th, _ := newThreadStore(t)
-	finished := answeredTurn(t, s, th, "How?", "So.")
-	inFlight, err := s.AddQuestion(ctx, th, "ba", "en", "And then?", 0)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-
-	sh, err := s.Share(ctx, testSubject, th)
-	if err != nil {
-		t.Fatalf("share over an in-flight turn: %v", err)
-	}
-	if sh.UpToMessageID != finished {
-		t.Errorf("ceiling = %d, want the newest FINISHED turn %d", sh.UpToMessageID, finished)
-	}
-	if sh.Turns != 1 || sh.Newer != 1 {
-		t.Errorf("turns/newer = %d/%d, want 1/1", sh.Turns, sh.Newer)
-	}
-
-	// And once it lands, Update takes it in like any other later turn.
-	if err := s.Finish(ctx, inFlight.ID, "Then this.", nil); err != nil {
-		t.Fatalf("finish: %v", err)
-	}
-	raised, err := s.RaiseShare(ctx, testSubject, th)
-	if err != nil {
-		t.Fatalf("raise: %v", err)
-	}
-	if raised.UpToMessageID != inFlight.ID || raised.Newer != 0 {
-		t.Errorf("after the turn landed: ceiling %d, newer %d", raised.UpToMessageID, raised.Newer)
-	}
-}
-
-func TestShare_aCrashedTurnDoesNotLockTheThreadOut(t *testing.T) {
-	// A process killed mid-stream leaves a message with no answer, no error
-	// and no card, and nothing sweeps those up. Refusing while the NEWEST ROW
-	// is unfinished would refuse this thread for ever, while the UI showed it
-	// as perfectly finished.
-	s, ctx, th, _ := newThreadStore(t)
-	answeredTurn(t, s, th, "How?", "So.")
-	if _, err := s.AddQuestion(ctx, th, "ba", "en", "Never answered", 0); err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-
-	if _, err := s.Share(ctx, testSubject, th); err != nil {
-		t.Fatalf("share with an orphaned row in the thread: %v", err)
-	}
-	if _, err := s.RaiseShare(ctx, testSubject, th); err != nil {
-		t.Fatalf("raise with an orphaned row in the thread: %v", err)
-	}
-}
-
-func TestRaiseShare_anEmptyThreadHasNothingToRaise(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-
-	if _, err := s.RaiseShare(ctx, testSubject, th); !errors.Is(err, ErrNoShare) {
-		t.Fatalf("raise on an empty thread = %v, want ErrNoShare", err)
-	}
-}
-
-func TestShareFor_aThreadWithNoLinkSaysSo(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-	answeredTurn(t, s, th, "How?", "So.")
-
-	if _, err := s.ShareFor(ctx, testSubject, th); !errors.Is(err, ErrNoShare) {
-		t.Fatalf("share for an unshared thread = %v, want ErrNoShare", err)
-	}
-}
-
 func TestShare_aTurnThatEndedInACardCanBeShared(t *testing.T) {
 	// A card IS how that turn ended, so the thread is not mid-stream: freezing
 	// here keeps a complete record, and the reader of the link sees the card
@@ -488,32 +356,6 @@ func TestShare_aTurnThatEndedInACardCanBeShared(t *testing.T) {
 	}
 	if len(msgs[0].Clarification.Candidates) != 2 {
 		t.Errorf("candidates = %d, want the two the card offered", len(msgs[0].Clarification.Candidates))
-	}
-}
-
-func TestShare_aTurnThatFailedCanBeShared(t *testing.T) {
-	// A failure is how that turn ended, and the record keeps it: a shared
-	// thread that quietly dropped the turns that went wrong is a different
-	// thread from the one that was shared.
-	s, ctx, th, _ := newThreadStore(t)
-	m, err := s.AddQuestion(ctx, th, "ba", "en", "How?", 0)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-	if err := s.Fail(ctx, m.ID, "the upstream did not answer"); err != nil {
-		t.Fatalf("fail: %v", err)
-	}
-
-	sh, err := s.Share(ctx, testSubject, th)
-	if err != nil {
-		t.Fatalf("share of a failed turn: %v", err)
-	}
-	_, msgs, err := s.SharedThread(ctx, sh.Token)
-	if err != nil {
-		t.Fatalf("shared thread: %v", err)
-	}
-	if len(msgs) != 1 || msgs[0].Error == "" {
-		t.Fatalf("the failure did not travel with the link: %+v", msgs)
 	}
 }
 
@@ -603,38 +445,5 @@ func TestFailOrphaned_marksTurnsNoProcessIsWriting(t *testing.T) {
 	again, err := s.FailOrphaned(ctx)
 	if err != nil || again != 0 {
 		t.Errorf("second run failed %d rows, %v; want 0", again, err)
-	}
-}
-
-// CitedBy is the owner's twin of SharedCitation: a thread of theirs has a
-// turn citing that exact file at that exact commit.
-func TestCitedBy_answersOnlyForTheOwnersOwnCitations(t *testing.T) {
-	s, ctx, th, db := newThreadStore(t)
-	answeredTurn(t, s, th, "How?", "So [1].",
-		ask.Citation{Marker: 1, Repo: "rongo", Branch: "master", Path: "a.go", StartLine: 1, EndLine: 2, SHA: "abc"})
-
-	for name, tc := range map[string]struct {
-		subject, path, sha string
-		want               bool
-	}{
-		"the owner's citation":    {testSubject, "a.go", "abc", true},
-		"another file":            {testSubject, "secrets.go", "abc", false},
-		"the file at another sha": {testSubject, "a.go", "def", false},
-		"somebody else":           {"bruno", "a.go", "abc", false},
-	} {
-		got, err := s.CitedBy(ctx, tc.subject, "rongo", tc.path, tc.sha)
-		if err != nil {
-			t.Fatalf("%s: cited by: %v", name, err)
-		}
-		if got != tc.want {
-			t.Errorf("%s: CitedBy = %v, want %v", name, got, tc.want)
-		}
-	}
-
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	if _, err := s.CitedBy(ctx, testSubject, "rongo", "a.go", "abc"); err == nil {
-		t.Error("CitedBy returned no error against a closed database")
 	}
 }

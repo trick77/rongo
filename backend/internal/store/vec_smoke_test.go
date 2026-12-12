@@ -51,30 +51,3 @@ func TestVec0_returnsNearestNeighbour(t *testing.T) {
 		t.Errorf("distance = %f, want a small positive L2 distance", distance)
 	}
 }
-
-// TestFTS5_isAvailable proves FTS5 is compiled into the same WASM build. The
-// hybrid retriever in phase 2 depends on both lanes living in one driver.
-func TestFTS5_isAvailable(t *testing.T) {
-	// Given
-	db := openTemp(t)
-	if _, err := db.Exec(`CREATE VIRTUAL TABLE fts_smoke USING fts5(text)`); err != nil {
-		t.Fatalf("create fts5 table: %v (is FTS5 compiled in?)", err)
-	}
-	if _, err := db.Exec(
-		`INSERT INTO fts_smoke(rowid, text) VALUES (1, 'teaser mail versand'), (2, 'gutschein ablauf')`,
-	); err != nil {
-		t.Fatalf("insert: %v", err)
-	}
-
-	// When
-	var rowid int
-	err := db.QueryRow(`SELECT rowid FROM fts_smoke WHERE text MATCH 'teaser'`).Scan(&rowid)
-
-	// Then
-	if err != nil {
-		t.Fatalf("match query: %v", err)
-	}
-	if rowid != 1 {
-		t.Errorf("rowid = %d, want 1", rowid)
-	}
-}

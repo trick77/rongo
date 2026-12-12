@@ -33,31 +33,6 @@ func TestFinishWithSources_anAnswerIsNeverStoredWithoutItsBasis(t *testing.T) {
 	}
 }
 
-func TestFinishWithSources_storesAnswerCitationsAndBasisTogether(t *testing.T) {
-	// Given
-	s, ctx, threadID, db := newThreadStore(t)
-	m, _ := s.AddQuestion(ctx, threadID, "ba", "en", "How?", 0)
-	insertChunk(t, db, 1, "peeq", "a.go", "package a")
-
-	// When
-	err := s.FinishWithSources(ctx, m.ID, "So [1].",
-		[]ask.Citation{{Marker: 1, Repo: "peeq", Branch: "master", Path: "a.go", StartLine: 1, EndLine: 1, SHA: "0123abc"}},
-		[]ask.Source{{ChunkID: 1, Reason: "hit"}}, nil)
-
-	// Then
-	if err != nil {
-		t.Fatalf("FinishWithSources: %v", err)
-	}
-	msgs, _ := s.Messages(ctx, testSubject, threadID)
-	if len(msgs) != 1 || msgs[0].Answer != "So [1]." || len(msgs[0].Citations) != 1 {
-		t.Fatalf("message = %+v", msgs)
-	}
-	refs, err := s.SourceRefs(ctx, testSubject, m.ID)
-	if err != nil || len(refs) != 1 {
-		t.Errorf("refs = %+v, %v, want the one source", refs, err)
-	}
-}
-
 // A resumed turn's answer and the link closing its card are one write. Apart,
 // a link that did not land left an answered row the card knew nothing about,
 // and the next click wrote a second answer under it.

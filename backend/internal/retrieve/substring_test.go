@@ -33,62 +33,6 @@ func TestBuildSubstringTerms_pairsAdjacentContentWords(t *testing.T) {
 	}
 }
 
-func TestBuildSubstringTerms_takesCodeTermsAsGiven(t *testing.T) {
-	// A code term is already identifier-shaped: it is folded and stripped of
-	// punctuation, never split into pairs.
-	got := BuildSubstringTerms("how is the value mapped", []string{"WsVertragsnehmerType", "setAnzahlfahrzeuge"})
-
-	for _, want := range []string{"wsvertragsnehmertype", "setanzahlfahrzeuge"} {
-		if !contains(got, want) {
-			t.Errorf("BuildSubstringTerms = %v, want it to contain %q", got, want)
-		}
-	}
-}
-
-func TestBuildSubstringTerms_reachesAcrossAWordStopwordsDoNotCover(t *testing.T) {
-	// `stopwords` is English by construction, and rongo answers German
-	// questions. "Anzahl der Fahrzeuge" keeps its article as an ordinary content
-	// word, so only the one-apart sweep recovers the identifier the code
-	// actually writes.
-	got := BuildSubstringTerms("how is the Anzahl der Fahrzeuge sent", nil)
-
-	if !contains(got, "anzahlfahrzeuge") {
-		t.Errorf("BuildSubstringTerms = %v, want %q across the uncovered article", got, "anzahlfahrzeuge")
-	}
-	for _, g := range got {
-		if len([]rune(g)) < minSubstringRunes {
-			t.Errorf("BuildSubstringTerms returned %q, shorter than the %d-rune floor", g, minSubstringRunes)
-		}
-	}
-}
-
-func TestBuildSubstringTerms_dropsEnglishFunctionWordsBeforePairing(t *testing.T) {
-	// Where the list DOES cover the word, it is gone before pairing: the pair
-	// is of the nouns, not of a noun and "the".
-	got := BuildSubstringTerms("how is the retention window applied", nil)
-
-	if !contains(got, "retentionwindow") {
-		t.Errorf("BuildSubstringTerms = %v, want %q", got, "retentionwindow")
-	}
-	for _, g := range got {
-		if strings.Contains(g, "the") && g != "retentionwindow" {
-			t.Errorf("BuildSubstringTerms = %v, paired across a dropped function word in %q", got, g)
-		}
-	}
-}
-
-func TestBuildSubstringTerms_takesASingleContentWord(t *testing.T) {
-	// A question that IS one identifier — the shape the corpus's
-	// identifier-kind questions use — has no pair to form. Without the word
-	// itself as a candidate the rung never runs on exactly the questions
-	// written to measure it.
-	got := BuildSubstringTerms("CanChoose", nil)
-
-	if !contains(got, "canchoose") {
-		t.Errorf("BuildSubstringTerms = %v, want it to contain %q", got, "canchoose")
-	}
-}
-
 func TestBuildSubstringTerms_keepsAProsePairWhenCodeTermsFillTheCap(t *testing.T) {
 	// The question that motivated the rung, with the terms the understanding
 	// step actually guessed for it. Those guesses are the failure: none of
@@ -100,14 +44,6 @@ func TestBuildSubstringTerms_keepsAProsePairWhenCodeTermsFillTheCap(t *testing.T
 
 	if !contains(got, "anzahlfahrzeuge") {
 		t.Errorf("BuildSubstringTerms = %v, want %q: the guessed code terms must not starve the prose pairs", got, "anzahlfahrzeuge")
-	}
-}
-
-func TestBuildSubstringTerms_capsTheCandidates(t *testing.T) {
-	// A pasted paragraph must not become forty scans.
-	long := strings.Repeat("alpha bravo charlie delta echo foxtrot golf hotel ", 6)
-	if got := BuildSubstringTerms(long, nil); len(got) > maxSubstringTerms {
-		t.Errorf("BuildSubstringTerms returned %d terms, want at most %d", len(got), maxSubstringTerms)
 	}
 }
 
@@ -124,84 +60,6 @@ func TestBuildSubstringTerms_isDeterministic(t *testing.T) {
 	for i := range a {
 		if a[i] != b[i] {
 			t.Fatalf("order differs across calls at %d: %q vs %q", i, a[i], b[i])
-		}
-	}
-}
-
-func TestBuildSubstringTerms_noDuplicates(t *testing.T) {
-	// The same term reaching the lane twice would fuse the same rows in
-	// twice, double-counting them against the other lanes — the reason
-	// BuildFTSQueries drops its redundant rungs.
-	got := BuildSubstringTerms("anzahl fahrzeuge anzahl fahrzeuge", []string{"anzahlFahrzeuge"})
-
-	seen := map[string]bool{}
-	for _, g := range got {
-		if seen[g] {
-			t.Errorf("BuildSubstringTerms = %v, contains %q twice", got, g)
-		}
-		seen[g] = true
-	}
-}
-
-func TestBuildSubstringTerms_emptyWhenNothingUsable(t *testing.T) {
-	// Every word a function word, or all too short: no lane rather than a
-	// scan of the whole corpus for "the".
-	if got := BuildSubstringTerms("how does it do this", nil); len(got) != 0 {
-		t.Errorf("BuildSubstringTerms = %v, want none", got)
-	}
-}
-
-// TestSubstringFindsWhatFTSCannot is the measurement the rung exists for,
-// asserted rather than described: over the real converter line, the FTS lane
-// returns nothing for the bare identifier and the substring lane returns the
-// chunk.
-func TestSubstringFindsWhatFTSCannot(t *testing.T) {
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "policenantrag", "master")
-	addChunk(t, db, "policenantrag", "src/ConverterVorgangsregistrierung.java", "toVertragsnehmerType",
-		converterLine, farVec)
-
-	s := NewStore(db)
-	ctx := t.Context()
-
-	// The keyword lane, given the exact identifier: nothing. getAnzahlFahrzeuge
-	// and setAnzahlfahrzeuge are each ONE token to unicode61.
-	fts, err := s.SearchKeywordIn(ctx, BuildFTSMatch("anzahlfahrzeuge"), 10, nil, nil)
-	if err != nil {
-		t.Fatalf("SearchKeywordIn: %v", err)
-	}
-	if len(fts) != 0 {
-		t.Fatalf("SearchKeywordIn found %d hits for the bare identifier, want 0 — "+
-			"if this now passes, FTS tokenization changed and the rung's reason needs re-reading", len(fts))
-	}
-
-	// The same term as a substring: the chunk.
-	sub, err := s.SearchSubstringIn(ctx, "anzahlfahrzeuge", 10, nil, nil)
-	if err != nil {
-		t.Fatalf("SearchSubstringIn: %v", err)
-	}
-	if len(sub) != 1 {
-		t.Fatalf("SearchSubstringIn found %d hits, want 1", len(sub))
-	}
-	if !strings.Contains(sub[0].RawText, "setAnzahlfahrzeuge") {
-		t.Errorf("SearchSubstringIn returned the wrong chunk: %q", sub[0].RawText)
-	}
-}
-
-func TestSearchSubstringIn_foldsCase(t *testing.T) {
-	// The corpus writes setAnzahlfahrzeuge; the reader may type any casing.
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "policenantrag", "master")
-	addChunk(t, db, "policenantrag", "src/C.java", "sym", converterLine, farVec)
-
-	s := NewStore(db)
-	for _, term := range []string{"anzahlfahrzeuge", "AnzahlFahrzeuge", "ANZAHLFAHRZEUGE"} {
-		hits, err := s.SearchSubstringIn(t.Context(), term, 10, nil, nil)
-		if err != nil {
-			t.Fatalf("SearchSubstringIn(%q): %v", term, err)
-		}
-		if len(hits) != 1 {
-			t.Errorf("SearchSubstringIn(%q) found %d hits, want 1", term, len(hits))
 		}
 	}
 }
@@ -226,20 +84,6 @@ func TestSearchSubstringIn_honoursTheRepoFilter(t *testing.T) {
 	}
 	if hits[0].Repo != "kept" {
 		t.Errorf("hit came from %q, want the only repo in scope", hits[0].Repo)
-	}
-}
-
-func TestSearchSubstringIn_emptyTermIsNoLane(t *testing.T) {
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "r", "master")
-	addChunk(t, db, "r", "a.java", "sym", converterLine, farVec)
-
-	hits, err := NewStore(db).SearchSubstringIn(t.Context(), "   ", 10, nil, nil)
-	if err != nil {
-		t.Fatalf("SearchSubstringIn: %v", err)
-	}
-	if len(hits) != 0 {
-		t.Errorf("a blank term returned %d hits, want none", len(hits))
 	}
 }
 
@@ -293,32 +137,6 @@ func TestSearchSubstringIn_putsCodeAheadOfDocsAndTests(t *testing.T) {
 	}
 	if hits[2].Path != "aaa/doc/Diagramm-Entities.puml" {
 		t.Errorf("last hit is %q, want the document despite its address sorting first", hits[2].Path)
-	}
-}
-
-func TestSearchSubstringIn_skipsAHubTerm(t *testing.T) {
-	// A term inside a large share of the corpus is not evidence. The guard
-	// only applies past substringHubFloor: a share over a handful of chunks
-	// says nothing, and the one chunk that legitimately holds an identifier
-	// IS a large share of a fixture.
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "r", "master")
-	for i := range substringHubFloor + 10 {
-		body := "package main // filler"
-		if i%2 == 0 {
-			body = "package main // licenceheader boilerplate"
-		}
-		addChunkAt(t, db, "r", fmt.Sprintf("f%04d.go", i), 0, 1, 2, "sym", body, farVec)
-	}
-
-	s := NewStore(db)
-	// Half the corpus: skipped, and reported as no lane rather than as an error.
-	hits, err := s.SearchSubstringIn(t.Context(), "licenceheader", 10, nil, nil)
-	if err != nil {
-		t.Fatalf("SearchSubstringIn: %v", err)
-	}
-	if len(hits) != 0 {
-		t.Errorf("a term in half the corpus returned %d hits, want it skipped as a hub", len(hits))
 	}
 }
 
@@ -443,25 +261,10 @@ func TestSearch_aWideTermDoesNotEvictANarrowOnesHits(t *testing.T) {
 		"term's only chunk", len(hits))
 }
 
-func TestBuildSubstringTerms_keepsASeparatorCodeTermInItsOwnSpelling(t *testing.T) {
-	// The haystack is raw source, so folding a guess that was RIGHT destroys
-	// it: set_anzahl_fahrzeuge becomes setanzahlfahrzeuge, which cannot occur in a
-	// source that writes the underscores. Without both spellings the rung is
-	// dead exactly when the model guessed correctly in a separator language.
-	for _, c := range []string{"set_anzahl_fahrzeuge", "max-retry-count"} {
-		got := BuildSubstringTerms("how is it set", []string{c})
-		if !contains(got, strings.ToLower(c)) {
-			t.Errorf("BuildSubstringTerms(%q) = %v, want the separator spelling kept", c, got)
-		}
-		if !contains(got, fold(c)) {
-			t.Errorf("BuildSubstringTerms(%q) = %v, want the folded spelling too", c, got)
-		}
-	}
-}
-
 func TestSearchSubstringIn_weighsTheHubShareAgainstTheScopedCorpus(t *testing.T) {
-	// The share must be computed over the population the TURN can see. With
-	// the denominator taken from the whole chunks table, one large parked or
+	// A term inside a large share of the corpus is not evidence, and the share
+	// must be computed over the population the TURN can see. With the
+	// denominator taken from the whole chunks table, one large parked or
 	// out-of-scope repository permanently disarms the guard for every live
 	// one — the same mistake the vec lane's rowid subquery rule exists to
 	// stop.

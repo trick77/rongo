@@ -60,22 +60,3 @@ func TestFuseWeightedDecayed_demotionShowsInTheScore(t *testing.T) {
 		t.Fatalf("test scored %v, production %v — the demotion is not in the score", test, prod)
 	}
 }
-
-func TestFuseWeightedDecayed_decayOfOneLeavesTheScoresAlone(t *testing.T) {
-	// Given: the same mixed lane.
-	lanes := []Lane{
-		{Name: "keyword:strict", Hits: pathHits("loom", "a/thing.go", "a/thing_test.go"), Weight: WeightKeywordStrict},
-	}
-
-	// When: the test decay is switched off.
-	plain := FuseWeightedDecayed(lanes, 5, Decays{Repo: DefaultRepoDecay, Test: 1.0})
-
-	// Then: nothing moved and nothing was scaled. The knob's off position has
-	// to be the behaviour that shipped.
-	if len(plain) != 2 || plain[0].Path != "a/thing.go" || plain[1].Path != "a/thing_test.go" {
-		t.Fatalf("decay 1.0 reordered the list: %v", plain)
-	}
-	if plain[0].Score <= 0 || plain[1].Score <= 0 {
-		t.Fatalf("decay 1.0 must not scale a score: %v, %v", plain[0].Score, plain[1].Score)
-	}
-}

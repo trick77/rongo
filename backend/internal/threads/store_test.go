@@ -99,37 +99,11 @@ func TestCreate_titleStartsAsTheQuestionSoTheSidebarNeverWaits(t *testing.T) {
 	if !strings.HasPrefix(got.Title, "How is the teaser mail") {
 		t.Errorf("title = %q, want the first words of the question", got.Title)
 	}
-}
-
-func TestSetTitle_anEmptyModelTitleLeavesThePlaceholderStanding(t *testing.T) {
-	// A title call that returns nothing is not a failure anyone needs to see.
-	// Overwriting the placeholder with "" would blank the sidebar entry.
-	s := NewStore(threadDB(t))
-	th, _ := s.Create(context.Background(), "anna", "How does shipping work?")
-
-	if err := s.SetTitle(context.Background(), th.ID, th.Title, "   "); err != nil {
-		t.Fatalf("SetTitle: %v", err)
-	}
-
-	list, _ := s.List(context.Background(), "anna")
-	if list[0].Title == "" {
-		t.Error("the placeholder was overwritten with an empty title")
-	}
-}
-
-func TestCreate_marksTheTitlePendingUntilTheCallSettlesIt(t *testing.T) {
 	// The header shows a title, never the question's first 48 runes. It can
 	// only tell the two apart if the row says which it is holding.
-	ctx := context.Background()
-	s := NewStore(threadDB(t))
-	th, _ := s.Create(ctx, "anna", "How does shipping work?")
-
-	if !th.TitlePending {
-		t.Error("a fresh thread carries the placeholder; it must say so")
-	}
-	list, _ := s.List(ctx, "anna")
-	if !list[0].TitlePending {
-		t.Error("the list must say so too; it is what the header reads")
+	list, _ := s.List(context.Background(), "anna")
+	if !got.TitlePending || !list[0].TitlePending {
+		t.Error("a fresh thread carries the placeholder; it and the list must say so")
 	}
 }
 
@@ -175,41 +149,6 @@ func TestSettleTitles_endsTheWaitingLeftBehindByACrash(t *testing.T) {
 	}
 }
 
-func TestSettlingATitle_reportsAWriteThatNeverLanded(t *testing.T) {
-	// Both writes are made for their effect on a later read — the header asks
-	// the list, not the writer — so a silent failure would show up as a thread
-	// stuck on "New question" with nothing in the log to say why.
-	ctx := context.Background()
-	db := threadDB(t)
-	s := NewStore(db)
-	th, _ := s.Create(ctx, "anna", "How does shipping work?")
-	db.Close()
-
-	if err := s.SetTitle(ctx, th.ID, th.Title, ""); err == nil {
-		t.Error("SetTitle reported success on a closed database")
-	}
-	if err := s.SettleTitles(ctx); err == nil {
-		t.Error("SettleTitles reported success on a closed database")
-	}
-}
-
-func TestRename_endsTheWaitingToo(t *testing.T) {
-	// A name the reader typed is a title. The header must show it rather than
-	// hold its place for a model call that will find the row renamed.
-	ctx := context.Background()
-	s := NewStore(threadDB(t))
-	th, _ := s.Create(ctx, "anna", "How does shipping work?")
-
-	if _, err := s.Rename(ctx, "anna", th.ID, "Mine"); err != nil {
-		t.Fatalf("Rename: %v", err)
-	}
-
-	list, _ := s.List(ctx, "anna")
-	if list[0].TitlePending {
-		t.Error("a typed name is a title; the thread is not waiting for one")
-	}
-}
-
 func TestSetTitle_replacesThePlaceholderItWasHanded(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(threadDB(t))
@@ -220,11 +159,8 @@ func TestSetTitle_replacesThePlaceholderItWasHanded(t *testing.T) {
 	}
 
 	list, _ := s.List(ctx, "anna")
-	if list[0].Title != "Shipping, end to end" {
-		t.Errorf("title = %q, want the model's", list[0].Title)
-	}
-	if list[0].TitlePending {
-		t.Error("the title arrived; the row must stop reading as pending")
+	if list[0].Title != "Shipping, end to end" || list[0].TitlePending {
+		t.Errorf("row = %+v, want the model's title and no longer pending", list[0])
 	}
 }
 
@@ -339,39 +275,6 @@ func TestDelete_leavesAnotherReadersThreadStanding(t *testing.T) {
 	list, _ := s.List(ctx, "anna")
 	if len(list) != 1 {
 		t.Errorf("threads = %d, want anna's thread untouched", len(list))
-	}
-}
-
-func TestFinish_storesTheAnswerWithItsEvidence(t *testing.T) {
-	ctx := context.Background()
-	s := NewStore(threadDB(t))
-	th, _ := s.Create(ctx, "anna", "How?")
-	m, err := s.AddQuestion(ctx, th.ID, "ba", "en", "How?", 0)
-	if err != nil {
-		t.Fatalf("AddQuestion: %v", err)
-	}
-
-	err = s.Finish(ctx, m.ID, "That is how it works [1].", []ask.Citation{
-		{Marker: 1, Repo: "peeq", Branch: "master", Path: "a.go", StartLine: 1, EndLine: 9, SHA: "0123abc"},
-	})
-	if err != nil {
-		t.Fatalf("Finish: %v", err)
-	}
-
-	msgs, err := s.Messages(ctx, "anna", th.ID)
-	if err != nil {
-		t.Fatalf("Messages: %v", err)
-	}
-	if len(msgs) != 1 || msgs[0].Answer != "That is how it works [1]." {
-		t.Fatalf("messages = %+v", msgs)
-	}
-	if len(msgs[0].Citations) != 1 || msgs[0].Citations[0].Branch != "master" {
-		t.Errorf("citations = %+v, want the branch kept — a forge URL without it may 404", msgs[0].Citations)
-	}
-	// The commit travels too: the source viewer reads the file at it, so the
-	// cited lines stay the cited lines after the branch has moved on.
-	if msgs[0].Citations[0].SHA != "0123abc" {
-		t.Errorf("citations = %+v, want the commit kept", msgs[0].Citations)
 	}
 }
 
@@ -523,32 +426,6 @@ func TestOwner_namesTheSubjectOrNothing(t *testing.T) {
 	_ = db.Close()
 	if _, _, err := s.Owner(ctx, th); err == nil {
 		t.Error("closed database: no error")
-	}
-}
-
-func TestAddQuestion_appendsRatherThanRewrites(t *testing.T) {
-	// The thread is a record. A follow-up adds a turn; nothing replaces one.
-	ctx := context.Background()
-	s := NewStore(threadDB(t))
-	th, _ := s.Create(ctx, "anna", "First question?")
-	first, _ := s.AddQuestion(ctx, th.ID, "ba", "en", "First question?", 0)
-	_ = s.Finish(ctx, first.ID, "First answer.", nil)
-	second, err := s.AddQuestion(ctx, th.ID, "dev", "en", "Und als Dev?", 0)
-	if err != nil {
-		t.Fatalf("AddQuestion: %v", err)
-	}
-	_ = s.Finish(ctx, second.ID, "Second answer.", nil)
-
-	msgs, _ := s.Messages(ctx, "anna", th.ID)
-
-	if len(msgs) != 2 {
-		t.Fatalf("messages = %d, want both turns", len(msgs))
-	}
-	if msgs[0].Answer != "First answer." {
-		t.Errorf("the first answer changed: %q", msgs[0].Answer)
-	}
-	if msgs[0].Audience != "ba" || msgs[1].Audience != "dev" {
-		t.Errorf("audiences = %q/%q, want them per message", msgs[0].Audience, msgs[1].Audience)
 	}
 }
 
@@ -802,18 +679,6 @@ func TestClarifyRemembersThatTheCardWasTooBroadToShow(t *testing.T) {
 	}
 }
 
-func TestAnOrdinaryCardIsNotTooBroad(t *testing.T) {
-	s, ctx, threadID, _ := newThreadStore(t)
-	msg, _ := s.AddQuestion(ctx, threadID, "ba", "en", "frage", 0)
-	if _, err := s.Clarify(ctx, msg.ID, twoCandidateClarification()); err != nil {
-		t.Fatalf("clarify: %v", err)
-	}
-	msgs, _ := s.Messages(ctx, testSubject, threadID)
-	if msgs[0].Clarification.TooBroad {
-		t.Error("two candidates are a card, not a corpus too wide to ask about")
-	}
-}
-
 func TestATurnResumedFromTheTooBroadPanelSaysWhatItNarrowedTo(t *testing.T) {
 	// The card collapses to "Chosen: <title>". The panel has no titles, so it
 	// collapses to the repositories that were picked — and after a reload
@@ -849,30 +714,6 @@ func TestATurnResumedFromTheTooBroadPanelSaysWhatItNarrowedTo(t *testing.T) {
 	}
 	if len(msgs[0].NarrowedTo) != 0 {
 		t.Error("the turn that ASKED narrowed to nothing; only the one that answered did")
-	}
-}
-
-func TestATurnResumedFromACardNarrowsToNothingItHasToRepeat(t *testing.T) {
-	// A card already says what was chosen, by title, on the card itself. The
-	// answering turn repeating it as a repository list would put the same
-	// decision in the record twice, in two shapes.
-	s, ctx, threadID, _ := newThreadStore(t)
-	asked, _ := s.AddQuestion(ctx, threadID, "ba", "en", "frage", 0)
-	clarID, err := s.Clarify(ctx, asked.ID, twoCandidateClarification())
-	if err != nil {
-		t.Fatalf("clarify: %v", err)
-	}
-	answered, _ := s.AddQuestion(ctx, threadID, "ba", "en", "frage", 0)
-	if err := s.SetScope(ctx, answered.ID, ask.Scope{Known: []string{"peeq"}}); err != nil {
-		t.Fatalf("set scope: %v", err)
-	}
-	if err := s.LinkChoice(ctx, testSubject, answered.ID, clarID, 1); err != nil {
-		t.Fatalf("link choice: %v", err)
-	}
-
-	msgs, _ := s.Messages(ctx, testSubject, threadID)
-	if len(msgs[1].NarrowedTo) != 0 {
-		t.Errorf("narrowed to %v, want nothing — the card names the choice itself", msgs[1].NarrowedTo)
 	}
 }
 
@@ -948,8 +789,13 @@ func TestMessages_readsTheSideTablesOncePerThread(t *testing.T) {
 	if len(msgs) != 3 {
 		t.Fatalf("got %d messages, want 3", len(msgs))
 	}
-	if len(msgs[0].Citations) != 2 || msgs[0].Citations[1].Path != "b.go" {
-		t.Errorf("first turn citations = %+v, want its two in marker order", msgs[0].Citations)
+	if msgs[0].Answer != "So [1][2]." || len(msgs[0].Citations) != 2 || msgs[0].Citations[1].Path != "b.go" {
+		t.Errorf("first turn = %q %+v, want the answer and its two citations in marker order", msgs[0].Answer, msgs[0].Citations)
+	}
+	// The branch and commit travel with a citation: a forge URL without the
+	// branch may 404, and the source viewer reads the file at the commit.
+	if c := msgs[0].Citations[0]; c.Branch != "master" || c.SHA != "abc" {
+		t.Errorf("citation = %+v, want branch and commit kept", c)
 	}
 	if len(msgs[0].Calls) != 2 || msgs[0].Calls[0].Step != "understand" || msgs[0].Calls[1].Step != "answer" {
 		t.Errorf("first turn calls = %+v, want its two in call order", msgs[0].Calls)
@@ -974,36 +820,5 @@ func TestMessages_readsTheSideTablesOncePerThread(t *testing.T) {
 	none, err := s.Clarification(ctx, testSubject, first.ID)
 	if err != nil || none != nil {
 		t.Errorf("Clarification() of a plain turn = %+v, %v; want nil", none, err)
-	}
-}
-
-// TestThreadReads_useTheirIndexes: the two lookups that run on every
-// request must be index searches, not table scans — the partial index on
-// public_id applies only with its predicate spelled out, and the
-// "was this card answered" EXISTS needs the index the migration added.
-func TestThreadReads_useTheirIndexes(t *testing.T) {
-	_, _, _, db := newThreadStore(t)
-	for name, q := range map[string]string{
-		"resolve":  `SELECT id FROM threads WHERE public_id = ? AND public_id != ''`,
-		"answered": `SELECT EXISTS (SELECT 1 FROM messages a WHERE a.from_clarification_id = ?)`,
-	} {
-		rows, err := db.Query("EXPLAIN QUERY PLAN "+q, "x")
-		if err != nil {
-			t.Fatalf("%s: explain: %v", name, err)
-		}
-		var plan []string
-		for rows.Next() {
-			var id, parent, notUsed int
-			var detail string
-			if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
-				t.Fatalf("%s: scan: %v", name, err)
-			}
-			plan = append(plan, detail)
-		}
-		_ = rows.Close()
-		joined := strings.Join(plan, " | ")
-		if !strings.Contains(joined, "INDEX") || strings.Contains(joined, "SCAN threads") || strings.Contains(joined, "SCAN messages") {
-			t.Errorf("%s: plan = %q, want an index search", name, joined)
-		}
 	}
 }

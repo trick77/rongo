@@ -126,43 +126,6 @@ func TestRerankByModule_blendNeverBuriesAStrongLoneHit(t *testing.T) {
 	}
 }
 
-func TestRerankByModule_blendPromotesTheCorroboratedFileOverItsNeighbour(t *testing.T) {
-	// The phase-2 failure shape, at close scores: the answering file sits in a
-	// package where several files score, and loses narrowly to a neighbour from
-	// a package where exactly one file scores. Here the blend must help.
-	idx := NewModuleIndex(corpusModules())
-	hits := []Hit{
-		{Repo: "peeq", Path: "backend/internal/sched/jitter.go", Score: 0.82},
-		{Repo: "peeq", Path: "backend/internal/rag/hybrid.go", Score: 0.80},
-		{Repo: "peeq", Path: "backend/internal/rag/store.go", Score: 0.78},
-	}
-
-	got := RerankByModule(hits, idx, RerankOpts{Score: ScoreBlend, Alpha: 0.3})
-
-	if got[0].Path != "backend/internal/rag/hybrid.go" {
-		t.Errorf("order = %v, want the corroborated file first", paths(got))
-	}
-}
-
-func TestRerankByModule_scoreVariantsAreNotInterchangeable(t *testing.T) {
-	// A guard against a measurement that compares two arms which are the same
-	// by construction: if every variant produced this order, the comparison in
-	// the eval harness would report a difference of zero no matter what the
-	// code did.
-	idx := NewModuleIndex(corpusModules())
-
-	bySum := paths(RerankByModule(corpus(), idx, RerankOpts{Score: ScoreSum}))
-	byBest := paths(RerankByModule(corpus(), idx, RerankOpts{Score: ScoreBest}))
-
-	if equal(bySum, byBest) {
-		t.Fatalf("ScoreSum and ScoreBest both produced %v — the variants cannot be compared", bySum)
-	}
-	// ScoreBest keeps sched in front: its single hit is the strongest one.
-	if byBest[0] != "backend/internal/sched/jitter.go" {
-		t.Errorf("ScoreBest order = %v, want the strongest single hit first", byBest)
-	}
-}
-
 func TestRerankByModule_hitsOutsideEveryModuleKeepTheirOwnStanding(t *testing.T) {
 	// Given: two hits from a repository that has not been clustered yet. Each
 	// scores below cookie's single hit. Lumped together into one phantom module

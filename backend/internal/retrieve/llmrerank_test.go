@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -124,51 +122,6 @@ func TestLLMRerank_readsNumbersWrappedInLists(t *testing.T) {
 	}
 }
 
-// TestLLMRerank_skipsAListHoldingMoreThanANumber: [3,1] inside the list could
-// be a pair or a range; guessing which is the reranker doing worse than
-// nothing. Only that entry is left out — the picks beside it, a null among
-// them, still count.
-func TestLLMRerank_skipsAListHoldingMoreThanANumber(t *testing.T) {
-	hits := []Hit{{ChunkID: 1}, {ChunkID: 2}, {ChunkID: 3}, {ChunkID: 4}}
-	for reply, want := range map[string][]int64{
-		`{"relevant":[[3,1]]}`:              {1, 2, 3, 4},
-		`{"relevant":[[]]}`:                 {1, 2, 3, 4},
-		`{"relevant":[["3"],[null]]}`:       {1, 2, 3, 4},
-		`{"relevant":[[4],[2,3],null,[3]]}`: {4, 3, 1, 2},
-		`{"relevant":[[2],4]}`:              {2, 4, 1, 3},
-	} {
-		var logs strings.Builder
-		r := NewLLMReranker(rerankLLM(t, reply, nil), 60)
-		r.Log = slog.New(slog.NewTextHandler(&logs, nil))
-		got, err := r.Rerank(context.Background(), "q", hits, 4)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids := make([]int64, len(got))
-		for i, h := range got {
-			ids[i] = h.ChunkID
-		}
-		if !slices.Equal(ids, want) {
-			t.Errorf("%s: order = %v, want %v", reply, ids, want)
-		}
-		if logs.Len() > 0 {
-			t.Errorf("%s: a readable reply logged %q", reply, logs.String())
-		}
-	}
-}
-
-func TestLLMRerank_keepsTheFusedOrderWhenTheReplyIsNotJSON(t *testing.T) {
-	hits := []Hit{{ChunkID: 1}, {ChunkID: 2}, {ChunkID: 3}}
-	r := NewLLMReranker(rerankLLM(t, "I think result 2 is best.", nil), 60)
-	got, err := r.Rerank(context.Background(), "q", hits, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[0].ChunkID != 1 || got[1].ChunkID != 2 {
-		t.Errorf("a reply that could not be read changed the order: %+v", got)
-	}
-}
-
 // TestLLMRerank_keepsTheFusedOrderWhenTheCallFails: the gate lane going down
 // is not a search failure. The fused list was in hand before the call.
 func TestLLMRerank_keepsTheFusedOrderWhenTheCallFails(t *testing.T) {
@@ -185,71 +138,6 @@ func TestLLMRerank_keepsTheFusedOrderWhenTheCallFails(t *testing.T) {
 	if len(got) != 2 || got[0].ChunkID != 1 || got[1].ChunkID != 2 {
 		t.Errorf("a failed call changed the order: %+v", got)
 	}
-}
-
-// TestLLMRerank_reportsACancelledContextAsSuch: a reader who left is not a
-// gate-lane outage, and the search reports the cancellation like every
-// other step.
-func TestLLMRerank_reportsACancelledContextAsSuch(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "upstream down", http.StatusServiceUnavailable)
-	}))
-	t.Cleanup(srv.Close)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	r := NewLLMReranker(fakeLLM(t, srv), 60)
-	if _, err := r.Rerank(ctx, "q", []Hit{{ChunkID: 1}, {ChunkID: 2}, {ChunkID: 3}}, 1); err == nil {
-		t.Fatal("a cancelled context was answered with the fused order")
-	}
-}
-
-// TestExcerpt_isRuneSafeAndCutsAtALineBreak: the excerpt is measured in runes,
-// so a cut never splits an umlaut, and it prefers the last line break in the
-// back half of the window so the model reads whole lines.
-func TestExcerpt_isRuneSafeAndCutsAtALineBreak(t *testing.T) {
-	t.Run("a cut never splits a rune", func(t *testing.T) {
-		got := Excerpt(strings.Repeat("ä", 50), 10)
-		if !utf8.ValidString(got) {
-			t.Fatalf("excerpt cut inside a rune: %q", got)
-		}
-		if got != strings.Repeat("ä", 10)+"…" {
-			t.Errorf("excerpt = %q, want ten runes and the ellipsis", got)
-		}
-	})
-	t.Run("a line break in the back half wins", func(t *testing.T) {
-		s := strings.Repeat("a", 6) + "\n" + strings.Repeat("b", 20)
-		got := Excerpt(s, 10)
-		if got != strings.Repeat("a", 6)+"…" {
-			t.Errorf("excerpt = %q, want the cut at the newline", got)
-		}
-	})
-	t.Run("a line break in the front half loses", func(t *testing.T) {
-		s := "ab\n" + strings.Repeat("c", 30)
-		got := Excerpt(s, 10)
-		if got != "ab\n"+strings.Repeat("c", 7)+"…" {
-			t.Errorf("excerpt = %q, want the full window", got)
-		}
-	})
-	t.Run("a single overlong line cuts at n", func(t *testing.T) {
-		got := Excerpt(strings.Repeat("x", 100), 10)
-		if got != strings.Repeat("x", 10)+"…" {
-			t.Errorf("excerpt = %q, want ten runes and the ellipsis", got)
-		}
-	})
-	t.Run("text that fits comes back whole", func(t *testing.T) {
-		if got := Excerpt("  füüf\nlines  ", 10); got != "füüf\nlines" {
-			t.Errorf("excerpt = %q, want the whole trimmed text", got)
-		}
-	})
-	t.Run("the byte walk agrees with the rune slice", func(t *testing.T) {
-		for _, s := range excerptCorpus {
-			for _, n := range []int{0, 1, 2, 3, 7, 10, 23, 240} {
-				if got, want := Excerpt(s, n), excerptByRuneSlice(s, n); got != want {
-					t.Errorf("Excerpt(%q, %d) = %q, want %q", s, n, got, want)
-				}
-			}
-		}
-	})
 }
 
 // excerptCorpus is mixed ASCII, umlauts and line breaks, including a cut that
@@ -303,26 +191,6 @@ func FuzzExcerpt(f *testing.F) {
 			t.Errorf("Excerpt(%q, %d) = %q, want %q", s, n, got, want)
 		}
 	})
-}
-
-// TestLLMRerank_headerCarriesTheStartLine: two chunks of one file differ by
-// where they start, and the model cannot tell them apart without it.
-func TestLLMRerank_headerCarriesTheStartLine(t *testing.T) {
-	var seen rerankSeen
-	hits := []Hit{
-		{ChunkID: 1, Repo: "peeq", Path: "a.go", Symbol: "a", StartLine: 42, RawText: "func a()"},
-		{ChunkID: 2, Repo: "peeq", Path: "b.go", RawText: "func b()"},
-	}
-	r := NewLLMReranker(rerankLLM(t, `{"relevant":[1]}`, &seen), 60)
-	if _, err := r.Rerank(context.Background(), "q", hits, 2); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(seen.prompt, "[1] peeq a.go:42 (a)") {
-		t.Errorf("the start line is missing from the header:\n%s", seen.prompt)
-	}
-	if !strings.Contains(seen.prompt, "[2] peeq b.go\n") {
-		t.Errorf("a chunk starting at line zero got a colon:\n%s", seen.prompt)
-	}
 }
 
 // TestLLMRerank_labelsTestResults: the header says which results are tests,

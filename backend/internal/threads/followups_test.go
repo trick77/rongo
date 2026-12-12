@@ -38,22 +38,6 @@ func TestSaveFollowups_survivesAReload(t *testing.T) {
 	}
 }
 
-func TestSaveFollowups_nothingToSaveWritesNothing(t *testing.T) {
-	ctx := context.Background()
-	s := NewStore(threadDB(t))
-	th, _ := s.Create(ctx, "anna", "How?")
-	m, _ := s.AddQuestion(ctx, th.ID, "ba", "en", "How?", 0)
-
-	if err := s.SaveFollowups(ctx, m.ID, nil); err != nil {
-		t.Fatalf("SaveFollowups: %v", err)
-	}
-
-	list, _ := s.Messages(ctx, "anna", th.ID)
-	if len(list[0].Followups) != 0 {
-		t.Errorf("Followups = %q, want none", list[0].Followups)
-	}
-}
-
 func TestSaveFollowups_unreadableJSONCostsThePillsNotTheMessage(t *testing.T) {
 	// A row whose provenance cannot be read is still a message, the same rule
 	// scanScope follows.

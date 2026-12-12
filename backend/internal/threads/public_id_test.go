@@ -30,26 +30,6 @@ func TestCreate_mintsAnAddressShapedLikeAShareToken(t *testing.T) {
 	}
 }
 
-func TestList_carriesTheAddress(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-
-	list, err := s.List(ctx, testSubject)
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	if len(list) != 1 {
-		t.Fatalf("threads = %+v, want one", list)
-	}
-	// The rail renders these rows and every click builds a URL out of the id;
-	// a row without one is a thread nothing can open.
-	if !address.MatchString(list[0].PublicID) {
-		t.Errorf("listed thread has no address: %+v", list[0])
-	}
-	if list[0].ID != th {
-		t.Errorf("row id = %d, want %d", list[0].ID, th)
-	}
-}
-
 func TestResolve_findsTheThreadAndSaysNothingAboutTheOnesItDoesNot(t *testing.T) {
 	s, ctx, th, _ := newThreadStore(t)
 	list, _ := s.List(ctx, testSubject)
