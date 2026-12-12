@@ -155,6 +155,8 @@ services:
       # certificate dumped by mailcowdockerized-certdumper-1.
       traefik.http.routers.rongo.tls: "true"
       traefik.http.services.rongo.loadbalancer.server.port: "8080"
+      com.centurylinklabs.watchtower.enable: "false"
+      ship.deploy: "true"
 
 networks:
   # Created by the Traefik stack, not by this one.
