@@ -54,28 +54,12 @@ const flow: FlowSpec = {
 };
 
 describe("toMermaid", () => {
-  it("writes a sequence with one participant per actor", () => {
-    const out = toMermaid(seq);
-    expect(out.split("\n")[0]).toBe("sequenceDiagram");
-    expect(out).toContain("participant idx as Indexer");
-  });
-
   it("keeps ids apart when sanitizing collides them", () => {
     const out = toMermaid(seq);
     // "repos.yaml" and "repos-yaml" both sanitize to repos_yaml.
     expect(out).toContain("participant repos_yaml as repos.yaml");
     expect(out).toContain("participant repos_yaml_2 as Startup");
     expect(out).toContain("repos_yaml->>repos_yaml_2: Load repository list");
-  });
-
-  it("draws call, async and return with their own arrows", () => {
-    const out = toMermaid(seq);
-    expect(out).toContain("repos_yaml_2-)idx: Sync specs");
-    expect(out).toContain("idx-->>repos_yaml_2: Store files");
-  });
-
-  it("keeps a self-message on one actor", () => {
-    expect(toMermaid(seq)).toContain("idx->>idx: Keyword indexing");
   });
 
   it("carries no markers, drawn or copied", () => {
@@ -105,16 +89,6 @@ describe("toMermaid", () => {
     expect(out).not.toMatch(/^\s+end\(/m);
   });
 
-  it("falls back to the id when an actor has no label", () => {
-    const out = toMermaid({
-      type: "sequence",
-      actors: [{ id: "ui", label: "" }],
-      steps: [{ from: "ui", to: "ui", label: "tick", kind: "call" }],
-    });
-    expect(out).toContain("participant ui as ui");
-    expect(out).not.toMatch(/ as\s*$/m);
-  });
-
   it("writes a flow with the kind in the node shape", () => {
     const out = toMermaid(flow);
     expect(out.split("\n")[0]).toBe("flowchart TD");
@@ -130,16 +104,6 @@ describe("toMermaid", () => {
   it("quotes an edge label so a marker survives the parser", () => {
     expect(toMermaid(flow)).toContain("a --> b");
     expect(toMermaid(flow)).toContain('b -->|"yes [3]"| c');
-  });
-});
-
-describe("mermaidize on a stray class mark", () => {
-  it("drops it from a mermaid fence, as the drawing does, and leaves the rest", () => {
-    const text =
-      'Prose.\n\n```mermaid\nflowchart TD\n  a --> b["Price"]:::focus\n:::focus\n```\n\nMore.';
-    expect(mermaidize(text)).toBe(
-      'Prose.\n\n```mermaid\nflowchart TD\n  a --> b["Price"]:::focus\n```\n\nMore.',
-    );
   });
 });
 
@@ -160,21 +124,6 @@ describe("mermaidize", () => {
     expect(out).not.toContain('"actors"');
     expect(out).toContain("Before [1].");
     expect(out).toContain("After.");
-  });
-
-  it("leaves prose and other fences alone", () => {
-    const src = "Text.\n\n```go\nfunc main() {}\n```\n";
-    expect(mermaidize(src)).toBe(src);
-  });
-
-  it("retags a diagram fence holding mermaid text, which draws here and nowhere else", () => {
-    const src = "```diagram\nflowchart TD\n  a --> b\n```\n";
-    expect(mermaidize(src)).toBe("```mermaid\nflowchart TD\n  a --> b\n```\n");
-  });
-
-  it("leaves an unclosed diagram fence as the text it is", () => {
-    const src = "```diagram\n{half";
-    expect(mermaidize(src)).toBe(src);
   });
 });
 

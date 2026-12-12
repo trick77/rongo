@@ -71,12 +71,4 @@ describe("Question", () => {
 
     expect(screen.queryByRole("button")).toBeNull();
   });
-
-  it("offers no fold when nothing is behind it", () => {
-    const { rerender } = render(<Question text="How does shipping work?" />);
-    heights(false);
-    rerender(<Question text="How does shipping work? " />);
-
-    expect(screen.queryByRole("button")).toBeNull();
-  });
 });

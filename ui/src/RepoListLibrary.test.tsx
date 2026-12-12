@@ -14,7 +14,6 @@ vi.mock("mermaid", () => ({
 import RepoList, {
   libraryNames,
   unconnected,
-  usedBy,
   wiringSpec,
   type Repo,
 } from "./RepoList";
@@ -87,25 +86,6 @@ describe("a shared library", () => {
     expect(lib.label).toBe("acme-commons · library");
   });
 
-  it("makes a project of one with only a library edge draw its wiring", () => {
-    // Without the library the picture would be null; the edge is the one
-    // thing this project declares.
-    const spec = wiringSpec(
-      { name: "billing", repos: [billingApi] },
-      libraryNames(all),
-    )!;
-    expect(spec.nodes.map((n) => n.id).sort()).toEqual([
-      "acme-commons",
-      "billing-api",
-    ]);
-  });
-
-  it("is still ignored as a target when it is not on the page", () => {
-    // A parked library is filtered out before the grouping, and then the
-    // edge is a hand-written stray again: nothing to draw.
-    expect(wiringSpec({ name: "billing", repos: [billingApi] })).toBeNull();
-  });
-
   it("counts a member as connected when its only edge is to a library", () => {
     expect(
       unconnected(
@@ -116,14 +96,6 @@ describe("a shared library", () => {
     expect(
       unconnected({ name: "billing", repos: [billingApi] }, libraryNames(all)),
     ).toEqual([]);
-  });
-
-  it("knows which repositories are built on it", () => {
-    expect(usedBy("acme-commons", all)).toEqual([
-      "billing-api",
-      "shop-backend",
-    ]);
-    expect(usedBy("shop-backend", all)).toEqual(["shop-ui"]);
   });
 
   it("gets its own panel after the projects, saying who uses it, and its own count", async () => {

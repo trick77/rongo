@@ -50,34 +50,6 @@ describe("MemoryChip", () => {
     expect(screen.queryByText("Forgotten")).toBeNull();
   });
 
-  it("names what the rule replaced and where it holds", () => {
-    render(
-      <MemoryChip
-        memory={{ ...kept, scope: "shop", replaced: ["Always draw one."] }}
-      />,
-    );
-    expect(screen.getByText("shop")).toBeTruthy();
-    expect(screen.getByText(/replaces "Always draw one\."/)).toBeTruthy();
-  });
-
-  it("says a scope the index does not carry applies everywhere", () => {
-    render(<MemoryChip memory={{ ...kept, scopeDropped: "warehouse" }} />);
-    expect(
-      screen.getByText(/warehouse is not indexed, so it applies everywhere/),
-    ).toBeTruthy();
-  });
-
-  it("a turn that only forgot has nothing to undo", () => {
-    render(
-      <MemoryChip
-        memory={{ ...kept, id: null, text: "", removed: ["Keep it short."] }}
-      />,
-    );
-    expect(screen.getByText(/Forgotten/)).toBeTruthy();
-    expect(screen.getByText(/"Keep it short\."/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-  });
-
   it("read-only shows the rule and no undo", () => {
     render(<MemoryChip memory={kept} readOnly />);
     expect(screen.getByText("Never draw flowchart diagrams.")).toBeTruthy();

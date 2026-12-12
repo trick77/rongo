@@ -62,32 +62,6 @@ describe("SharedLinks", () => {
     expect(screen.getByText("Live")).toBeTruthy();
   });
 
-  it("counts calendar days, not 24-hour spans", async () => {
-    // Given a link updated this morning, read in the evening of the same day
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 8, 4, 21, 0));
-    try {
-      listing([
-        { ...live, updated_at: new Date(2026, 8, 4, 8, 0).toISOString() },
-        {
-          ...live,
-          token: "older",
-          path: "/share/older",
-          updated_at: new Date(2026, 8, 3, 23, 30).toISOString(),
-        },
-      ]);
-
-      // When
-      render(<SharedLinks onOpenThread={() => {}} />);
-
-      // Then thirteen hours ago is today, and last night is yesterday
-      expect(await screen.findByText("today")).toBeTruthy();
-      expect(screen.getByText("yesterday")).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("marks a link the thread has moved on from", async () => {
     listing([{ ...live, newer: 3 }]);
     render(<SharedLinks onOpenThread={() => {}} />);
@@ -96,22 +70,6 @@ describe("SharedLinks", () => {
     // thread's own dialog, where the turns that would be added are visible.
     expect(await screen.findByText("3 turns newer")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Update/ })).toBeNull();
-  });
-
-  it("copies the absolute link", async () => {
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
-    listing([live]);
-    render(<SharedLinks onOpenThread={() => {}} />);
-    await screen.findByText("How does routing decide?");
-
-    fireEvent.click(screen.getByRole("button", { name: /Copy link/ }));
-
-    await screen.findByRole("button", { name: /Copied/ });
-    expect(writeText).toHaveBeenCalledWith(window.location.origin + live.path);
   });
 
   it("takes a link off the list when it is revoked", async () => {

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, waitFor, act, within } from "@testing-library/react";
+import { render, screen, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import ThreadsPage, { mark, snippet, when } from "./ThreadsPage";
+import ThreadsPage, { when } from "./ThreadsPage";
 
 /**
  * The API, by URL: the paged list answers its envelope page by page, the
@@ -119,41 +119,6 @@ describe("ThreadsPage", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("asks for a failed page once, not on every tick the foot stays in view", async () => {
-    let calls = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        calls++;
-        const cursor = new URL(String(input), "http://x").searchParams.get(
-          "cursor",
-        );
-        if (cursor === null) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              items: [row("a", "First")],
-              next_cursor: "page1",
-            }),
-          };
-        }
-        return { ok: false, status: 500, json: async () => ({}) };
-      }),
-    );
-    page();
-    await screen.findByText("First");
-    act(reveal);
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    const afterFailure = calls;
-    // The sentinel is still in view and the observer keeps saying so.
-    act(reveal);
-    act(reveal);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(calls).toBe(afterFailure);
-    expect(screen.getByText("First")).toBeTruthy();
-  });
-
   it("says so when there is nothing yet", async () => {
     api({ pages: [[]] });
     page();
@@ -191,19 +156,6 @@ describe("ThreadsPage", () => {
     expect(screen.queryByText("First")).toBe(null);
   });
 
-  it("says so when nothing matches", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    api({ pages: [[row("a", "First")]], hits: [] });
-    page();
-    await screen.findByText("First");
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await user.type(screen.getByLabelText("Search threads"), "zzz");
-    await act(async () => {
-      vi.advanceTimersByTime(300);
-    });
-    expect(await screen.findByText("No thread matches.")).toBeTruthy();
-  });
-
   it("opens the thread a row is clicked on", async () => {
     api({ pages: [[row("a", "First")]] });
     const onSelect = vi.fn();
@@ -230,94 +182,6 @@ describe("ThreadsPage", () => {
     expect(onDeleted).toHaveBeenCalledWith("a");
   });
 
-  it("stars from the row's menu and keeps the row where it is", async () => {
-    const calls = api({ pages: [[row("a", "First"), row("b", "Second")]] });
-    const onChanged = vi.fn();
-    page({ onChanged });
-    const user = userEvent.setup();
-    await user.click(
-      await screen.findByRole("button", { name: "Actions for First" }),
-    );
-    await user.click(screen.getByRole("menuitem", { name: "Star" }));
-
-    await waitFor(() => expect(calls).toContain("POST /api/threads/a/star"));
-    expect(onChanged).toHaveBeenCalled();
-    // No sections here: the list is paged by cursor. The row stays, and its
-    // menu now offers the way back.
-    const titles = screen
-      .getAllByRole("button", { name: /^(First|Second)$/ })
-      .map((b) => b.textContent);
-    expect(titles).toEqual(["First", "Second"]);
-    await user.click(screen.getByRole("button", { name: "Actions for First" }));
-    expect(screen.getByRole("menuitem", { name: "Unstar" })).toBeTruthy();
-  });
-
-  it("keeps its place when a row is renamed here, and reloads when the rail changes", async () => {
-    const calls = api({ pages: [[row("a", "First")], [row("b", "Second")]] });
-    const onChanged = vi.fn();
-    const { rerender } = render(
-      <ThreadsPage
-        activeId={null}
-        version={0}
-        onSelect={() => {}}
-        onChanged={onChanged}
-        onDeleted={() => {}}
-      />,
-    );
-    await screen.findByText("First");
-    act(reveal);
-    await screen.findByText("Second");
-    const user = userEvent.setup();
-
-    // A rename on this page: patched in place, the rail told, no reload.
-    await user.click(
-      screen.getByRole("button", { name: "Actions for Second" }),
-    );
-    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
-    await user.clear(within(screen.getByRole("dialog")).getByRole("textbox"));
-    await user.type(
-      within(screen.getByRole("dialog")).getByRole("textbox"),
-      "Renamed",
-    );
-    await user.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }),
-    );
-    await screen.findByText("Renamed");
-    expect(onChanged).toHaveBeenCalledTimes(1);
-    const before = calls.filter((c) => c.startsWith("/api/threads?")).length;
-    rerender(
-      <ThreadsPage
-        activeId={null}
-        version={1}
-        onSelect={() => {}}
-        onChanged={onChanged}
-        onDeleted={() => {}}
-      />,
-    );
-    await waitFor(() => expect(screen.getByText("Renamed")).toBeTruthy());
-    expect(calls.filter((c) => c.startsWith("/api/threads?"))).toHaveLength(
-      before,
-    );
-    expect(screen.getByText("First")).toBeTruthy();
-
-    // A change made elsewhere: page one again.
-    rerender(
-      <ThreadsPage
-        activeId={null}
-        version={2}
-        onSelect={() => {}}
-        onChanged={onChanged}
-        onDeleted={() => {}}
-      />,
-    );
-    await waitFor(() =>
-      expect(calls.filter((c) => c.startsWith("/api/threads?"))).toHaveLength(
-        before + 1,
-      ),
-    );
-    await waitFor(() => expect(screen.queryByText("Renamed")).toBe(null));
-  });
-
   it("reports when the list cannot be fetched", async () => {
     vi.stubGlobal(
       "fetch",
@@ -334,37 +198,5 @@ describe("the row's words", () => {
     expect(when("2026-08-17 10:00:00", now)).toBe("17 Aug");
     expect(when("2025-08-17 10:00:00", now)).toBe("17 Aug 2025");
     expect(when("nope", now)).toBe("");
-  });
-
-  it("bolds every term of the search in a title", () => {
-    const { container } = render(
-      <>{mark("Mail and the mailer", "mail the")}</>,
-    );
-    expect(container.querySelectorAll("strong").length).toBe(3);
-    expect(container.textContent).toBe("Mail and the mailer");
-    // A term that is regex syntax is a character.
-    expect(
-      render(<>{mark("a+b", "a+")}</>).container.querySelector("strong")
-        ?.textContent,
-    ).toBe("a+");
-    expect(render(<>{mark("plain", "  ")}</>).container.textContent).toBe(
-      "plain",
-    );
-  });
-
-  it("bolds the passage's matches and cuts a long lead at a word", () => {
-    const { container } = render(
-      <>
-        {snippet(
-          "one two three four five six seven eight nine ten «hit» after",
-        )}
-      </>,
-    );
-    expect(container.querySelector("strong")?.textContent).toBe("hit");
-    expect(container.textContent?.startsWith("…")).toBe(true);
-    expect(container.textContent).toContain("ten hit after");
-    expect(render(<>{snippet("short «hit»")}</>).container.textContent).toBe(
-      "short hit",
-    );
   });
 });

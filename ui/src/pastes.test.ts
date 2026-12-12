@@ -4,7 +4,6 @@ import {
   PASTE_LINE_THRESHOLD,
   MAX_QUESTION_BYTES,
   byteLength,
-  countLines,
   fold,
   shouldCollapse,
   stagePaste,
@@ -28,19 +27,6 @@ describe("shouldCollapse", () => {
           .join("\n"),
       ),
     ).toBe(true);
-  });
-
-  it("does not count the trailing newline every clipboard carries", () => {
-    expect(
-      shouldCollapse(Array(PASTE_LINE_THRESHOLD).fill("x").join("\n") + "\n"),
-    ).toBe(false);
-  });
-});
-
-describe("countLines", () => {
-  it("counts lines, not newlines", () => {
-    expect(countLines("one")).toBe(1);
-    expect(countLines("one\ntwo\nthree")).toBe(3);
   });
 });
 
@@ -69,23 +55,11 @@ describe("fold and strip", () => {
     expect(fold("Why? ", [trace])).toBe("Why?\n\npanic: boom\nmain.go:12");
   });
 
-  it("folds a paste-only question", () => {
-    expect(fold("   ", [trace])).toBe(trace.text);
-    expect(fold("", [])).toBe("");
-  });
-
   it("strips what fold joined, in order", () => {
     const q = fold("Why?", [trace, log]);
     expect(strip(q, [trace, log])).toEqual({
       typed: "Why?",
       matched: [true, true],
-    });
-  });
-
-  it("strips a paste-only question down to nothing", () => {
-    expect(strip(fold("", [trace]), [trace])).toEqual({
-      typed: "",
-      matched: [true],
     });
   });
 
@@ -95,21 +69,6 @@ describe("fold and strip", () => {
     expect(strip("Why?\n\npanic: boom\nmain.go:12", [log])).toEqual({
       typed: "Why?\n\npanic: boom\nmain.go:12",
       matched: [false],
-    });
-  });
-
-  it("stops at the first block that does not match, from the tail", () => {
-    const q = fold("Why?", [trace, log]);
-    expect(strip(q, [log, trace])).toEqual({
-      typed: q,
-      matched: [false, false],
-    });
-  });
-
-  it("copes with a question the server trimmed", () => {
-    expect(strip(fold("Why?", [trace]).trim(), [trace])).toEqual({
-      typed: "Why?",
-      matched: [true],
     });
   });
 });

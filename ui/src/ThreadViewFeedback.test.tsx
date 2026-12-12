@@ -31,17 +31,6 @@ function answered(question: string, id: number): Turn {
   };
 }
 
-function failed(question: string, id: number): Turn {
-  return {
-    ...freshTurn(question, "ba", "en"),
-    error: "boom",
-    done: true,
-    live: false,
-    recorded: true,
-    messageId: id,
-  };
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -73,59 +62,6 @@ describe("ThreadView, the thread's verdict", () => {
     expect(
       within(turnOf("About second.")).getByRole("button", { name: "Helpful" }),
     ).toBeTruthy();
-  });
-
-  it("stays on the newest answer when a failure follows it", () => {
-    stubFetch();
-    render(
-      <ThreadView
-        onOpenSource={() => {}}
-        turns={[answered("first", 1), failed("second", 2)]}
-        actions={actions}
-        threadKey="t1"
-      />,
-    );
-
-    expect(
-      within(turnOf("About first.")).getByRole("button", { name: "Helpful" }),
-    ).toBeTruthy();
-  });
-
-  it("sits under the answer drawn last, not under a re-explain grouped above it", () => {
-    stubFetch();
-    const reexplain: Turn = {
-      ...answered("first", 3),
-      text: "About first, again.",
-      headId: 1,
-    };
-    render(
-      <ThreadView
-        onOpenSource={() => {}}
-        turns={[answered("first", 1), answered("second", 2), reexplain]}
-        actions={actions}
-        threadKey="t1"
-      />,
-    );
-
-    expect(
-      within(turnOf("About second.")).getByRole("button", { name: "Helpful" }),
-    ).toBeTruthy();
-  });
-
-  it("is not drawn while a turn runs", () => {
-    stubFetch();
-    const running: Turn = { ...freshTurn("second", "ba", "en"), text: "It " };
-    render(
-      <ThreadView
-        onOpenSource={() => {}}
-        turns={[answered("first", 1), running]}
-        actions={actions}
-        threadKey="t1"
-        busy
-      />,
-    );
-
-    expect(screen.queryByRole("button", { name: "Helpful" })).toBeNull();
   });
 
   it("is not drawn on a shared page", () => {

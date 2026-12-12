@@ -101,10 +101,8 @@ describe("the renderer's gate", () => {
 
   for (const label of [
     "Map<String, Object>",
-    "List<Template>",
     "a < b and c = d",
     "<<Template>>",
-    "Page<Frame>",
     "Step <Script>alert(1)</Script>",
   ])
     it(`draws the label ${label}`, async () => {

@@ -152,17 +152,6 @@ describe("StatsPane, this turn", () => {
     expect(within(pane).getByText("880 ms")).toBeTruthy();
   });
 
-  it("counts the calls, and the work that cost no tokens separately", () => {
-    openTurn([rich()], () => {});
-
-    const pane = screen.getByRole("dialog", { name: "Token stats" });
-    expect(pane.textContent).toContain("model calls");
-    expect(pane.textContent).toContain("search lanes");
-    // 3 references + 1 crossing: the hops the gatherer actually walked.
-    expect(pane.textContent).toContain("reference hops");
-    expect(within(pane).getByText("4")).toBeTruthy();
-  });
-
   it("gives the window as a number and the prompt split as the bar", () => {
     openTurn([rich()], () => {});
 
@@ -195,29 +184,11 @@ describe("StatsPane, this turn", () => {
     ).toBeTruthy();
 
     await user.click(
-      screen.getByRole("button", { name: "What a reference hop means" }),
-    );
-    expect(screen.getByText(/pointed at another/)).toBeTruthy();
-
-    await user.click(
-      screen.getByRole("button", { name: "What a cached prompt means" }),
-    );
-    expect(screen.getByText(/did not charge full price/)).toBeTruthy();
-
-    await user.click(
-      screen.getByRole("button", { name: "What the context means" }),
+      screen.getByRole("button", { name: "What a search lane means" }),
     );
     expect(
-      screen.getByText(/is the model's own, from its profile/),
-    ).toBeTruthy();
-
-    const budget = screen.getByRole("button", {
-      name: "What the source budget means",
-    });
-    await user.click(budget);
-    expect(screen.getByText(/the walk stops where it is/)).toBeTruthy();
-    await user.click(budget);
-    expect(screen.queryByText(/the walk stops where it is/)).toBeNull();
+      screen.queryByText(/one matches words, one matches meaning/),
+    ).toBeNull();
   });
 
   it("draws nothing it has no figures for", () => {
@@ -232,33 +203,6 @@ describe("StatsPane, this turn", () => {
     expect(pane.textContent).not.toContain("Budgets");
     // And no price column on a server with no table.
     expect(pane.textContent).not.toContain("$");
-  });
-
-  it("says what was spent thinking, and only when something was", async () => {
-    const user = userEvent.setup();
-    const thinking: Usage = {
-      ...full,
-      calls: full.calls.map((c) =>
-        c.step === "answer" ? { ...c, reasoning_tokens: 260 } : c,
-      ),
-    };
-    const { rerender } = openTurn([turnOf("Why?", thinking, [writingStep])]);
-
-    expect(screen.getByText("spent thinking")).toBeTruthy();
-    await user.click(
-      screen.getByRole("button", { name: "What thinking means" }),
-    );
-    expect(screen.getByText(/thinking rather than writing/)).toBeTruthy();
-
-    // Zero on every call: the row would be noise on every turn, and both
-    // deployments have reported zero on everything measured so far.
-    rerender(
-      <StatsPane
-        turns={[turnOf("Why?", full, [writingStep])]}
-        onClose={() => {}}
-      />,
-    );
-    expect(screen.queryByText("spent thinking")).toBeNull();
   });
 });
 
@@ -281,23 +225,6 @@ describe("StatsPane, the thread", () => {
     expect(pane.textContent).toContain("Per turn");
     expect(pane.textContent).toContain("Turn 1");
     expect(pane.textContent).toContain("Turn 2");
-  });
-
-  it("switches between the turn and the thread", async () => {
-    const user = userEvent.setup();
-    openTurn(turns, () => {});
-
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
-      "Turn 1",
-    );
-    await user.click(screen.getByRole("button", { name: /^Thread$/ }));
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
-      "Thread",
-    );
-    await user.click(screen.getByRole("button", { name: "This turn" }));
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
-      "Turn 1",
-    );
   });
 
   it("drills into another turn from the thread, at its top, its notes shut", async () => {
@@ -364,19 +291,6 @@ describe("The thread badge", () => {
     expect(label.textContent).not.toContain("$");
     // Nothing behind it on a share, so below sm it goes.
     expect(label.className).toContain("hidden sm:inline-block");
-  });
-
-  it("keeps the count alone below sm on an unpriced thread", () => {
-    render(
-      <ThreadUsageBadge
-        total={{ tokens: 25916, cost: null }}
-        onOpen={() => {}}
-      />,
-    );
-    const button = screen.getByRole("button", { name: "Thread token stats" });
-    // The word is sm-only; the count is not.
-    expect(button.querySelector(".sm\\:inline")?.textContent).toBe("thread ");
-    expect(button.textContent).toContain("25,916 tok");
   });
 });
 

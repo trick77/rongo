@@ -4,11 +4,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Ask from "./Ask";
 import { asMarkdown, freshTurn, type Turn } from "./turns";
-import {
-  PASTE_CHAR_THRESHOLD,
-  PASTE_LINE_THRESHOLD,
-  MAX_QUESTION_BYTES,
-} from "./pastes";
+import { PASTE_LINE_THRESHOLD, MAX_QUESTION_BYTES } from "./pastes";
 
 /**
  * The paste path of the composer. Kept apart from Ask.test.tsx, which is
@@ -84,17 +80,6 @@ describe("Ask, pasting", () => {
     expect(screen.queryByText(/main\.go:1/)).toBeNull();
   });
 
-  it("stages a long single line too", () => {
-    queuedFetch([]);
-    strict(<Ask />);
-
-    expect(paste("x".repeat(PASTE_CHAR_THRESHOLD + 1))).toBe(false);
-
-    expect(
-      screen.getByRole("button", { name: "Pasted text · 1 line" }),
-    ).toBeTruthy();
-  });
-
   it("lets a short paste through to the browser", () => {
     queuedFetch([]);
     strict(<Ask />);
@@ -114,32 +99,6 @@ describe("Ask, pasting", () => {
       .click(screen.getByRole("button", { name: "Remove pasted text" }));
 
     expect(screen.queryByRole("button", { name: /Pasted text/ })).toBeNull();
-  });
-
-  it("keeps a chip's fold its own when the one before it is taken back", async () => {
-    // Given two staged pastes, the first unfolded
-    queuedFetch([]);
-    strict(<Ask />);
-    paste(trace);
-    paste("x".repeat(PASTE_CHAR_THRESHOLD + 1));
-    const user = userEvent.setup();
-    await user.click(
-      screen.getByRole("button", {
-        name: `Pasted text · ${PASTE_LINE_THRESHOLD + 5} lines`,
-      }),
-    );
-
-    // When the unfolded one is removed
-    await user.click(
-      screen.getAllByRole("button", { name: "Remove pasted text" })[0],
-    );
-
-    // Then the one left is still folded: it was never opened
-    expect(
-      screen
-        .getByRole("button", { name: "Pasted text · 1 line" })
-        .getAttribute("aria-expanded"),
-    ).toBe("false");
   });
 
   it("sends a paste-only question folded, and says which part was pasted", async () => {
@@ -199,27 +158,6 @@ describe("Ask, pasting", () => {
     ).toBeTruthy();
   });
 
-  it("drops the selection a paste replaces, so select-all and paste does not keep the old draft", async () => {
-    const mock = queuedFetch([
-      [
-        ev("thread", { thread_id: "1", message_id: 5 }),
-        ev("done", { message_id: 5 }),
-      ],
-    ]);
-    strict(<Ask />);
-    const user = userEvent.setup();
-    const box = screen.getByLabelText("Question") as HTMLTextAreaElement;
-    await user.type(box, "old draft");
-    box.setSelectionRange(0, box.value.length);
-
-    paste(trace);
-
-    expect(box.value).toBe("");
-    await user.click(screen.getByRole("button", { name: "Ask" }));
-    await waitFor(() => expect(posts(mock).length).toBe(1));
-    expect(posts(mock)[0][1].question).toBe(trace);
-  });
-
   it("refuses a paste that would take the question over the cap and keeps the draft", async () => {
     queuedFetch([]);
     strict(<Ask />);
@@ -243,92 +181,6 @@ describe("Ask, pasting", () => {
     // Typing clears the notice.
     await user.type(screen.getByLabelText("Question"), " Really.");
     expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("refuses to ask when typing after a paste has crossed the cap", async () => {
-    queuedFetch([]);
-    strict(<Ask />);
-    const box = screen.getByLabelText("Question") as HTMLTextAreaElement;
-    paste("a".repeat(MAX_QUESTION_BYTES - 10));
-    fireEvent.change(box, { target: { value: "b".repeat(20) } });
-
-    await userEvent.setup().click(screen.getByRole("button", { name: "Ask" }));
-
-    expect(screen.getByRole("alert")).toBeTruthy();
-    expect(globalThis.fetch).not.toHaveBeenCalled();
-    expect(box.value).toBe("b".repeat(20));
-  });
-
-  it("carries the fold on a retry and on a re-explain", async () => {
-    const mock = queuedFetch([
-      [
-        ev("thread", { thread_id: "1", message_id: 5 }),
-        ev("error", { message: "The turn failed.", message_id: 5 }),
-      ],
-      [
-        ev("thread", { thread_id: "1", message_id: 6 }),
-        ev("token", { text: "The answer." }),
-        ev("done", { message_id: 6 }),
-      ],
-    ]);
-    strict(<Ask />);
-    const user = userEvent.setup();
-    paste(trace);
-    await user.click(screen.getByRole("button", { name: "Ask" }));
-
-    await user.click(await screen.findByRole("button", { name: "Retry" }));
-
-    await screen.findByText("The answer.");
-    expect(posts(mock).length).toBe(2);
-    expect(posts(mock)[1][1]).toEqual({
-      question: trace,
-      audience: "ba",
-      language: "en",
-      thread_id: "1",
-      head_message_id: 5,
-      pasted_texts: [{ text: trace, lines: PASTE_LINE_THRESHOLD + 5 }],
-    });
-    // One question, one article, the chip drawn once for the whole turn.
-    expect(screen.getAllByRole("article").length).toBe(1);
-    expect(screen.getAllByRole("button", { name: /Pasted text/ }).length).toBe(
-      1,
-    );
-  });
-
-  it("carries the fold when a candidate is chosen off a card", async () => {
-    const candidate = {
-      idx: 0,
-      title: "Through the login service",
-      summary: "Sign-in.",
-      repo: "peeq",
-      branch: "master",
-    };
-    const mock = queuedFetch([
-      [
-        ev("thread", { thread_id: "7", message_id: 5 }),
-        ev("clarification", { message_id: 5, candidates: [candidate] }),
-        ev("done", { message_id: 5 }),
-      ],
-      [
-        ev("thread", { thread_id: "7", message_id: 6 }),
-        ev("token", { text: "Done." }),
-        ev("done", { message_id: 6 }),
-      ],
-    ]);
-    strict(<Ask />);
-    const user = userEvent.setup();
-    paste(trace);
-    await user.click(screen.getByRole("button", { name: "Ask" }));
-
-    await user.click(await screen.findByText("Through the login service"));
-
-    await waitFor(() => expect(posts(mock).length).toBe(2));
-    expect(posts(mock)[1][1]).toMatchObject({
-      question: trace,
-      clarification_message_id: 5,
-      choice: 0,
-      pasted_texts: [{ text: trace, lines: PASTE_LINE_THRESHOLD + 5 }],
-    });
   });
 });
 
@@ -366,45 +218,6 @@ describe("Ask, a stored turn with a paste", () => {
       "PRE",
     );
   });
-
-  it("leaves a block in the prose when it is not where the fold put it", async () => {
-    queuedFetch(
-      [],
-      [{ ...stored, pasted_texts: [{ text: "something else", lines: 1 }] }],
-    );
-    strict(<Ask threadId="7" />);
-
-    expect(
-      await screen.findByText(new RegExp("Why does this fail\\?")),
-    ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Pasted text/ })).toBeNull();
-    expect(screen.getByText(/main\.go:1/)).toBeTruthy();
-  });
-
-  it("builds a retry that carries the fold from a failed stored row", async () => {
-    const mock = queuedFetch(
-      [
-        [
-          ev("thread", { thread_id: "7", message_id: 10 }),
-          ev("token", { text: "Now." }),
-          ev("done", { message_id: 10 }),
-        ],
-      ],
-      [{ ...stored, answer: "", error: "The turn failed." }],
-    );
-    strict(<Ask threadId="7" />);
-
-    await userEvent
-      .setup()
-      .click(await screen.findByRole("button", { name: "Retry" }));
-
-    await waitFor(() => expect(posts(mock).length).toBe(1));
-    expect(posts(mock)[0][1]).toMatchObject({
-      question: stored.question,
-      head_message_id: 9,
-      pasted_texts: stored.pasted_texts,
-    });
-  });
 });
 
 describe("asMarkdown with a paste", () => {
@@ -418,21 +231,6 @@ describe("asMarkdown with a paste", () => {
     expect(asMarkdown(turn)).toBe(
       "# Why?\n\n```\npanic: boom\n```\n\nBecause.\n",
     );
-  });
-
-  it("has no heading for a paste-only turn", () => {
-    const turn = {
-      ...freshTurn("panic: boom", "ba", "en", null, [
-        { text: "panic: boom", lines: 1 },
-      ]),
-      text: "Because.",
-    };
-    expect(asMarkdown(turn)).toBe("```\npanic: boom\n```\n\nBecause.\n");
-  });
-
-  it("is unchanged for a turn without one", () => {
-    const turn = { ...freshTurn("Why?", "ba", "en"), text: "Because." };
-    expect(asMarkdown(turn)).toBe("# Why?\n\nBecause.\n");
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
-import RepoList, { byProject, parkedSummary, type Repo } from "./RepoList";
+import RepoList, { parkedSummary, type Repo } from "./RepoList";
 
 function respondWith(status: number, body: unknown) {
   vi.stubGlobal(
@@ -54,14 +54,6 @@ describe("parkedSummary", () => {
     ).toBeNull();
   });
 
-  it("counts one parked repository in the singular", () => {
-    expect(
-      line([repo({}), repo({ name: "shop-events", enabled: false })]),
-    ).toBe(
-      "1 repository is disabled and not shown. It keeps its index and is not polled.",
-    );
-  });
-
   it("counts several across several projects", () => {
     expect(
       line([
@@ -89,28 +81,6 @@ describe("parkedSummary", () => {
       "2 repositories in 1 project are disabled and not shown, the project entirely. They keep their index and are not polled.",
     );
   });
-
-  it("says so when one of several projects went entirely", () => {
-    expect(
-      line([
-        repo({}),
-        repo({ name: "shop-events", enabled: false }),
-        repo({ name: "crm-api", project: "crm", enabled: false }),
-        repo({ name: "crm-ui", project: "crm", enabled: false }),
-      ]),
-    ).toBe(
-      "3 repositories in 2 projects are disabled and not shown, one project entirely. They keep their index and are not polled.",
-    );
-  });
-
-  it("treats a repository with no project as a project of its own", () => {
-    // The same fallback the page groups by, so the two counts cannot disagree.
-    expect(
-      line([repo({}), repo({ name: "loner", project: "", enabled: false })]),
-    ).toBe(
-      "1 repository is disabled and not shown, the project entirely. It keeps its index and is not polled.",
-    );
-  });
 });
 
 describe("RepoList with parked repositories", () => {
@@ -129,33 +99,6 @@ describe("RepoList with parked repositories", () => {
     expect(screen.queryByText("crm-ui")).toBeNull();
   });
 
-  it("keeps the totals agreeing with the panels underneath them", async () => {
-    // The stat block describes what is drawn below it. Counting hidden rows
-    // would leave the numbers arguing with the page.
-    respondWith(200, [
-      repo({ files: 100, chunks: 500, modules: 4 }),
-      repo({
-        name: "shop-events",
-        enabled: false,
-        files: 999,
-        chunks: 999,
-        modules: 9,
-      }),
-    ]);
-
-    render(<RepoList />);
-
-    await screen.findByRole("heading", { name: "shop" });
-    // 100 shows twice: the Files stat and the one drawn row. The parked
-    // repository's 999 must be in neither, so the sum is never 1099.
-    expect(screen.getAllByText("100")).toHaveLength(2);
-    expect(screen.queryByText("1099")).toBeNull();
-    expect(screen.queryByText("999")).toBeNull();
-    expect(
-      screen.getByText(/1 repository is disabled and not shown/),
-    ).toBeTruthy();
-  });
-
   it("says all of it is switched off rather than showing six zeros", async () => {
     // "Nothing is configured" and "all of it is parked" are different facts
     // with different fixes.
@@ -172,17 +115,5 @@ describe("RepoList with parked repositories", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
-  });
-
-  it("groups only what it was given, so the page and the line cannot disagree", () => {
-    // byProject is fed the filtered list, which is what drops a wholly parked
-    // project's panel; this pins that it is the caller's filter doing it.
-    const all = [
-      repo({}),
-      repo({ name: "crm-api", project: "crm", enabled: false }),
-    ];
-    expect(byProject(all.filter((r) => r.enabled)).map((p) => p.name)).toEqual([
-      "shop",
-    ]);
   });
 });

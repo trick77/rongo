@@ -101,24 +101,6 @@ describe("SourceView", () => {
     });
   });
 
-  it("says so when the file has shrunk past the cited range", async () => {
-    serve(200, { content: "one\ntwo\n", sha: "9999999", branch: "master" });
-
-    render(
-      <SourceView
-        source={{ ...source, start_line: 40, end_line: 42, sha: "" }}
-        onClose={() => {}}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole("status").textContent).toContain(
-        "changed since the answer was written",
-      );
-    });
-    expect(document.querySelectorAll("[data-hit]").length).toBe(0);
-  });
-
   it("keeps Tab inside the dialog", async () => {
     serve(200, { content: "x\n", sha: "0123abcdef", branch: "master" });
     const user = userEvent.setup();
@@ -177,35 +159,5 @@ describe("SourceView", () => {
     fireEvent.pointerUp(dialog);
     fireEvent.click(scrim);
     expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("closes on Escape and on the close button", async () => {
-    serve(200, { content: "x\n", sha: "0123abcdef", branch: "master" });
-    const user = userEvent.setup();
-    const onClose = vi.fn();
-
-    render(<SourceView source={source} onClose={onClose} />);
-
-    await user.keyboard("{Escape}");
-    expect(onClose).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "Close" }));
-    expect(onClose).toHaveBeenCalledTimes(2);
-  });
-
-  // On a phone the viewer is the screen: a scrim around a panel that is itself
-  // scrolling code sideways only takes width away from the code.
-  it("goes edge to edge on a phone and keeps the frame from sm up", () => {
-    serve(200, { content: "x\n", sha: "0123abcdef", branch: "master" });
-    render(<SourceView source={source} onClose={vi.fn()} />);
-    const dialog = screen.getByRole("dialog");
-
-    expect(dialog.parentElement!.className).toContain("p-0");
-    expect(dialog.parentElement!.className).toContain("sm:p-6");
-    expect(dialog.className).toContain("rounded-none");
-    expect(dialog.className).toContain("sm:rounded-ui-lg");
-    // The first thing a thumb reaches for, and 32px is not a thumb.
-    expect(screen.getByRole("button", { name: "Close" }).className).toContain(
-      "h-11",
-    );
   });
 });

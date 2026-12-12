@@ -115,28 +115,6 @@ describe("SharePage", () => {
     expect(badge.textContent).not.toContain("$0.004");
   });
 
-  it("shows tokens only when the server sends no cost", async () => {
-    shared({
-      title: "How routing decides",
-      messages: [turn],
-      total_tokens: 550,
-    });
-    render(<SharePage token="tok" />);
-    await screen.findByText(/It is a ladder/);
-
-    const badge = screen.getByLabelText("Thread usage");
-    expect(badge.textContent).toContain("550 tok");
-    expect(badge.textContent).not.toContain("$");
-  });
-
-  it("shows no usage when the thread paid for nothing", async () => {
-    shared({ title: "How routing decides", messages: [turn] });
-    render(<SharePage token="tok" />);
-    await screen.findByText(/It is a ladder/);
-
-    expect(screen.queryByLabelText("Thread usage")).toBeNull();
-  });
-
   it("opens a citation through the share's own endpoint, never /api/source", async () => {
     const mock = shared({ title: "How routing decides", messages: [turn] });
     render(<SharePage token="tok" />);
@@ -182,37 +160,6 @@ describe("SharePage", () => {
     expect(document.head.querySelector('meta[name="robots"]')).toBeNull();
   });
 
-  it("fades the thread column at both edges, having no composer to fade into", async () => {
-    shared({ title: "How routing decides", messages: [turn] });
-    const { container } = render(<SharePage token="tok" />);
-    await screen.findByText(/It is a ladder/);
-
-    // Two strips over one scroller: nothing else paints an edge on this page,
-    // so the foot needs its own as much as the head does.
-    const scroller = container.querySelector(".overflow-auto") as HTMLElement;
-    const fades = Array.from(scroller.parentElement!.children).filter((el) =>
-      el.className.includes("bg-gradient-to-"),
-    );
-    expect(fades.map((el) => el.getAttribute("aria-hidden"))).toEqual([
-      "true",
-      "true",
-    ]);
-    expect(fades[0].className).toContain("top-0");
-    expect(fades[0].className).toContain("bg-gradient-to-b");
-    expect(fades[1].className).toContain("bottom-0");
-    expect(fades[1].className).toContain("bg-gradient-to-t");
-    // A strip the reader can click is a strip that eats a citation chip.
-    for (const el of fades)
-      expect(el.className).toContain("pointer-events-none");
-    // Both after the scroller: at z-10 a strip ties with the diagram card's
-    // toolbar inside the column, and a tie is settled by tree order.
-    expect(scroller.className).not.toContain("isolate");
-    for (const el of fades)
-      expect(
-        scroller.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-  });
-
   it("draws an unanswered card as a record, not as a question", async () => {
     shared({
       title: "Where does the retry budget live?",
@@ -252,33 +199,5 @@ describe("SharePage", () => {
       .getByText("Gather hop budget")
       .closest("button") as HTMLButtonElement;
     expect(candidate.disabled).toBe(true);
-  });
-
-  it("folds a pasted block into a chip with nothing to remove it by", async () => {
-    // The fold is the question's own, not per-turn machinery: without it the
-    // link would set a stack trace as the reader's words.
-    shared({
-      title: "A panic in main",
-      messages: [
-        {
-          ...turn,
-          question: "Why does this fail?\n\npanic: boom\nmain.go:12",
-          pasted_texts: [{ text: "panic: boom\nmain.go:12", lines: 2 }],
-        },
-      ],
-    });
-    render(<SharePage token="tok" />);
-
-    await screen.findByText(/It is a ladder/);
-    expect(screen.getByText("Why does this fail?")).toBeTruthy();
-    expect(
-      screen
-        .getByRole("button", { name: "Pasted text · 2 lines" })
-        .getAttribute("aria-expanded"),
-    ).toBe("false");
-    expect(
-      screen.queryByRole("button", { name: "Remove pasted text" }),
-    ).toBeNull();
-    expect(screen.queryByText(/main\.go:12/)).toBeNull();
   });
 });

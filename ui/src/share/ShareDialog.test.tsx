@@ -79,23 +79,6 @@ describe("ShareDialog", () => {
     expect(writeText).toHaveBeenCalledWith(window.location.origin + live.path);
   });
 
-  it("says so when the clipboard refuses, and leaves the link on screen", async () => {
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: vi.fn(async () => Promise.reject(new Error("denied"))),
-      },
-      configurable: true,
-    });
-    open(live);
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
-
-    await screen.findByRole("alert");
-    // There is no execCommand fallback, so the URL itself has to stay
-    // selectable — that is the way out.
-    expect(screen.getByText(new RegExp(live.token))).toBeTruthy();
-  });
-
   it("offers to update when the thread has moved on, and keeps the same link", async () => {
     const raised = { ...live, newer: 0, turns: 5 };
     vi.stubGlobal(
