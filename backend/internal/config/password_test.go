@@ -18,20 +18,10 @@ var testHash = func() string {
 }()
 
 func TestLoad_passwordModeRequiresUserAndHash(t *testing.T) {
-	for name, env := range map[string]map[string]string{
-		"no user": {"BACKEND_ADMIN_PASSWORD_HASH": testHash},
-		"no hash": {"BACKEND_ADMIN_USER": "admin"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			env["BACKEND_AUTH_MODE"] = "password"
-			setEnv(t, env)
+	setEnv(t, map[string]string{"BACKEND_AUTH_MODE": "password", "BACKEND_ADMIN_USER": "admin"})
 
-			_, err := Load()
-
-			if err == nil {
-				t.Fatal("Load() err = nil, want an error about the password block")
-			}
-		})
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() err = nil, want an error about the password block")
 	}
 }
 

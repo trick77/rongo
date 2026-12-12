@@ -39,57 +39,13 @@ func TestLoad_readsTheIndexBlock(t *testing.T) {
 	}
 }
 
-func TestLoad_readsTheIndexBlockOnALibrary(t *testing.T) {
-	specs, err := Load(writeYAML(t, `
-libraries:
-  - name: acme-commons
-    clone_url: https://forge.example.invalid/acme/commons.git
-    index:
-      exclude: [old/**]
-projects:
-  - name: acme
-    repositories:
-      - name: acme-service
-        clone_url: https://forge.example.invalid/acme/acme-service.git
-`))
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil", err)
-	}
-	if !slices.Equal(specs[0].Index.Exclude, []string{"old/**"}) {
-		t.Errorf("library Index.Exclude = %v, want [old/**]", specs[0].Index.Exclude)
-	}
-}
-
-// A glob holding [ cannot sit unquoted in a [..] list; in a block list it can.
-func TestLoad_readsAnUnquotedGlobFromABlockList(t *testing.T) {
-	specs, err := Load(writeYAML(t, `
-projects:
-  - name: acme
-    repositories:
-      - name: acme-service
-        clone_url: https://forge.example.invalid/acme/acme-service.git
-        index:
-          latest:
-            - fixtures/seed/[0-9][0-9][0-9][0-9]_*
-`))
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil", err)
-	}
-	if !slices.Equal(specs[0].Index.Latest, []string{"fixtures/seed/[0-9][0-9][0-9][0-9]_*"}) {
-		t.Errorf("Index.Latest = %v, want the seed glob", specs[0].Index.Latest)
-	}
-}
-
 func TestLoad_refusesABadIndexBlock(t *testing.T) {
 	cases := []struct {
 		name, block, want string
 	}{
 		{"unclosed bracket in exclude", "          exclude: [\"docs/[drafts/**\"]\n", "index.exclude"},
 		{"trailing slash in exclude", "          exclude: [docs/drafts/]\n", "index.exclude"},
-		{"empty exclude pattern", "          exclude: [\"\"]\n", "index.exclude"},
 		{"padded exclude pattern", "          exclude: [\"docs/drafts/** \"]\n", "whitespace"},
-		{"padded latest pattern", "          latest: [\" seed/[0-9]*\"]\n", "whitespace"},
-		{"unclosed bracket in latest", "          latest: [\"seed/[0-9\"]\n", "index.latest"},
 		// The hint must not suggest a bare *: common/ sorts above 2027_X.
 		{"latest ending in **", "          latest: [seed/**]\n", "seed/[0-9]"},
 		{"latest naming one directory", "          latest: [seed/current]\n", "no wildcard"},

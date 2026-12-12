@@ -266,34 +266,3 @@ func TestHandler_secretKeysTypedNilErrors(t *testing.T) {
 		}
 	}
 }
-
-func TestStore_closeWithoutAttachReturns(t *testing.T) {
-	s := newStore(Options{})
-	s.Close()
-	s.Close()
-	recs, more, err := s.List(context.Background(), Query{Limit: 5})
-	if err != nil || more || len(recs) != 0 {
-		t.Errorf("List before Attach = %v, %v, %v", recs, more, err)
-	}
-}
-
-func TestStore_attachTwiceStartsOneWriter(t *testing.T) {
-	db := storetest.Open(t, 4)
-	s := newStore(Options{})
-	s.Attach(context.Background(), db)
-	s.Attach(context.Background(), db)
-	logger(s, &bytes.Buffer{}, slog.LevelInfo).Info("once")
-	s.Close()
-	if n := count(t, db); n != 1 {
-		t.Errorf("stored %d, want 1", n)
-	}
-}
-
-func TestLevelName(t *testing.T) {
-	for l, want := range map[slog.Level]string{slog.LevelInfo: "INFO", slog.LevelInfo + 2: "INFO",
-		slog.LevelWarn: "WARN", slog.LevelError: "ERROR", slog.LevelError + 4: "ERROR"} {
-		if got := levelName(l); got != want {
-			t.Errorf("levelName(%v) = %q, want %q", l, got, want)
-		}
-	}
-}

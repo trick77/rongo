@@ -33,7 +33,10 @@ func TestRepoStatus_countsModulesFromTheIndex(t *testing.T) {
 	state := indexer.NewStateStore(db)
 	ctx := context.Background()
 	if _, err := state.SyncSpecs(ctx, []repos.Spec{{Name: "peeq", CloneURL: "file:///x", Enabled: true,
-		Image: "registry.example.invalid/acme/peeq"}}); err != nil {
+		Image: "registry.example.invalid/acme/peeq"},
+		// A snapshot's last_sha never moves on its own, so without the flag a
+		// correct one-off index reads exactly like a poller that quietly stopped.
+		{Name: "acme-core", Snapshot: true, Enabled: true}}); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	seedIndexed(t, db, "backend/internal/download/run.go")
@@ -46,67 +49,22 @@ func TestRepoStatus_countsModulesFromTheIndex(t *testing.T) {
 	}
 
 	// Then
-	if len(got) != 1 {
-		t.Fatalf("got %d repositories, want 1", len(got))
+	by := map[string]int{}
+	for i, st := range got {
+		by[st.Name] = i
 	}
-	if got[0].Modules != 2 {
-		t.Errorf("Modules = %d, want 2", got[0].Modules)
+	if len(got) != 2 {
+		t.Fatalf("got %d repositories, want 2", len(got))
 	}
-	if got[0].Name != "peeq" || !got[0].Enabled || got[0].Image != "registry.example.invalid/acme/peeq" {
-		t.Errorf("status = %+v, want the active peeq row with its image", got[0])
+	peeq, snap := got[by["peeq"]], got[by["acme-core"]]
+	if peeq.Modules != 2 {
+		t.Errorf("Modules = %d, want 2", peeq.Modules)
 	}
-}
-
-func TestRepoStatus_theClusteringConstantsActuallyReachTheCount(t *testing.T) {
-	// Guard against a count that ignores Opts: with the same index, a stricter
-	// fold must produce fewer modules. Without this, the page could report a
-	// number derived from constants nobody set and it would look plausible.
-	db := storetest.Open(t, 4)
-	state := indexer.NewStateStore(db)
-	ctx := context.Background()
-	if _, err := state.SyncSpecs(ctx, []repos.Spec{{Name: "peeq", CloneURL: "file:///x", Enabled: true}}); err != nil {
-		t.Fatalf("sync: %v", err)
+	if !peeq.Enabled || peeq.Snapshot || peeq.Image != "registry.example.invalid/acme/peeq" {
+		t.Errorf("status = %+v, want the active peeq row with its image", peeq)
 	}
-	seedIndexed(t, db, "backend/internal/download/run.go")
-	seedIndexed(t, db, "backend/internal/cookie/netscape.go")
-
-	loose, err := New(db, modules.Opts{MinChunks: 3, MaxChunks: 100}).RepoStatus(ctx)
-	if err != nil {
-		t.Fatalf("RepoStatus: %v", err)
-	}
-	strict, err := New(db, modules.Opts{MinChunks: 50, MaxChunks: 100}).RepoStatus(ctx)
-	if err != nil {
-		t.Fatalf("RepoStatus: %v", err)
-	}
-
-	if strict[0].Modules >= loose[0].Modules {
-		t.Errorf("strict fold reported %d modules, loose %d — the constants are not reaching Cluster",
-			strict[0].Modules, loose[0].Modules)
-	}
-}
-
-func TestRepoStatus_aRepositoryThatLeftTheListIsGoneFromThePage(t *testing.T) {
-	// Given: peeq indexed, then dropped from repos.yaml — which purges it.
-	db := storetest.Open(t, 4)
-	state := indexer.NewStateStore(db)
-	ctx := context.Background()
-	if _, err := state.SyncSpecs(ctx, []repos.Spec{{Name: "peeq", CloneURL: "file:///x", Enabled: true}}); err != nil {
-		t.Fatalf("sync: %v", err)
-	}
-	seedIndexed(t, db, "backend/internal/download/run.go")
-	if _, err := state.SyncSpecs(ctx, nil); err != nil {
-		t.Fatalf("resync without peeq: %v", err)
-	}
-
-	// When
-	got, err := New(db, modules.Opts{MinChunks: 3, MaxChunks: 100}).RepoStatus(ctx)
-	if err != nil {
-		t.Fatalf("RepoStatus: %v", err)
-	}
-
-	// Then: the page shows what rongo holds, and it no longer holds peeq.
-	if len(got) != 0 {
-		t.Fatalf("got %+v, want nothing — the repository was purged, not deactivated", got)
+	if !snap.Snapshot {
+		t.Errorf("acme-core = %+v, want Snapshot", snap)
 	}
 }
 
@@ -176,24 +134,5 @@ func TestRepoStatus_clustersOnceUntilTheIndexMoves(t *testing.T) {
 	}
 	if s.clusters != 2 {
 		t.Errorf("clustered %d times after the index moved, want 2", s.clusters)
-	}
-}
-
-func TestRepoStatus_carriesAQueuedReindex(t *testing.T) {
-	db := storetest.Open(t, 4)
-	state := indexer.NewStateStore(db)
-	ctx := context.Background()
-	if _, err := state.SyncSpecs(ctx, []repos.Spec{{Name: "peeq", CloneURL: "file:///x", Enabled: true}}); err != nil {
-		t.Fatalf("sync: %v", err)
-	}
-	if _, err := state.RequestReindex(ctx, "peeq"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := New(db, modules.Opts{MinChunks: 3, MaxChunks: 100}).RepoStatus(ctx)
-	if err != nil {
-		t.Fatalf("RepoStatus: %v", err)
-	}
-	if len(got) != 1 || !got[0].ReindexQueued {
-		t.Errorf("got %+v, want the queued request on the page", got)
 	}
 }

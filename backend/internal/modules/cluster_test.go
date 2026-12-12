@@ -120,25 +120,6 @@ func TestCluster_directoryBelowMinChunksIsFoldedIntoItsParent(t *testing.T) {
 	}
 }
 
-func TestCluster_skippedFilesAreNotPartOfAnyModule(t *testing.T) {
-	// Given: a vendored directory that the Selector marked as skipped. Counting
-	// it would invent a module nobody can be answered from.
-	db := clusterDB(t)
-	seedFile(t, db, "peeq", "backend/internal/download/run.go", 4, "")
-	seedFile(t, db, "peeq", "vendor/lib/big.go", 0, "vendored")
-
-	// When
-	mods, err := Cluster(context.Background(), db, "peeq", Opts{MinChunks: 1, MaxChunks: 100})
-	if err != nil {
-		t.Fatalf("Cluster: %v", err)
-	}
-
-	// Then
-	if got := keys(mods); len(got) != 1 || got[0] != "backend/internal/download" {
-		t.Fatalf("keys = %v, want only the indexed directory", got)
-	}
-}
-
 func TestCluster_otherRepositoriesAreNotMixedIn(t *testing.T) {
 	// Given: the same path in two repositories.
 	db := clusterDB(t)

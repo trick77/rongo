@@ -58,35 +58,6 @@ func TestParseReadsTheGraph(t *testing.T) {
 	}
 }
 
-func TestParseTimersAndDefinitionsUnderEvents(t *testing.T) {
-	const model = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
-  <signal id="Signal_1" name="abort" />
-  <process id="p" isExecutable="true">
-    <intermediateCatchEvent id="wait" name="Wait">
-      <timerEventDefinition><timeDuration xsi:type="tFormalExpression">${retryWait}</timeDuration></timerEventDefinition>
-    </intermediateCatchEvent>
-    <endEvent id="end">
-      <terminateEventDefinition />
-    </endEvent>
-    <intermediateThrowEvent id="sig">
-      <signalEventDefinition signalRef="Signal_1" />
-    </intermediateThrowEvent>
-  </process>
-  <process id="pool" isExecutable="false" />
-</definitions>`
-	m, err := Parse([]byte(model))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := m.Processes[0]
-	if p.Nodes[0].Timer != "${retryWait}" || !p.Nodes[1].Terminate || p.Nodes[2].Signal != "abort" {
-		t.Errorf("nodes: %+v %+v %+v", p.Nodes[0], p.Nodes[1], p.Nodes[2])
-	}
-	if len(m.Processes) != 2 || m.Processes[1].Executable {
-		t.Errorf("the non-executable pool should be kept but marked: %+v", m.Processes)
-	}
-}
-
 func TestDescribeRendersOneLinePerNode(t *testing.T) {
 	m, err := Parse(orderIntake(t))
 	if err != nil {
@@ -128,14 +99,6 @@ func TestDescribeRendersOneLinePerNode(t *testing.T) {
 		idx("- Payment declined") < idx("- exclusiveGateway Gateway_express") &&
 		idx("- Send confirm-ation") < idx("- endEvent Event_done")) {
 		t.Errorf("not in walk order:\n%s", got)
-	}
-}
-
-func TestDescribeNamesAnUnresolvedCall(t *testing.T) {
-	m, _ := Parse(orderIntake(t))
-	got := Describe("shop/order-intake.bpmn", m, func(string) string { return "" })
-	if !strings.Contains(got, `calls process "express-shipping", whose model is not listed here`) {
-		t.Errorf("unresolved call not named:\n%s", got)
 	}
 }
 

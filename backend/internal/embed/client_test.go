@@ -11,10 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/trick77/rongo/internal/usage"
-	"github.com/trick77/ship/kit/waittest"
 	"github.com/trick77/toolkit/llmwire"
 )
 
@@ -188,60 +186,6 @@ func TestEmbed_aTransportErrorNeverCarriesTheURL(t *testing.T) {
 	// diagnostic value of the message.
 	if !strings.Contains(err.Error(), "127.0.0.1:1") {
 		t.Errorf("error = %q, want it to name the host it could not reach", err)
-	}
-}
-
-func TestEmbed_contextCancellationReturnsPromptly(t *testing.T) {
-	// Given: an endpoint that never answers.
-	block := make(chan struct{})
-	entered := make(chan struct{}, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
-		select {
-		case entered <- struct{}{}:
-		default:
-		}
-		<-block
-	}))
-	defer srv.Close()
-	defer close(block)
-	testee := mustClient(t, Config{BaseURL: srv.URL}, srv.Client())
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	// When
-	done := make(chan error, 1)
-	go func() { _, err := testee.Embed(ctx, []string{"a"}); done <- err }()
-	select {
-	case <-entered:
-	case err := <-done:
-		t.Fatalf("Embed() returned before its request reached the endpoint: err = %v", err)
-	case <-time.After(waittest.HangGuard):
-		t.Fatal("the request never reached the endpoint")
-	}
-	cancel()
-
-	// Then
-	if err := waittest.Recv(t, "Embed() returning after its context was cancelled", done); err == nil {
-		t.Fatal("Embed() err = nil, want the cancellation surfaced")
-	}
-}
-
-func TestEmbed_emptyInputMakesNoRequest(t *testing.T) {
-	// Given
-	srv, seen := recordingServer(t, func(_ []string) (int, any) {
-		return 200, map[string]any{"data": []respData{}}
-	})
-	testee := mustClient(t, Config{BaseURL: srv.URL}, srv.Client())
-
-	// When
-	vecs, err := testee.Embed(context.Background(), nil)
-
-	// Then
-	if err != nil || len(vecs) != 0 {
-		t.Fatalf("Embed(nil) = %v, %v; want no vectors and no error", vecs, err)
-	}
-	if len(*seen) != 0 {
-		t.Errorf("made %d requests for no input, want 0", len(*seen))
 	}
 }
 

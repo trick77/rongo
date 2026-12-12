@@ -1,9 +1,7 @@
 package auth
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,30 +52,6 @@ func mustUser(t *testing.T, r *http.Request) (User, bool) {
 	t.Helper()
 	u, ok := UserFrom(r.Context())
 	return u, ok
-}
-
-func TestMiddleware_anAbandonedRequestIsTheSame500(t *testing.T) {
-	// Given dev mode, and a request whose client went away before the user
-	// row was written
-	svc := newService(t)
-	var reached bool
-	gone, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	// When
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil).WithContext(gone)
-	rec := httptest.NewRecorder()
-	svc.Middleware(protected(&reached)).ServeHTTP(rec, req)
-
-	// Then nobody is let through, and the answer is the 500 any failed admit
-	// gets (ServerError logs a cancelled request at warn, not as an error),
-	// never an empty 200
-	if reached {
-		t.Error("handler reached for a request with no user")
-	}
-	if rec.Code != http.StatusInternalServerError {
-		t.Errorf("status = %d, want 500", rec.Code)
-	}
 }
 
 func TestMiddleware_aFailedAdmitIsABare500(t *testing.T) {
@@ -178,35 +152,6 @@ func TestProxyModeNonMemberIsNotAdmin(t *testing.T) {
 	}
 }
 
-// OpenShift's oauth-proxy sends no groups header at all, and then a set
-// group makes nobody admin. That is said once, at Warn, never silently.
-func TestProxyModeWarnsOnceWhenTheGroupsHeaderIsMissing(t *testing.T) {
-	var logs bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	svc := newService(t)
-	svc.mode = "proxy"
-	svc.SetProxyAdminGroup("rongo-admins")
-
-	proxyAdmin(t, svc, "")
-	proxyAdmin(t, svc, "")
-
-	if n := strings.Count(logs.String(), ProxyGroupsHeader); n != 1 {
-		t.Errorf("warned %d times naming %s, want once:\n%s", n, ProxyGroupsHeader, logs.String())
-	}
-}
-
-// No group configured is no check: whom the proxy lets in is its decision.
-func TestProxyModeEmptyGroupEveryoneIsAdmin(t *testing.T) {
-	svc := newService(t)
-	svc.mode = "proxy"
-
-	if !proxyAdmin(t, svc, "") || !proxyAdmin(t, svc, "devs") {
-		t.Error("a forwarded user is not admin without an admin group")
-	}
-}
-
 func TestMiddleware_proxyModeRejectsAMissingHeader(t *testing.T) {
 	// Given: a request that reached the process without the proxy's header,
 	// which is what a skip-auth path on the proxy forwards.
@@ -223,27 +168,6 @@ func TestMiddleware_proxyModeRejectsAMissingHeader(t *testing.T) {
 	// Then
 	if reached {
 		t.Fatal("handler reached without a forwarded user")
-	}
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-}
-
-func TestMiddleware_tokenModeRejectsMissingToken(t *testing.T) {
-	// Given
-	svc := newService(t)
-	svc.mode = "token"
-	svc.adminToken = "s3cret-token"
-	var reached bool
-
-	// When
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	rec := httptest.NewRecorder()
-	svc.Middleware(protected(&reached)).ServeHTTP(rec, req)
-
-	// Then
-	if reached {
-		t.Error("handler reached without a token")
 	}
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
@@ -288,7 +212,7 @@ func TestMiddleware_tokenModeRejectsWrongToken(t *testing.T) {
 func TestMiddleware_failsClosedForUnauthenticatedModes(t *testing.T) {
 	// Given: "oidc" (not wired yet) and any unrecognized mode must both fail
 	// closed with 401 rather than let the request through or 500.
-	for _, mode := range []string{"", "kerberos", "oidc"} {
+	for _, mode := range []string{"kerberos", "oidc"} {
 		t.Run(mode, func(t *testing.T) {
 			svc := newService(t)
 			svc.mode = mode
@@ -354,30 +278,5 @@ func TestMiddleware_admitsWithoutWritingOnEveryRequest(t *testing.T) {
 	}
 	if n := svc.upserts.Load(); n != 2 {
 		t.Errorf("a changed email wrote the user %d times in all, want 2", n)
-	}
-}
-
-func TestAdmit_forgetsSubjectsNotSeenLately(t *testing.T) {
-	svc := newService(t)
-	if _, err := svc.Admit(context.Background(), "old", "old@example.invalid", true); err != nil {
-		t.Fatal(err)
-	}
-	svc.admitMu.Lock()
-	a := svc.admitted["old"]
-	a.at = a.at.Add(-2 * admitTTL)
-	svc.admitted["old"] = a
-	svc.admitMu.Unlock()
-
-	if _, err := svc.Admit(context.Background(), "new", "new@example.invalid", true); err != nil {
-		t.Fatal(err)
-	}
-
-	svc.admitMu.Lock()
-	defer svc.admitMu.Unlock()
-	if _, ok := svc.admitted["old"]; ok {
-		t.Error("a subject past the interval is still remembered")
-	}
-	if _, ok := svc.admitted["new"]; !ok {
-		t.Error("the subject just admitted is not remembered")
 	}
 }

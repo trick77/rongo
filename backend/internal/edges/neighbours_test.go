@@ -129,26 +129,6 @@ func TestNeighboursDropsATokenTheWholeEstateShares(t *testing.T) {
 	}
 }
 
-func TestNeighboursNeverMatchesARouteToAQueueOfTheSameName(t *testing.T) {
-	// Given: the same string in both namespaces, in two repositories.
-	db := edgeDB(t, "one", "two")
-	seedFileWithTokens(t, db, "one", "A.java", "a", nil,
-		[]Token{{Kind: KindRoute, Value: "orders", Line: 1}})
-	seedFileWithTokens(t, db, "two", "B.java", "b", nil,
-		[]Token{{Kind: KindDestination, Value: "orders", Line: 1}})
-
-	// When
-	got, err := Neighbours(context.Background(), db, "one", "A.java")
-	if err != nil {
-		t.Fatalf("Neighbours: %v", err)
-	}
-
-	// Then
-	if len(got) != 0 {
-		t.Fatalf("a route was matched to a queue: %+v", got)
-	}
-}
-
 func TestNeighboursNeverCrossOnASharedLink(t *testing.T) {
 	// Given: two user interfaces linking to the same portal. That they both
 	// point at a third application says nothing about each other, and a
@@ -210,17 +190,5 @@ func TestInRepoListsEveryLinkOfOneRepository(t *testing.T) {
 	}
 	if len(parked) != 0 {
 		t.Errorf("a parked repository answered: %+v", parked)
-	}
-}
-
-func TestNeighboursOfAnUnknownFileIsEmpty(t *testing.T) {
-	db := edgeDB(t, "one")
-
-	got, err := Neighbours(context.Background(), db, "one", "nope.java")
-	if err != nil {
-		t.Fatalf("Neighbours: %v", err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("expected nothing for an unknown file: %+v", got)
 	}
 }

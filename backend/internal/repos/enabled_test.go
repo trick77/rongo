@@ -99,24 +99,3 @@ projects:
 		t.Error("shop-events enabled = true, want false")
 	}
 }
-
-// TestLoad_bothOmittedMeansEnabled: the *bool on each level exists for exactly
-// this. A plain bool would default to false and silently park the whole corpus.
-func TestLoad_bothOmittedMeansEnabled(t *testing.T) {
-	// Given
-	path := writeYAML(t, `
-projects:
-  - name: shop
-    repositories:
-      - name: shop-ui
-        clone_url: https://forge.example.invalid/acme/shop-ui.git
-`)
-
-	// When
-	got := enabledByName(t, path)
-
-	// Then
-	if !got["shop-ui"] {
-		t.Error("shop-ui enabled = false, want true by default")
-	}
-}

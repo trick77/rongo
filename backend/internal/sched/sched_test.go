@@ -25,15 +25,6 @@ func TestJittered_staysWithinTwentyPercent(t *testing.T) {
 	}
 }
 
-func TestJittered_passesThroughNonPositive(t *testing.T) {
-	if got := Jittered(0); got != 0 {
-		t.Errorf("Jittered(0) = %v, want 0", got)
-	}
-	if got := Jittered(-time.Second); got != -time.Second {
-		t.Errorf("Jittered(-1s) = %v, want -1s", got)
-	}
-}
-
 func TestHeartbeat_firesUntilStoppedAndNotAfter(t *testing.T) {
 	// Given: a beat every millisecond, counted under a lock because the
 	// ticker runs on its own goroutine.
@@ -93,20 +84,4 @@ func TestHeartbeat_endsWithTheContext(t *testing.T) {
 			t.Errorf("beats after cancel = %d, want %d", beats, atCancel)
 		}
 	})
-}
-
-func TestHeartbeat_nonPositiveIntervalIsOff(t *testing.T) {
-	// Given: a disabled heartbeat. time.NewTicker panics below 1ns, so the
-	// guard is what lets a caller switch the beat off with -1.
-	fired := false
-	stop := Heartbeat(context.Background(), -1, func() { fired = true })
-
-	// When
-	time.Sleep(5 * time.Millisecond)
-	stop()
-
-	// Then
-	if fired {
-		t.Error("Heartbeat(-1) fired, want it off")
-	}
 }

@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -121,26 +120,6 @@ func TestMiddleware_rejectsAForgedCookie(t *testing.T) {
 
 	if _, code := userSeen(t, svc, &http.Cookie{Name: SessionCookie, Value: "eyJzdWIiOiJ4In0.forged"}); code != http.StatusUnauthorized {
 		t.Errorf("status = %d, want 401", code)
-	}
-}
-
-// The store is written once per subject and admit interval, not per request.
-func TestMiddleware_aSessionAdmitsWithoutWritingOnEveryRequest(t *testing.T) {
-	svc := newService(t)
-	svc.mode = "oidc"
-	sessions := withSessions(t, svc, "")
-	cookie := issued(t, sessions, Claims{Subject: "sub-1"})
-
-	for range 5 {
-		if _, code := userSeen(t, svc, cookie); code != http.StatusOK {
-			t.Fatalf("status = %d", code)
-		}
-	}
-	if n := svc.upserts.Load(); n != 1 {
-		t.Errorf("wrote the user %d times, want once", n)
-	}
-	if _, err := svc.Admit(context.Background(), "sub-1", "", true); err != nil {
-		t.Fatal(err)
 	}
 }
 

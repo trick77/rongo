@@ -218,6 +218,10 @@ func TestLog_firstParentCollapsesAMergeToOneEntry(t *testing.T) {
 	if len(shown.Files) != 2 || shown.Files[0].Path != "s1.txt" || shown.Files[0].Added != 1 {
 		t.Errorf("Show(merge).Files = %+v, want s1.txt and s2.txt with +1 each", shown.Files)
 	}
+
+	if _, err := c.Show(ctx, spec, "0000000000000000000000000000000000000000"); err == nil {
+		t.Error("Show() of an unknown commit did not fail")
+	}
 }
 
 func TestLogAndShow_dropTrailersAndSplitARename(t *testing.T) {
@@ -255,39 +259,5 @@ func TestLogAndShow_dropTrailersAndSplitARename(t *testing.T) {
 	}
 	if strings.Join([]string{renamed.Files[0].Path, renamed.Files[1].Path}, ",") != "b.txt,c.txt" {
 		t.Errorf("rename files = %+v, want b.txt and c.txt", renamed.Files)
-	}
-}
-
-func TestShow_reportsOneCommitWithCounts(t *testing.T) {
-	// Given
-	src := gittest.Fixture(t)
-	gittest.Commit(t, src, "b.txt", []byte("one\ntwo\n"), "second\n\nWhy it changed.")
-	c := newClient(t)
-	spec := repos.Spec{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true}
-	ctx := context.Background()
-	if err := c.EnsureCloned(ctx, spec, ""); err != nil {
-		t.Fatalf("EnsureCloned() err = %v", err)
-	}
-	head, _ := c.HeadSHA(ctx, spec, "main")
-
-	// When
-	got, err := c.Show(ctx, spec, head)
-
-	// Then
-	if err != nil {
-		t.Fatalf("Show() err = %v", err)
-	}
-	if got.SHA != head || got.Subject != "second" || got.Body != "Why it changed." {
-		t.Errorf("Show() = %+v", got)
-	}
-	if len(got.Files) != 1 || got.Files[0].Path != "b.txt" || got.Files[0].Added != 2 || got.Files[0].Deleted != 0 {
-		t.Errorf("files = %+v, want b.txt +2 -0", got.Files)
-	}
-
-	// When: a commit the store does not hold.
-	_, err = c.Show(ctx, spec, "0000000000000000000000000000000000000000")
-	// Then
-	if err == nil {
-		t.Error("Show() of an unknown commit did not fail")
 	}
 }

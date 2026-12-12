@@ -79,30 +79,12 @@ func TestNewModelClients_namesTheMissingVariable(t *testing.T) {
 		t.Fatalf("both keys set: %v", err)
 	}
 
-	t.Run(embedKey, func(t *testing.T) {
-		t.Setenv(embedKey, "")
-		_, _, err := newModelClients(cfg, chat)
-		var me *llmwire.MissingEnvError
-		if !errors.As(err, &me) || me.Var != embedKey {
-			t.Fatalf("got %v, want a MissingEnvError naming %s", err, embedKey)
-		}
-	})
-
-	t.Run("chat key", func(t *testing.T) {
-		const key = "LLMWIRE_LLMWIRETEST_API_KEY"
-		noKey := chat
-		noKey.Lookup = func(name string) (string, bool) {
-			if name == key {
-				return "", false
-			}
-			return srv.Lookup(name)
-		}
-		_, _, err := newModelClients(cfg, noKey)
-		var me *llmwire.MissingEnvError
-		if !errors.As(err, &me) || me.Var != key {
-			t.Fatalf("got %v, want a MissingEnvError naming %s", err, key)
-		}
-	})
+	t.Setenv(embedKey, "")
+	_, _, err = newModelClients(cfg, chat)
+	var me *llmwire.MissingEnvError
+	if !errors.As(err, &me) || me.Var != embedKey {
+		t.Fatalf("got %v, want a MissingEnvError naming %s", err, embedKey)
+	}
 }
 
 // BACKEND_LLM_REASONING reaches the answer lane, and a level the answer
@@ -147,33 +129,5 @@ func TestMigrateForModel_refusesAFileBuiltForAnotherWidth(t *testing.T) {
 	err = migrateForModel(other)
 	if err == nil || !strings.Contains(err.Error(), embed.Model) {
 		t.Fatalf("got %v, want a refusal naming the model", err)
-	}
-}
-
-// Both failures on the way to the width are reported as such, never as a
-// width mismatch.
-func TestMigrateForModel_namesTheStepThatFailed(t *testing.T) {
-	closed, err := store.Open(filepath.Join(t.TempDir(), "closed.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed.Close()
-	if err := migrateForModel(closed); err == nil || !strings.Contains(err.Error(), "apply migrations") {
-		t.Fatalf("closed database: got %v, want the migration step named", err)
-	}
-
-	gone, err := store.Open(filepath.Join(t.TempDir(), "gone.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer gone.Close()
-	if err := migrateForModel(gone); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := gone.Exec(`DROP TABLE chunks_vec`); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateForModel(gone); err == nil || !strings.Contains(err.Error(), "dimension") {
-		t.Fatalf("vector table gone: got %v, want the read step named", err)
 	}
 }

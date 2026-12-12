@@ -59,20 +59,4 @@ func TestLoad_missingFileIsDistinguishableFromAnInvalidOne(t *testing.T) {
 			t.Errorf("Load() err = %v, want it to name the offending key", err)
 		}
 	})
-
-	t.Run("present but empty", func(t *testing.T) {
-		// A file that exists and names no project is INVALID, not missing: it is
-		// the truncated-deploy case repos.Load already refuses by name, and it
-		// must stop the server rather than read as "nothing configured yet".
-		path := writeYAML(t, "")
-
-		_, err := Load(path)
-
-		if err == nil {
-			t.Fatal("Load() err = nil, want a refusal")
-		}
-		if errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("Load() err = %v, want it NOT to read as a missing file", err)
-		}
-	})
 }

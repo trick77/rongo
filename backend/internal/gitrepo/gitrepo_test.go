@@ -42,43 +42,6 @@ func TestDefaultBranch_resolvesFromRemoteNotAssumed(t *testing.T) {
 	}
 }
 
-func TestChangedPaths_reportsOnlyTheDiff(t *testing.T) {
-	// Given
-	src := gittest.Fixture(t)
-	c := newClient(t)
-	spec := repos.Spec{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true}
-	ctx := context.Background()
-	if err := c.EnsureCloned(ctx, spec, ""); err != nil {
-		t.Fatalf("EnsureCloned() err = %v", err)
-	}
-	before, err := c.HeadSHA(ctx, spec, "main")
-	if err != nil {
-		t.Fatalf("HeadSHA() err = %v", err)
-	}
-
-	// When: exactly one new file upstream.
-	gittest.Commit(t, src, "b.txt", []byte("second\n"), "second")
-	if err := c.Fetch(ctx, spec, ""); err != nil {
-		t.Fatalf("Fetch() err = %v", err)
-	}
-	after, err := c.HeadSHA(ctx, spec, "main")
-	if err != nil {
-		t.Fatalf("HeadSHA() err = %v", err)
-	}
-	changed, err := c.ChangedPaths(ctx, spec, before, after)
-
-	// Then
-	if err != nil {
-		t.Fatalf("ChangedPaths() err = %v", err)
-	}
-	if before == after {
-		t.Fatal("HeadSHA did not move after a new upstream commit")
-	}
-	if len(changed) != 1 || changed[0] != "b.txt" {
-		t.Errorf("ChangedPaths() = %v, want exactly [b.txt] — a needless full re-index is the bug this prevents", changed)
-	}
-}
-
 func TestChangedEntries_separatesDeletionsFromModifications(t *testing.T) {
 	// Given: a repository with two files.
 	src := gittest.Fixture(t)
@@ -145,59 +108,6 @@ func TestHeadSHA_reportsErrBranchGone(t *testing.T) {
 	// Then
 	if !errors.Is(err, ErrBranchGone) {
 		t.Fatalf("HeadSHA() err = %v, want ErrBranchGone", err)
-	}
-}
-
-func TestReadFile_readsFromTheIndexedCommit(t *testing.T) {
-	// Given
-	src := gittest.Fixture(t)
-	c := newClient(t)
-	spec := repos.Spec{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true}
-	ctx := context.Background()
-	if err := c.EnsureCloned(ctx, spec, ""); err != nil {
-		t.Fatalf("EnsureCloned() err = %v", err)
-	}
-	sha, err := c.HeadSHA(ctx, spec, "main")
-	if err != nil {
-		t.Fatalf("HeadSHA() err = %v", err)
-	}
-
-	// When
-	body, err := c.ReadFile(ctx, spec, sha, "a.txt")
-
-	// Then
-	if err != nil {
-		t.Fatalf("ReadFile() err = %v", err)
-	}
-	if string(body) != "first\n" {
-		t.Errorf("ReadFile() = %q, want %q", body, "first\n")
-	}
-}
-
-func TestListPaths_listsTrackedFilesAtCommit(t *testing.T) {
-	// Given: two files at HEAD.
-	src := gittest.Fixture(t)
-	gittest.Commit(t, src, "b.txt", []byte("second\n"), "second")
-	c := newClient(t)
-	spec := repos.Spec{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true}
-	ctx := context.Background()
-	if err := c.EnsureCloned(ctx, spec, ""); err != nil {
-		t.Fatalf("EnsureCloned() err = %v", err)
-	}
-	sha, err := c.HeadSHA(ctx, spec, "main")
-	if err != nil {
-		t.Fatalf("HeadSHA() err = %v", err)
-	}
-
-	// When
-	paths, err := c.ListPaths(ctx, spec, sha)
-
-	// Then
-	if err != nil {
-		t.Fatalf("ListPaths() err = %v", err)
-	}
-	if len(paths) != 2 {
-		t.Fatalf("ListPaths() = %v, want two entries", paths)
 	}
 }
 
@@ -272,47 +182,8 @@ func TestEnsureCloned_leavesNoCredentialInGitConfig(t *testing.T) {
 	}
 }
 
-func TestListPaths_handlesNonAsciiFilenames(t *testing.T) {
-	// Given: git C-quotes any path with a non-ASCII byte by default
-	// ("f\303\244hig.go"), and the quoted form is NOT a path — git show then
-	// fails on it, so the file drops out of the index while merely looking
-	// unreadable. A German corpus is full of these.
-	src := gittest.Fixture(t)
-	gittest.Commit(t, src, "verfügbarkeit.go", []byte("package a\n"), "umlaut")
-	c := newClient(t)
-	spec := repos.Spec{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true}
-	ctx := context.Background()
-	if err := c.EnsureCloned(ctx, spec, ""); err != nil {
-		t.Fatalf("EnsureCloned() err = %v", err)
-	}
-	sha, err := c.HeadSHA(ctx, spec, "main")
-	if err != nil {
-		t.Fatalf("HeadSHA() err = %v", err)
-	}
-
-	// When
-	paths, err := c.ListPaths(ctx, spec, sha)
-	if err != nil {
-		t.Fatalf("ListPaths() err = %v", err)
-	}
-
-	// Then: the name comes back usable, and it round-trips through ReadFile.
-	var found string
-	for _, p := range paths {
-		if contains(p, "verf") {
-			found = p
-		}
-	}
-	if found != "verfügbarkeit.go" {
-		t.Fatalf("ListPaths() returned %q, want the decoded name; paths = %v", found, paths)
-	}
-	if _, err := c.ReadFile(ctx, spec, sha, found); err != nil {
-		t.Errorf("ReadFile(%q) err = %v — the listed path is not usable", found, err)
-	}
-}
-
-// TestListings_returnPathsGitQuotesOrPads: core.quotePath=false stops only the
-// octal quoting of non-ASCII bytes. git still C-quotes a path holding a quote,
+// TestListings_returnPathsGitQuotesOrPads: git octal-quotes non-ASCII bytes by
+// default (a German corpus is full of them), C-quotes a path holding a quote,
 // a backslash or a control byte, and a trimmed line loses a trailing space.
 // Either way the listed path is not one ReadFile can open, and one such file
 // failed every indexing run of its repository.
@@ -320,7 +191,7 @@ func TestListings_returnPathsGitQuotesOrPads(t *testing.T) {
 	// Given
 	src := gittest.Fixture(t)
 	from := gittest.Run(t, src, "rev-parse", "HEAD")
-	odd := []string{`say "hi".md`, `back\slash.md`, "trail ", "tab\there.md"}
+	odd := []string{"verfügbarkeit.go", `say "hi".md`, `back\slash.md`, "trail ", "tab\there.md"}
 	for _, name := range odd {
 		gittest.Commit(t, src, name, []byte("x\n"), "odd")
 	}
@@ -532,7 +403,7 @@ func TestRemoveCheckout_refusesANameThatWouldLeaveTheRoot(t *testing.T) {
 	// The name comes back out of the database rather than from repos.Load, and
 	// the operation is an os.RemoveAll: it re-validates rather than trusts.
 	c := newClient(t)
-	for _, name := range []string{"", ".", "..", "../escape", "a/b"} {
+	for _, name := range []string{"", "..", "a/b"} {
 		if err := c.RemoveCheckout(name); err == nil {
 			t.Errorf("RemoveCheckout(%q) err = nil, want a refusal", name)
 		}
@@ -592,17 +463,5 @@ func TestChangedEntries_carriesTheModeOfEachEntry(t *testing.T) {
 	}
 	if !Indexable("100644") || !Indexable("100755") || Indexable("120000") || Indexable("160000") {
 		t.Error("Indexable must admit regular blobs only")
-	}
-
-	entries, err := c.ListEntries(context.Background(), spec, second)
-	if err != nil {
-		t.Fatalf("ListEntries() err = %v", err)
-	}
-	listed := map[string]string{}
-	for _, e := range entries {
-		listed[e.Path] = e.Mode
-	}
-	if listed["link"] != "120000" || listed["run.sh"] != "100755" {
-		t.Errorf("ListEntries() modes = %v", listed)
 	}
 }

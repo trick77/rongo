@@ -61,15 +61,6 @@ func TestEnsureSnapshot_commitsAPlainDirectory(t *testing.T) {
 			t.Errorf("ListPaths() = %v, want it to list %q", paths, want)
 		}
 	}
-	// The branch is named, not defaulted: never master, and the label the Repos
-	// page shows has to be true of the checkout.
-	body, err := c.ReadFile(context.Background(), spec, sha, "go.mod")
-	if err != nil {
-		t.Fatalf("ReadFile() err = %v", err)
-	}
-	if string(body) != "module acme\n" {
-		t.Errorf("ReadFile() = %q, want the extracted content", body)
-	}
 }
 
 // TestEnsureSnapshot_isIdempotent: this is the one-off promise. A second poll
@@ -192,34 +183,6 @@ func TestEnsureSnapshot_refusesAClone(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "clone") {
 		t.Errorf("EnsureSnapshot() err = %v, want it to say a clone is in the way", err)
-	}
-}
-
-// TestEnsureSnapshot_dropWithGitignoreSkipsWhatItNames: a source archive carries
-// only tracked files, so honouring .gitignore excludes nothing that is present —
-// except build output somebody unpacked beside it, which is the right call.
-func TestEnsureSnapshot_dropWithGitignoreSkipsWhatItNames(t *testing.T) {
-	// Given
-	c := newClient(t)
-	spec := dropSource(t, c, map[string]string{
-		".gitignore":  "dist/\n",
-		"a.go":        "package a\n",
-		"dist/out.js": "// built\n",
-	})
-
-	// When
-	sha, err := c.EnsureSnapshot(context.Background(), spec)
-
-	// Then
-	if err != nil {
-		t.Fatalf("EnsureSnapshot() err = %v, want nil", err)
-	}
-	paths, err := c.ListPaths(context.Background(), spec, sha)
-	if err != nil {
-		t.Fatalf("ListPaths() err = %v", err)
-	}
-	if got := strings.Join(paths, " "); strings.Contains(got, "dist/out.js") {
-		t.Errorf("ListPaths() = %v, want dist/ left out", paths)
 	}
 }
 

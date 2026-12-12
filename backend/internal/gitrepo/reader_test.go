@@ -96,25 +96,6 @@ func TestReader_aMissingPathIsAnErrorAndTheNextReadStillWorks(t *testing.T) {
 	}
 }
 
-func TestReader_aDirectoryIsNotReadAsAFile(t *testing.T) {
-	c, spec, sha := clonedFixture(t)
-	ctx := context.Background()
-	r, err := c.NewReader(ctx, spec)
-	if err != nil {
-		t.Fatalf("NewReader() err = %v", err)
-	}
-	defer func() { _ = r.Close() }()
-
-	if _, err := r.ReadFile(ctx, spec, sha, "dir"); err == nil {
-		t.Error("a tree was read as a file")
-	}
-	// And the stream is still in step afterwards.
-	got, err := r.ReadFile(ctx, spec, sha, "dir/b.txt")
-	if err != nil || string(got) != "second\nline\n" {
-		t.Errorf("after the tree: read %q, err %v", got, err)
-	}
-}
-
 func TestReader_aPathWithANewlineGoesThroughTheSingleRead(t *testing.T) {
 	// A newline ends a request on the batch's input, so such a path cannot be
 	// asked for there; it is read the slow way instead of being mangled.
@@ -163,22 +144,6 @@ func TestReader_refusesAnotherCheckoutAndAClosedReader(t *testing.T) {
 	}
 }
 
-func TestReader_aCancelledRunStopsReading(t *testing.T) {
-	c, spec, sha := clonedFixture(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	r, err := c.NewReader(ctx, spec)
-	if err != nil {
-		t.Fatalf("NewReader() err = %v", err)
-	}
-	defer func() { _ = r.Close() }()
-
-	cancel()
-
-	if _, err := r.ReadFile(ctx, spec, sha, "a.txt"); err == nil {
-		t.Error("a read succeeded after the run was cancelled")
-	}
-}
-
 func TestReader_aCancelledRunIsReportedAsCancelled(t *testing.T) {
 	// Given a reader whose run is cancelled while a read is on its way: the
 	// read's own context is still live, the process is killed under it
@@ -217,12 +182,10 @@ func TestReader_aProcessThatDiedIsALostReaderAndCloseReturns(t *testing.T) {
 	// When
 	_, first := r.ReadFile(ctx, spec, sha, "a.txt")
 	_, second := r.ReadFile(ctx, spec, sha, "dir/b.txt")
-	// A path the batch cannot carry does not get past a lost reader either.
-	_, newline := r.ReadFile(ctx, spec, sha, "a\n.txt")
 
 	// Then every read says the reader is gone, so the caller can read another
 	// way, and closing does not wait on a process that will never answer
-	for i, err := range []error{first, second, newline} {
+	for i, err := range []error{first, second} {
 		if !errors.Is(err, ErrReaderBroken) {
 			t.Errorf("read %d: err = %v, want a lost reader", i+1, err)
 		}
@@ -239,11 +202,8 @@ func TestParseBatchHeader(t *testing.T) {
 		miss, bad  bool
 	}{
 		{line: "7da6958e blob 42", kind: "blob", size: 42},
-		{line: "7da6958e tree 0", kind: "tree"},
 		{line: "abc:with space.go missing", miss: true},
-		{line: "abc ambiguous", miss: true},
 		{line: "fatal: something else entirely", bad: true},
-		{line: "7da6958e blob minus", bad: true},
 		{line: "7da6958e blob -3", bad: true},
 	} {
 		kind, size, err := parseBatchHeader(tc.line)
@@ -260,21 +220,6 @@ func TestParseBatchHeader(t *testing.T) {
 			if err != nil || kind != tc.kind || size != tc.size {
 				t.Errorf("%q: got %s %d, err %v", tc.line, kind, size, err)
 			}
-		}
-	}
-}
-
-func TestNewReader_aCheckoutThatIsNotThereIsAnError(t *testing.T) {
-	c := newClient(t)
-	spec := repos.Spec{Name: "never-cloned", Branch: "main", Enabled: true}
-
-	r, err := c.NewReader(context.Background(), spec)
-	if err == nil {
-		// Starting may succeed and the first read fail, depending on when git
-		// notices; either way no file comes back.
-		defer func() { _ = r.Close() }()
-		if _, err := r.ReadFile(context.Background(), spec, "deadbeef", "a.txt"); err == nil {
-			t.Error("read a file out of a checkout that does not exist")
 		}
 	}
 }

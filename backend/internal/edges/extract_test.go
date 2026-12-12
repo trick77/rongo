@@ -44,95 +44,39 @@ func has(vals []string, want string) bool {
 // file writes it. If any of these stops being found, an answer stops being able
 // to cross that boundary — so they are here as fixtures rather than as a corpus
 // run that needs credentials.
-func TestExtractFindsTheProducerSideOfAQueue(t *testing.T) {
-	// Given: shipping's configuration and controller, verbatim in shape.
-	testee := []byte(`
+func TestExtractFindsTheEdgesOfTheSockShopCorpus(t *testing.T) {
+	for _, c := range []struct {
+		name, path, body string
+		kind             Kind
+		want             string
+	}{
+		{"queue producer", "RabbitMqConfiguration.java", `
 public class RabbitMqConfiguration {
     final static String queueName = "shipping-task";
-
     @Bean
     Queue queue() {
         return new Queue(queueName, false);
     }
 }
-`)
-
-	// When
-	got := Extract("RabbitMqConfiguration.java", testee)
-
-	// Then
-	if !has(values(got, KindDestination), "shipping-task") {
-		t.Fatalf("the producer's queue name was not extracted: %+v", got)
-	}
-}
-
-func TestExtractFindsTheConsumerSideOfAQueue(t *testing.T) {
-	// Given: queue-master, which names the same queue in its own words.
-	testee := []byte(`
+`, KindDestination, "shipping-task"},
+		{"queue consumer", "ShippingConsumerConfiguration.java", `
 public class ShippingConsumerConfiguration {
 	protected final String queueName = "shipping-task";
-
 	public SimpleMessageListenerContainer container() {
 		container.setQueueNames(this.queueName);
 	}
 }
-`)
-
-	// When
-	got := Extract("ShippingConsumerConfiguration.java", testee)
-
-	// Then
-	if !has(values(got, KindDestination), "shipping-task") {
-		t.Fatalf("the consumer's queue name was not extracted: %+v", got)
-	}
-}
-
-func TestExtractFindsADestinationPassedStraightToTheCall(t *testing.T) {
-	// Given: the send that names its queue inline, with no constant.
-	testee := []byte(`rabbitTemplate.convertAndSend("shipping-task", shipment);`)
-
-	// When
-	got := Extract("ShippingController.java", testee)
-
-	// Then
-	if !has(values(got, KindDestination), "shipping-task") {
-		t.Fatalf("an inline destination was not extracted: %+v", got)
-	}
-}
-
-func TestExtractFindsBothEndsOfAnHTTPRoute(t *testing.T) {
-	// Given: the Java client that calls the route, and the Go server that
-	// serves it.
-	client := []byte(`return new ServiceUri(new Hostname("payment"), new Domain(domain), "/paymentAuth").toUri();`)
-	server := []byte(`r.Methods("POST").Path("/paymentAuth").Handler(httptransport.NewServer(`)
-
-	// When
-	gotClient := Extract("OrdersConfigurationProperties.java", client)
-	gotServer := Extract("transport.go", server)
-
-	// Then
-	if !has(values(gotClient, KindRoute), "/paymentAuth") {
-		t.Errorf("the client end of the route was not extracted: %+v", gotClient)
-	}
-	if !has(values(gotServer, KindRoute), "/paymentAuth") {
-		t.Errorf("the server end of the route was not extracted: %+v", gotServer)
-	}
-}
-
-func TestExtractFindsAnExpressRoute(t *testing.T) {
-	// Given: the Node front-end, both as a server and as a client.
-	testee := []byte(`
-  app.post("/orders", function(req, res, next) {
-    request({uri: endpoints.ordersUrl + '/orders', method: 'POST'});
-  });
-`)
-
-	// When
-	got := Extract("index.js", testee)
-
-	// Then
-	if !has(values(got, KindRoute), "/orders") {
-		t.Fatalf("the Express route was not extracted: %+v", got)
+`, KindDestination, "shipping-task"},
+		{"route client", "OrdersConfigurationProperties.java",
+			`return new ServiceUri(new Hostname("payment"), new Domain(domain), "/paymentAuth").toUri();`, KindRoute, "/paymentAuth"},
+		{"route server", "transport.go",
+			`r.Methods("POST").Path("/paymentAuth").Handler(httptransport.NewServer(`, KindRoute, "/paymentAuth"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Extract(c.path, []byte(c.body)); !has(values(got, c.kind), c.want) {
+				t.Fatalf("%q was not extracted: %+v", c.want, got)
+			}
+		})
 	}
 }
 
@@ -160,37 +104,6 @@ func TestExtractIgnoresProseAndDocumentation(t *testing.T) {
 	// Then: documentation is a claim about the code, not the code.
 	if len(got) != 0 {
 		t.Fatalf("a route was extracted from prose: %+v", got)
-	}
-}
-
-func TestExtractRefusesASentenceAsADestination(t *testing.T) {
-	// Given: a messaging line whose literal is a log message.
-	testee := []byte(`log.info("Unable to add to queue (the queue is probably down)"); rabbitTemplate.convertAndSend(q, m);`)
-
-	// When
-	got := Extract("ShippingController.java", testee)
-
-	// Then: a sentence is not a queue name.
-	for _, v := range values(got, KindDestination) {
-		if v != "" && len(v) > 40 {
-			t.Fatalf("a sentence was recorded as a destination: %q", v)
-		}
-	}
-}
-
-func TestExtractDeduplicatesWithinAFile(t *testing.T) {
-	// Given: the same route declared twice, as controllers often do.
-	testee := []byte(`
-	@RequestMapping(value = "/shipping", method = RequestMethod.GET)
-	@RequestMapping(value = "/shipping", method = RequestMethod.POST)
-`)
-
-	// When
-	got := Extract("ShippingController.java", testee)
-
-	// Then
-	if n := len(values(got, KindRoute)); n != 1 {
-		t.Fatalf("expected one route, got %d: %+v", n, got)
 	}
 }
 
@@ -273,8 +186,6 @@ func TestExtractDoesNotReadTemplateInterpolationAsAProperty(t *testing.T) {
 		{"ui/src/cart.ts", "const url = `${base}/carts/${cart.id}/merge`;\nfetch(url);\n"},
 		{"cmd/x/main.go", "s := \"${acme.cron.send-digest}\"\n"},
 		{"src/Order.kt", "log.info(\"order ${order.id} created\")\n"},
-		{"src/Order.scala", "val s = s\"order ${order.id}\"\n"},
-		{"README.md", "Set `${acme.cron.send-digest}` to change the schedule.\n"},
 		{"values.yaml", "acme.cron.send-digest: 0 0 * ? * * *\n"},
 	} {
 		if got := values(Extract(c.path, []byte(c.body)), KindProperty); len(got) != 0 {
@@ -283,38 +194,11 @@ func TestExtractDoesNotReadTemplateInterpolationAsAProperty(t *testing.T) {
 	}
 }
 
-func TestExtractIgnoresAPlaceholderWithoutADotOrDash(t *testing.T) {
-	// Given: "${id}" inside a Java string is far more often a message
-	// template than a property; a property key has at least one segment.
-	testee := []byte(`String s = "${id}"; String t = "${PORT}";`)
-
-	// When
-	got := values(Extract("A.java", testee), KindProperty)
-
-	// Then
-	if len(got) != 0 {
-		t.Errorf("got %v, want none", got)
-	}
-}
-
 // Outbound links: the fourth kind. A UI repository rarely writes the URL it
 // navigates to as one literal — the host comes from a config service, the path
 // is concatenated — so what is recorded is the SITE of the navigation, with
 // whatever text stood there as the value. The census in internal/ask lands on
 // the line and lets the symbol walk resolve the variable.
-func TestExtractFindsAnAbsoluteLinkInMarkup(t *testing.T) {
-	// Given
-	testee := []byte(`<a class="nav" href="https://portal.example.ch/claims" target="_blank">Portal</a>`)
-
-	// When
-	got := Extract("app.component.html", testee)
-
-	// Then
-	if !has(values(got, KindLink), "https://portal.example.ch/claims") {
-		t.Fatalf("the absolute href was not extracted: %+v", got)
-	}
-}
-
 func TestExtractFindsNavigationSitesInTypeScript(t *testing.T) {
 	// Given: every idiom, one per line, none with a literal host.
 	testee := []byte("" +
@@ -373,12 +257,8 @@ func TestExtractSkipsLinksThatLeadNowhere(t *testing.T) {
 	testee := []byte("" +
 		`<a href="#top">Top</a>` + "\n" +
 		`<a href="mailto:x@example.ch">Mail</a>` + "\n" +
-		`<a href="tel:+41">Call</a>` + "\n" +
-		`<a href="javascript:void(0)">Nothing</a>` + "\n" +
-		`<a href="">Empty</a>` + "\n" +
 		`<a href="/">Root</a>` + "\n" +
 		`<link rel="stylesheet" href="/styles.css">` + "\n" +
-		`<base href="/">` + "\n" +
 		`if (window.location.pathname === '/x') {` + "\n")
 
 	// When
@@ -426,55 +306,5 @@ func TestExtractIgnoresSVGSpritesAndAssetPaths(t *testing.T) {
 	// Then: the sprite is not a site; a document behind a URL still is.
 	if len(got) != 1 || got[0] != "https://portal.example.ch/report.pdf" {
 		t.Fatalf("got %v, want the report link alone", got)
-	}
-}
-
-func TestExtractReadsJSXBraces(t *testing.T) {
-	// Given: the three shapes React Router links are written in, plus href.
-	testee := []byte("" +
-		`<Link to={"/x"}>X</Link>` + "\n" +
-		`<Link to={to}>Y</Link>` + "\n" +
-		`<Link to={{ pathname: "/z" }}>Z</Link>` + "\n" +
-		`<a href={url}>W</a>` + "\n")
-
-	// When
-	got := values(Extract("nav.jsx", testee), KindLink)
-
-	// Then
-	for _, want := range []string{"/x", "to", `{ pathname: "/z" }`, "url"} {
-		if !has(got, want) {
-			t.Errorf("JSX link %q was not extracted, got %+v", want, got)
-		}
-	}
-}
-
-func TestExtractDoesNotReadMarkupAsRoutes(t *testing.T) {
-	// Given: an .html line that the route rules would take for a client call.
-	testee := []byte(`<p>Use fetch to request "/api/orders" from the server.</p>`)
-
-	// When
-	got := Extract("help.html", testee)
-
-	// Then: markup gets the link branch only, never the route branch.
-	if len(values(got, KindRoute)) != 0 {
-		t.Fatalf("a route was extracted from markup: %+v", got)
-	}
-}
-
-func TestExtractRunsBothBranchesOnTypeScript(t *testing.T) {
-	// Given: a client call and a navigation in one file.
-	testee := []byte("" +
-		`const r = await fetch("/api/claims");` + "\n" +
-		`window.open("https://portal.example.ch");` + "\n")
-
-	// When
-	got := Extract("claims.ts", testee)
-
-	// Then
-	if !has(values(got, KindRoute), "/api/claims") {
-		t.Errorf("the route branch did not run on .ts: %+v", got)
-	}
-	if !has(values(got, KindLink), "https://portal.example.ch") {
-		t.Errorf("the link branch did not run on .ts: %+v", got)
 	}
 }

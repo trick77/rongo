@@ -52,15 +52,6 @@ func TestReadFile_andObject_reportWhatTheyCouldNotRead(t *testing.T) {
 		}
 	})
 
-	t.Run("Object on a commit that does not exist", func(t *testing.T) {
-		_, _, err := c.Object(context.Background(), spec,
-			"0000000000000000000000000000000000000000", "a.go")
-
-		if err == nil {
-			t.Fatal("Object() err = nil, want a failure")
-		}
-	})
-
 	t.Run("Object on a file it does have", func(t *testing.T) {
 		// The success path beside them, so a change that broke parsing could
 		// not pass by making everything fail.

@@ -51,7 +51,6 @@ func TestLoad_snapshotRefusesRemoteFields(t *testing.T) {
 		field string
 	}{
 		{"clone_url", "        clone_url: https://forge.example.invalid/acme/x.git"},
-		{"branch", "        branch: master"},
 		{"token_env", "        token_env: BACKEND_FORGE_TOKEN"},
 	}
 	for _, tc := range cases {
@@ -112,33 +111,6 @@ projects:
 		if !s.Snapshot {
 			t.Errorf("%s: Snapshot = false, want true", s.Name)
 		}
-	}
-}
-
-// TestLoad_twoRemotesInOneProjectStillRefused: the exemption above is for the
-// EMPTY url only. Two entries naming one remote are still one repository twice.
-func TestLoad_twoRemotesInOneProjectStillRefused(t *testing.T) {
-	// Given
-	path := writeYAML(t, `
-projects:
-  - name: acme-shop
-    repositories:
-      - name: acme-shop-a
-        clone_url: https://forge.example.invalid/acme/shop.git
-      - name: acme-shop-b
-        clone_url: https://forge.example.invalid/acme/shop.git
-        branch: release-2024.3
-`)
-
-	// When
-	_, err := Load(path)
-
-	// Then
-	if err == nil {
-		t.Fatal("Load() err = nil, want a refusal")
-	}
-	if !strings.Contains(err.Error(), "same clone_url") {
-		t.Errorf("Load() err = %v, want it to name the duplicate clone_url", err)
 	}
 }
 

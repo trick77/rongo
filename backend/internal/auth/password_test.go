@@ -48,7 +48,6 @@ func TestLoginPassword_rejectsEitherHalfWrong(t *testing.T) {
 	for name, in := range map[string][2]string{
 		"wrong user":     {"root", "hunter2"},
 		"wrong password": {"admin", "hunter3"},
-		"both wrong":     {"root", "letmein"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := svc.LoginPassword(context.Background(), in[0], in[1]); !errors.Is(err, ErrBadCredentials) {

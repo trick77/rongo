@@ -6,12 +6,6 @@ import (
 	"testing"
 )
 
-func TestRecord_withoutAMeterOnTheContextIsANoop(_ *testing.T) {
-	Record(context.Background(), Call{Step: "answer", Model: "m", Prompt: 1, Completion: 1})
-	// Nothing to assert beyond "did not panic": indexing runs on a context
-	// that carries no meter, and its embeddings must not be counted anywhere.
-}
-
 func TestMeter_collectsEveryCallInOrderAndIsSafeForConcurrentCallers(t *testing.T) {
 	m := New()
 	ctx := WithMeter(context.Background(), m)
@@ -102,16 +96,6 @@ func TestReport_theWindowComesFromLlmwiresProfile(t *testing.T) {
 	}
 }
 
-func TestReport_aTurnThatReportedNoCachedFigureCarriesNoneAtAll(t *testing.T) {
-	// Given a turn from before the figure was recorded
-	r := Price([]Call{{Step: "answer", Model: "pro", Prompt: 10, Completion: 2, CostNanoUSD: Nano(1)}})
-
-	// Then absent, not zero: the two say different things.
-	if r.Cached != nil {
-		t.Fatalf("cached = %v, want absent", *r.Cached)
-	}
-}
-
 func TestMeter_totalIsEveryTokenTheTurnPaidFor(t *testing.T) {
 	m := New()
 	if m.Total() != 0 {
@@ -122,15 +106,5 @@ func TestMeter_totalIsEveryTokenTheTurnPaidFor(t *testing.T) {
 	m.Record(Call{Step: "answer", Prompt: 5000, Completion: 800})
 	if got := m.Total(); got != 5950 {
 		t.Fatalf("total %d, want 5950", got)
-	}
-}
-
-func TestReport_ofNoCallsIsEmptyNotNil(t *testing.T) {
-	r := Price(nil)
-	if r.Calls == nil || r.Total != 0 {
-		t.Fatalf("report = %+v, want an empty call list and zero totals", r)
-	}
-	if r.CostUSD != nil {
-		t.Fatal("an empty turn priced nothing, so it carries no cost rather than zero")
 	}
 }

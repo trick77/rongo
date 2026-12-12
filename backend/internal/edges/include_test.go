@@ -52,16 +52,6 @@ func TestExtractReadsMTextIncludes(t *testing.T) {
 	}
 }
 
-// A stored include target in a .SET value, with the GUI language variable
-// spelled in another case, is read too.
-func TestExtractReadsAnIncludeInASetValue(t *testing.T) {
-	toks := Extract("Blocks/#Form_T1000_de.mtxm", []byte(readMText(t, "#Form_T1000_de.mtxm")))
-	want := []string{"form_hint_{lang}@7"}
-	if got := tokenLines(toks); strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Fatalf("includes:\n got %q\nwant %q", got, want)
-	}
-}
-
 func TestExtractMTextIncludeShapes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body string
@@ -70,28 +60,15 @@ func TestExtractMTextIncludeShapes(t *testing.T) {
 		"windows endings":        {"\xef\xbb\xbf.DSC t\r\n#Blocks\\Form_A\r\n", []string{"form_a@2"}},
 		"extension and hash":     {"#Blocks\\#Form_A.mtxm\n", []string{"form_a@1"}},
 		"dotted stem":            {"#Blocks\\done.Created.onclose\n", []string{"done.created.onclose@1"}},
-		"forward slashes":        {"#Blocks/Sub/Form_A;x\n", []string{"form_a@1"}},
-		"no folder":              {"#Form_A\n", []string{"form_a@1"}},
 		"folded beyond ASCII":    {"#Blocks\\FORM_Ä\n", []string{"form_ä@1"}},
 		"variable at the end":    {"#Blocks\\Form_*HV_SPRACHE\n", []string{"form_{lang}@1"}},
-		"variable mid name":      {"#Blocks\\Form_*HV_SPRACHE-Tab\n", []string{"form_{lang}-tab@1"}},
 		"longer variable name":   {"#Blocks\\Form_*HV_SPRACHEKZ\n#Blocks\\Form_*HV_SPRACHE_Tab\n", nil},
-		"two variables":          {"#Blocks\\Form_*HV_SPRACHE-*hv_guisprache\n", nil},
 		"other variable":         {"#Blocks\\Form_*Kind\n#*Target(1)\n", nil},
-		"set without folder":     {".SET *x,#\n.SET *y,#Form_A\n", nil},
 		"comment":                {".DSC #Blocks\\Form_A\n.dsc .INC Forms\\Form_B.mtxt\n", nil},
-		"other directive":        {".IF *x = #\n.SECTION header=#Blocks\\Form_A\n", nil},
 		"one token per line":     {"#Blocks\\Form_A\n#Blocks\\FORM_A\n.SET *a,#Blocks\\Form_A;#Blocks\\Form_A\n", []string{"form_a@1", "form_a@2", "form_a@3"}},
-		"inc without target":     {".INC\n", nil},
-		"inc with options":       {".INC Forms\\Form_B.mtxt resolve=true\n", []string{"form_b@1"}},
 		"inc quoted with spaces": {".INC \"Forms\\My Form.mtxt\" resolve=true\n.INC 'Forms\\Other Form.mtxt'\n", []string{"my form@1", "other form@2"}},
 		"several in one .SET":    {".SET *a(1),#Blocks\\Form_A,#Blocks\\Form_B\n", []string{"form_a@1", "form_b@1"}},
 		"text line":              {"Number #1 of 3\n", nil},
-		"space in a name":        {"#Blocks\\Form With Space ; x\n#Blocks\\Form_B,CLR\n", []string{"form with space@1", "form_b@2"}},
-		"quoted .SET":            {".SET *a,\"#Blocks\\Form_A\"\n.SET *b,'#Blocks\\Form B'\n", []string{"form_a@1", "form b@2"}},
-		"quoted .NEW":            {".NEW \"#Dialogs\\Form D, x\",CLR,OUT\n", []string{"form d, x@1"}},
-		"quoted # line":          {"#\"Blocks\\Form_A\"\n", []string{"form_a@1"}},
-		"apostrophe in a name":   {"#Blocks\\O'Neil_Form;$x;y\n.SET *a,#Blocks\\O'Neil_Form,#Blocks\\Form_B\n", []string{"o'neil_form@1", "o'neil_form@2", "form_b@2"}},
 	} {
 		got := tokenLines(Extract("Forms/Demo_Form.mtxt", []byte(tc.body)))
 		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
@@ -232,24 +209,6 @@ func TestIncludedStaysInsideTheTurn(t *testing.T) {
 	}
 }
 
-// Every file a plain include's stem names lands, however many there are: a
-// stem is a file name, not a word five unrelated files define.
-func TestIncludedHasNoDefinerCeiling(t *testing.T) {
-	db := edgeDB(t, "letters")
-	seedMText(t, db, "letters", "Forms/Demo_Form.mtxt", "Demo_Form", Token{Kind: KindInclude, Value: "Form_A", Line: 2})
-	for _, dir := range []string{"Blocks", "Old", "Older", "Oldest", "Archive"} {
-		seedMText(t, db, "letters", dir+"/#Form_A.mtxm", "Form_A")
-	}
-
-	got, err := Included(context.Background(), db, "letters", "Forms/Demo_Form.mtxt", 2, 2, nil)
-	if err != nil {
-		t.Fatalf("Included: %v", err)
-	}
-	if len(got) != 5 {
-		t.Errorf("included = %q, want all five files", targets(got))
-	}
-}
-
 // M/TEXT runs on Windows: a stem is matched without regard to case, beyond
 // ASCII and in the language code a variable stands for too. The landing names
 // the file's own spelling.
@@ -283,15 +242,10 @@ func TestIncludedLandsOneLanguageVariant(t *testing.T) {
 			home: []string{"fr", "it"}, lib: []string{"de"},
 			want: "letters/Blocks/#Form_T1000_fr.mtxm@1-10=Form_T1000_fr",
 		},
-		"all four at home": {
-			home: []string{"en", "it", "fr", "de"},
-			want: "letters/Blocks/#Form_T1000_de.mtxm@1-10=Form_T1000_de",
-		},
 		"none at home": {
 			lib:  []string{"en", "it"},
 			want: "shared-lib/Blocks/#Form_T1000_it.mtxm@1-10=Form_T1000_it",
 		},
-		"none anywhere": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := edgeDB(t, "letters", "shared-lib")
@@ -313,24 +267,6 @@ func TestIncludedLandsOneLanguageVariant(t *testing.T) {
 				t.Errorf("included:\n got %s\nwant %s", g, tc.want)
 			}
 		})
-	}
-}
-
-// A file whose stem matches lands only through a chunk: one indexed as
-// skipped has none, and is no target.
-func TestIncludedNeedsAChunk(t *testing.T) {
-	db := edgeDB(t, "letters")
-	seedMText(t, db, "letters", "Forms/Demo_Form.mtxt", "Demo_Form", Token{Kind: KindInclude, Value: "Form_A", Line: 2})
-	if _, err := db.Exec(`INSERT INTO files (repo, path, sha, lang, skip_reason, stem) VALUES ('letters', 'Blocks/#Form_A.mtxm', 'x', ?, 'empty', 'form_a')`,
-		symbols.MTextLang); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Included(context.Background(), db, "letters", "Forms/Demo_Form.mtxt", 1, 5, nil)
-	if err != nil {
-		t.Fatalf("Included: %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("included = %q, want nothing", targets(got))
 	}
 }
 

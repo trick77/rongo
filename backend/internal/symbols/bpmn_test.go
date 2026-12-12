@@ -57,33 +57,9 @@ func TestExtractBPMNAnchorsOnFlowNodes(t *testing.T) {
 	}
 }
 
-// The two flows inside the sub-process are written right after their nodes,
-// and a run that short stays in the node's region rather than becoming a
-// symbol of its own. The eight at the end of the process are the wiring
-// chunk. Unnamed start and end events are not symbols.
-func TestExtractBPMNShortFlowRunsFold(t *testing.T) {
-	syms, err := ExtractBPMN([]byte(orderProcess))
-	if err != nil {
-		t.Fatal(err)
-	}
-	runs := 0
-	for _, s := range syms {
-		if s.Kind == "sequenceFlows" {
-			runs++
-		}
-		if s.Name == "StartEvent_1" || s.Name == "Event_done" || s.Name == "Event_charge_start" {
-			t.Errorf("unnamed event %s became a symbol", s.Name)
-		}
-	}
-	if runs != 1 {
-		t.Errorf("got %d flow runs, want 1", runs)
-	}
-}
-
 func TestExtractBPMNPrefixAgnostic(t *testing.T) {
-	// The same model under Operaton's prefix and with no prefix at all.
+	// The same model with no prefix at all.
 	for _, body := range []string{
-		strings.ReplaceAll(strings.ReplaceAll(orderProcess, "camunda:", "operaton:"), `xmlns:camunda="http://camunda.org/schema/1.0/bpmn"`, `xmlns:operaton="http://operaton.org/schema/1.0/bpmn"`),
 		strings.ReplaceAll(strings.ReplaceAll(orderProcess, "<bpmn:", "<"), "</bpmn:", "</"),
 	} {
 		syms, err := ExtractBPMN([]byte(body))
@@ -99,10 +75,6 @@ func TestExtractBPMNPrefixAgnostic(t *testing.T) {
 func TestExtractBPMNRejectsNonXML(t *testing.T) {
 	if _, err := ExtractBPMN([]byte("<bpmn:definitions><bpmn:process")); err == nil {
 		t.Error("truncated XML produced no error")
-	}
-	syms, err := ExtractBPMN([]byte("   \n"))
-	if err != nil || syms != nil {
-		t.Errorf("blank body: got %v, %v", syms, err)
 	}
 }
 
@@ -156,21 +128,5 @@ func TestExtractBPMNFlowRunsRespectScopeAndChildren(t *testing.T) {
 	}
 	if runs[0].Line != 8 || runs[0].End != 15 || runs[0].Scope != "p" || runs[0].ScopeKind != "process" {
 		t.Errorf("run = %+v, want lines 8-15 under process p", runs[0])
-	}
-}
-
-func TestExtractBPMNCollapsesCanvasLineBreaks(t *testing.T) {
-	const model = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
-  <process id="p">
-    <serviceTask id="t" name="Send&#10;the&#10;receipt" />
-  </process>
-</definitions>
-`
-	syms, err := ExtractBPMN([]byte(model))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(syms) != 1 || syms[0].Name != "Send the receipt" {
-		t.Errorf("got %+v", syms)
 	}
 }

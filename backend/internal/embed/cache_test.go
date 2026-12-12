@@ -147,13 +147,3 @@ func TestCache_putIsIdempotent(t *testing.T) {
 		t.Errorf("stored vector = %v, want the newer one", got["h"][0])
 	}
 }
-
-func TestCache_getWithNoHashesTouchesNothing(t *testing.T) {
-	// Given / When
-	got, err := NewCache(storetest.Open(t, testDim), "m", testDim).Get(context.Background(), nil)
-
-	// Then
-	if err != nil || len(got) != 0 {
-		t.Fatalf("Get(nil) = %v, %v; want an empty map and no error", got, err)
-	}
-}

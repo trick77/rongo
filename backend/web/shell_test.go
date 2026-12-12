@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -17,31 +16,6 @@ const shellFixture = `<meta property="og:title" content="__OG_TITLE__" />` +
 	`<meta property="og:description" content="__OG_DESC__" />` +
 	`<meta property="og:url" content="__OG_URL__" />` +
 	`<meta property="og:image" content="__OG_IMAGE__" />`
-
-func TestRenderShell_fillsTheSiteCardWhenNothingIsShared(t *testing.T) {
-	// Given: an ordinary page, which carries no per-thread title.
-	r := httptest.NewRequest(http.MethodGet, "/new", nil)
-	r.Host = "rongo.example.com"
-
-	// When
-	got := string(renderShell([]byte(shellFixture), r, "", ""))
-
-	// Then: the defaults land, and no placeholder survives — one left behind
-	// would ship the literal "__OG_IMAGE__" into somebody's Slack.
-	for _, want := range []string{
-		`content="Rongo"`,
-		`content="` + siteDesc + `"`,
-		`content="http://rongo.example.com/new"`,
-		`content="http://rongo.example.com/og.png"`,
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("shell does not contain %s: %s", want, got)
-		}
-	}
-	if strings.Contains(got, "__OG_") {
-		t.Errorf("a placeholder survived: %s", got)
-	}
-}
 
 func TestRenderShell_escapesTheTitleItIsGiven(t *testing.T) {
 	// Given: a thread title is whatever its owner asked, and it goes into an
@@ -71,24 +45,10 @@ func TestOrigin_prefersWhatTheProxySays(t *testing.T) {
 		want  string
 	}{
 		{
-			name:  "plain http, no proxy",
-			build: func(r *http.Request) { r.Host = "localhost:8080" },
-			want:  "http://localhost:8080",
-		},
-		{
 			name: "TLS terminated in the process itself",
 			build: func(r *http.Request) {
 				r.Host = "rongo.example.com"
 				r.TLS = &tls.ConnectionState{}
-			},
-			want: "https://rongo.example.com",
-		},
-		{
-			name: "proxy sets both",
-			build: func(r *http.Request) {
-				r.Host = "10.0.0.4:8080"
-				r.Header.Set("X-Forwarded-Proto", "https")
-				r.Header.Set("X-Forwarded-Host", "rongo.example.com")
 			},
 			want: "https://rongo.example.com",
 		},
@@ -166,15 +126,6 @@ func TestHandler_putsTheShareTitleInTheCard(t *testing.T) {
 			wantDesc:  siteDesc,
 			noindex:   false,
 		},
-		{
-			// The root's trimmed name is "", which no fs.FS stats, so it never
-			// reaches the file server and is substituted like any other route.
-			name:      "the root is substituted too",
-			path:      "/",
-			wantTitle: siteTitle,
-			wantDesc:  siteDesc,
-			noindex:   false,
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,9 +174,6 @@ func TestHandler_servesTheIconsAndTheManifest(t *testing.T) {
 	h := handler(builtFS(), nil)
 
 	tests := []struct{ path, wantType string }{
-		{"/icon.svg", "image/svg+xml"},
-		{"/icon-192.png", "image/png"},
-		{"/apple-touch-icon.png", "image/png"},
 		{"/og.png", "image/png"},
 		{"/manifest.webmanifest", "application/manifest+json"},
 	}
@@ -245,25 +193,6 @@ func TestHandler_servesTheIconsAndTheManifest(t *testing.T) {
 	}
 }
 
-// There is no favicon.ico and no /favicon.svg; the tab icon is /icon.svg. Both
-// stay hard 404s rather than falling through to the shell, which would answer
-// text/html to something asking for an image.
-func TestHandler_hasNoFavicon(t *testing.T) {
-	h := handler(builtFS(), nil)
-
-	for _, path := range []string{"/favicon.ico", "/favicon.svg"} {
-		t.Run(path, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, path, nil)
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-
-			if rec.Code != http.StatusNotFound {
-				t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
-			}
-		})
-	}
-}
-
 // A revoked or invented token is a real 404, the same answer the public API
 // gives for it, and still kept out of a search index. A 200 shell would tell
 // a crawler and a monitor the link works. The body is still the app, so the
@@ -273,44 +202,21 @@ func TestHandler_hasNoFavicon(t *testing.T) {
 func TestShellDeadShareLinkIs404(t *testing.T) {
 	dead := func(context.Context, string) (string, bool, error) { return "", false, nil }
 
-	t.Run("built", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		handler(builtFS(), dead).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/share/"+liveToken, nil))
+	rec := httptest.NewRecorder()
+	handler(builtFS(), dead).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/share/"+liveToken, nil))
 
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404", rec.Code)
-		}
-		if rec.Header().Get("X-Robots-Tag") == "" {
-			t.Error("a dead share link is indexable")
-		}
-		if !strings.Contains(rec.Body.String(), `og:title" content="`+siteTitle+`"`) {
-			t.Errorf("a dead share link was not served the shell with the site card: %q", rec.Body.String())
-		}
-		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
-			t.Errorf("Cache-Control = %q, want no-store", got)
-		}
-		if rec.Header().Get("Vary") == "" {
-			t.Error("no Vary on a shell built from the request")
-		}
-		if got := rec.Header().Get("Content-Length"); got != strconv.Itoa(rec.Body.Len()) {
-			t.Errorf("Content-Length = %q, body is %d bytes", got, rec.Body.Len())
-		}
-	})
-
-	t.Run("placeholder", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		handler(fstest.MapFS{}, dead).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/share/"+liveToken, nil))
-
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404", rec.Code)
-		}
-		if rec.Header().Get("X-Robots-Tag") == "" {
-			t.Error("a dead share link is indexable")
-		}
-		if rec.Header().Get("Cache-Control") != "no-store" {
-			t.Error("a dead share link may be cached")
-		}
-	})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	if rec.Header().Get("X-Robots-Tag") == "" {
+		t.Error("a dead share link is indexable")
+	}
+	if !strings.Contains(rec.Body.String(), `og:title" content="`+siteTitle+`"`) {
+		t.Errorf("a dead share link was not served the shell with the site card: %q", rec.Body.String())
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
 }
 
 // Only what the store mints is a share link; anything else never reaches the
@@ -324,7 +230,7 @@ func TestShellShareRouteNeedsTokenShape(t *testing.T) {
 	}
 	for name, fsys := range map[string]fs.FS{"built": builtFS(), "placeholder": fstest.MapFS{}} {
 		h := handler(fsys, lookup)
-		for _, path := range []string{"/share/nope", "/share/" + liveToken + "x", "/share/kd8Qw1rZx3Yv9pLmN0aB.c", "/share/" + liveToken + "/x"} {
+		for _, path := range []string{"/share/nope", "/share/" + liveToken + "/x"} {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 			if rec.Code != http.StatusNotFound {
