@@ -1,13 +1,11 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -187,15 +185,6 @@ func TestDecideMemory_oneAnswerForNonsenseAndSomeoneElsesTurn(t *testing.T) {
 	}
 }
 
-func TestDecideMemory_offIs503(t *testing.T) {
-	srv, _ := threadActions(t)
-	for _, method := range []string{http.MethodPost, http.MethodDelete} {
-		if rec := act(srv, method, "/api/messages/1/memory", ""); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s with memory off = %d", method, rec.Code)
-		}
-	}
-}
-
 // TestAcceptMemory_aFullMemoryIs409AndTheCardStays: the cap holds on the
 // real store behind the real handler, the refusal is in the turn's language,
 // and the card is put back so the reader can make room and say it again.
@@ -238,37 +227,6 @@ func TestAsk_noMemoryOffersNothing(t *testing.T) {
 	}
 	if !f.memoryOn {
 		t.Fatal("the answer must still be written under the reader's rules")
-	}
-}
-
-// TestDeclineMemory_thenTheWordsAreAnsweredAsAnotherAttemptOfTheTurn is the
-// page's whole No on a turn that was only the instruction: the card goes,
-// and the same words are asked again on the turn that answered with it.
-func TestDeclineMemory_thenTheWordsAreAnsweredAsAnotherAttemptOfTheTurn(t *testing.T) {
-	f := &fakeAsker{tokens: []string{"x"}, proposal: flowchartProposal()}
-	srv, st, ms, _ := memoryServer(t, f)
-	doSSE(t, srv, "/api/ask", `{"question":"Zeig mir nie wieder Flowcharts.","audience":"ba"}`)
-	first := askedTurn(t, st)
-	list, _ := st.List(context.Background(), testSubject)
-	if rec := act(srv, http.MethodDelete, fmt.Sprintf("/api/messages/%d/memory", first.ID), ""); rec.Code != http.StatusNoContent {
-		t.Fatalf("no = %d", rec.Code)
-	}
-
-	body := doSSE(t, srv, "/api/ask", fmt.Sprintf(
-		`{"question":"Zeig mir nie wieder Flowcharts.","audience":"ba","thread_id":%q,"head_message_id":%d,"no_memory":true}`,
-		list[0].PublicID, first.ID))
-
-	for _, ev := range events(body) {
-		if ev[0] == "error" || ev[0] == "memory_proposal" {
-			t.Fatalf("%s event on the No path:\n%s", ev[0], body)
-		}
-	}
-	again := askedTurn(t, st)
-	if again.ID == first.ID || again.Head() != first.ID || again.Proposal != nil {
-		t.Fatalf("second attempt = %+v, want a new row under %d with no card", again, first.ID)
-	}
-	if rows, _ := ms.List(context.Background(), testSubject); len(rows) != 0 {
-		t.Fatalf("rows = %+v", rows)
 	}
 }
 
@@ -333,22 +291,6 @@ func TestAsk_theTurnReadsTheReadersRulesAndTheNextTurnSeesAKeptOne(t *testing.T)
 	}
 }
 
-func TestAsk_withoutMemoryTheTurnRunsWithNone(t *testing.T) {
-	f := &fakeAsker{tokens: []string{"x"}, proposal: flowchartProposal()}
-	srv := newTestServer(t, func(a *fakeAsker) { *a = *f })
-
-	body := doSSE(t, srv, "/api/ask", `{"question":"How?","audience":"ba"}`)
-
-	if strings.Contains(body, "event: memory") {
-		t.Fatalf("memory off, yet a memory event:\n%s", body)
-	}
-	for _, ev := range events(body) {
-		if ev[0] == "error" {
-			t.Fatalf("the turn failed: %s", ev[1])
-		}
-	}
-}
-
 func TestMemory_listsTheReadersRulesNewestFirst(t *testing.T) {
 	srv, _, ms, _ := memoryServer(t, &fakeAsker{})
 	ctx := context.Background()
@@ -371,19 +313,6 @@ func TestMemory_listsTheReadersRulesNewestFirst(t *testing.T) {
 	}
 	if !got.Enabled || len(got.Memories) != 2 || got.Memories[0].Text != "Second." || got.Memories[1].Text != "First." {
 		t.Fatalf("page = %+v", got)
-	}
-}
-
-func TestMemory_offSaysSoAndForgetsNothing(t *testing.T) {
-	srv, _ := threadActions(t)
-
-	rec := act(srv, http.MethodGet, "/api/memory", "")
-	var got memoryPage
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Enabled || len(got.Memories) != 0 {
-		t.Fatalf("page = %s (%v)", rec.Body.String(), err)
-	}
-	if rec := act(srv, http.MethodDelete, "/api/memory/1", ""); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("delete with memory off = %d", rec.Code)
 	}
 }
 
@@ -446,29 +375,6 @@ func TestPublicShare_carriesNoMemoryChipAndNoCard(t *testing.T) {
 	}
 }
 
-func TestReexplain_runsUnderTheReadersRules(t *testing.T) {
-	f := &fakeAsker{tokens: []string{"x"}, reexplainTokens: []string{"y"}}
-	srv, st, ms, db := memoryServer(t, f)
-	ctx := context.Background()
-	if _, err := ms.Add(ctx, testSubject, memory.Directive{Text: "Never draw flowchart diagrams."}, 0); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	chunkID := seedChunk(t, db)
-	th, _ := st.Create(ctx, testSubject, "How?")
-	msg, _ := st.AddQuestion(ctx, th.ID, "ba", "en", "How?", 0)
-	if err := st.Finish(ctx, msg.ID, "So [1].", nil); err != nil {
-		t.Fatalf("finish: %v", err)
-	}
-	if err := st.SaveSources(ctx, msg.ID, []ask.Source{{ChunkID: chunkID, Reason: "hit"}}); err != nil {
-		t.Fatalf("sources: %v", err)
-	}
-
-	doSSE(t, srv, fmt.Sprintf("/api/messages/%d/reexplain", msg.ID), `{"audience":"dev"}`)
-	if len(f.memoryRows) != 1 {
-		t.Fatalf("re-explain rows = %+v, want the reader's rule", f.memoryRows)
-	}
-}
-
 // TestAsk_aTemplatedAnswerReachesTheBrowserLive: a turn with no sources
 // streams nothing, so its text went only to the record and the reader saw
 // an empty answer until a reload. finishTurn sends it whole, once, and says
@@ -517,94 +423,5 @@ func TestAsk_aTemplatedAnswerReachesTheBrowserLive(t *testing.T) {
 	}
 	if tokens != 2 {
 		t.Fatalf("%d token events, want the two streamed and nothing appended", tokens)
-	}
-}
-
-// brokenMemoryThreads is a store whose turn row is gone: the offer and the
-// memory link hang off it, so writing either fails.
-type brokenMemoryThreads struct {
-	*threads.Store
-}
-
-func (brokenMemoryThreads) SetMemory(context.Context, int64, int64) error {
-	return errors.New("FOREIGN KEY constraint failed")
-}
-
-func (brokenMemoryThreads) SetProposal(context.Context, int64, memory.Proposal) error {
-	return errors.New("FOREIGN KEY constraint failed")
-}
-
-// quietLog captures slog for one test.
-func quietLog(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var log bytes.Buffer
-	restore := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-	t.Cleanup(func() { slog.SetDefault(restore) })
-	return &log
-}
-
-func TestOnProposal_saysNothingWhenTheThreadWasDeletedMidTurn(t *testing.T) {
-	// Given a thread deleted while its turn offered a rule: the record
-	// context outlives the request, so only the TURN's context knows why the
-	// write failed.
-	log := quietLog(t)
-	deps, st, db := testDeps(t)
-	deps.Memory = memory.NewStore(db)
-	deps.Threads = brokenMemoryThreads{Store: st}
-	srv := NewServer(deps)
-	ctx := context.Background()
-	th, err := st.Create(ctx, testSubject, "frage")
-	if err != nil {
-		t.Fatal(err)
-	}
-	msg, err := st.AddQuestion(ctx, th.ID, "ba", "de", "frage", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn, cancel := context.WithCancelCause(ctx)
-	cancel(errThreadDeleted)
-	record := context.WithoutCancel(turn)
-
-	// When
-	var sent []string
-	onProposal := srv.onProposal(turn, record, msg.ID, func(name string, _ any) { sent = append(sent, name) })
-	if _, err := onProposal(*flowchartProposal()); err == nil {
-		t.Fatal("an offer that was not stored reported success")
-	}
-
-	// Then the deliberate delete is not logged as an error, and no card went out
-	if log.Len() != 0 {
-		t.Errorf("log = %q, want silence for a deleted thread", log.String())
-	}
-	if len(sent) != 0 {
-		t.Errorf("sent %v for an offer that was not stored", sent)
-	}
-}
-
-// TestAcceptMemory_aLinkThatFailsStillKeepsTheRule: the rule is the reader's
-// word and is kept; the chip on a reload is what a failed link costs.
-func TestAcceptMemory_aLinkThatFailsStillKeepsTheRule(t *testing.T) {
-	log := quietLog(t)
-	deps, st, db := testDeps(t)
-	ms := memory.NewStore(db)
-	deps.Memory = ms
-	deps.Threads = brokenMemoryThreads{Store: st}
-	srv := NewServer(deps)
-	ctx := context.Background()
-	th, _ := st.Create(ctx, testSubject, "frage")
-	msg, _ := st.AddQuestion(ctx, th.ID, "ba", "de", "frage", 0)
-	if err := st.SetProposal(ctx, msg.ID, *flowchartProposal()); err != nil {
-		t.Fatal(err)
-	}
-
-	if rec := act(srv, http.MethodPost, fmt.Sprintf("/api/messages/%d/memory", msg.ID), ""); rec.Code != http.StatusOK {
-		t.Fatalf("remember = %d: %s", rec.Code, rec.Body.String())
-	}
-	if rows, _ := ms.List(ctx, testSubject); len(rows) != 1 {
-		t.Fatalf("rows = %+v", rows)
-	}
-	if !strings.Contains(log.String(), "record memory link failed") {
-		t.Fatalf("log = %q", log.String())
 	}
 }

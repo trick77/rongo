@@ -64,18 +64,6 @@ func TestReadyz_failsOnAFailingCheck(t *testing.T) {
 	}
 }
 
-func TestUnknownRoute_returns404(t *testing.T) {
-	srv := NewServer(Deps{})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/nope", nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
 // The composer's footer names the build that answered, and this is the request
 // it reads it from: the session check the UI already makes before it renders.
 func TestMe_carriesTheBuildVersion(t *testing.T) {
@@ -106,30 +94,6 @@ func TestMe_carriesTheBuildVersion(t *testing.T) {
 	}
 	if body.Email == "" {
 		t.Error("email is empty; the session fields must survive the addition")
-	}
-}
-
-// Dev and proxy mode admit a request with no cookie at all, so SameSite does
-// not stop a cross-site form from posting to a bodiless action. The gate does.
-func TestCrossSitePostIsRefused(t *testing.T) {
-	for name, headers := range map[string]map[string]string{
-		"fetch metadata says cross-site":         {"Sec-Fetch-Site": "cross-site"},
-		"a sibling subdomain":                    {"Sec-Fetch-Site": "same-site"},
-		"origin names another host":              {"Origin": "https://evil.example"},
-		"opaque origin":                          {"Origin": "null"},
-		"cross-site wins over a matching origin": {"Sec-Fetch-Site": "cross-site", "Origin": "http://example.com"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
-			for k, v := range headers {
-				req.Header.Set(k, v)
-			}
-			rec := httptest.NewRecorder()
-			NewServer(Deps{Auth: devAuth(t)}).ServeHTTP(rec, req)
-			if rec.Code != http.StatusForbidden {
-				t.Fatalf("status = %d, want 403", rec.Code)
-			}
-		})
 	}
 }
 

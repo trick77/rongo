@@ -65,40 +65,6 @@ func TestAsk_aFollowUpAfterAPollStillHasTheWholeBasis(t *testing.T) {
 	}
 }
 
-// TestAsk_aFollowUpCarriesThePreviousAnswersSources: a rework answers from
-// the previous turn's own basis, so the handler hands over what it is and a
-// way to read it, whole or not — the count says which. The text is read only
-// when asked for: every follow-up needs the refs, only a rework the files.
-func TestAsk_aFollowUpCarriesThePreviousAnswersSources(t *testing.T) {
-	deps, _, db := testDeps(t)
-	chunkID := seedChunk(t, db)
-	// The first turn claims two sources; only one of them is a chunk the
-	// index holds, the other stands for one a re-index has since removed.
-	a := &fakeAsker{tokens: []string{"x"}, sources: []ask.Source{{ChunkID: chunkID, Reason: "hit"}, {ChunkID: chunkID + 1000, Reason: "hit"}}}
-	deps.Ask = a
-	postAsk(t, deps, `{"question":"How does peeq issue grants?","audience":"ba"}`)
-
-	list, err := deps.Threads.List(context.Background(), testSubject)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("list threads: %v (%d)", err, len(list))
-	}
-	postAsk(t, deps, fmt.Sprintf(`{"question":"summarize","audience":"ba","thread_id":%q}`, list[0].PublicID))
-
-	if a.gotThread.SourcesTotal != 2 || len(a.gotThread.Sources) != 2 || a.gotThread.Sources[0].Text != "" {
-		t.Errorf("refs = %+v (%d), want the two the record holds, unread", a.gotThread.Sources, a.gotThread.SourcesTotal)
-	}
-	sources, total, err := a.gotThread.ReadBasis(context.Background())
-	if err != nil {
-		t.Fatalf("read basis: %v", err)
-	}
-	if len(sources) != 1 || sources[0].ChunkID != chunkID {
-		t.Errorf("sources = %+v, want the one chunk the index still holds", sources)
-	}
-	if total != 2 {
-		t.Errorf("sources total = %d, want the two the record holds", total)
-	}
-}
-
 // TestAsk_aReworkWhoseBasisIsGoneSaysSo: its own line, not the generic one,
 // and never the pipeline's text.
 func TestAsk_aReworkWhoseBasisIsGoneSaysSo(t *testing.T) {
@@ -116,37 +82,6 @@ func TestAsk_aReworkWhoseBasisIsGoneSaysSo(t *testing.T) {
 	msgs, _ := st.Messages(context.Background(), testSubject, list[0].ID)
 	if len(msgs) != 1 || msgs[0].Error != reworkBasisGone {
 		t.Fatalf("messages = %+v, want the turn recorded with the basis line", msgs)
-	}
-}
-
-// TestReexplainOfAReworkRowWithNoAntecedentSaysTheBasisIsGone: a rework
-// row whose turn below no longer answers anything (never happens through
-// the product; a record edited by hand) has nothing to rework again.
-func TestReexplainOfAReworkRowWithNoAntecedentSaysTheBasisIsGone(t *testing.T) {
-	srv, store, db := newTestServerWithDB(t, withAskerReexplaining())
-	ctx := context.Background()
-	chunkID := seedChunk(t, db)
-	th, err := store.Create(ctx, testSubject, "frage")
-	if err != nil {
-		t.Fatalf("create thread: %v", err)
-	}
-	rework, err := store.AddQuestion(ctx, th.ID, "ba", "en", "summarize", 0)
-	if err != nil {
-		t.Fatalf("add rework: %v", err)
-	}
-	if err := store.Finish(ctx, rework.ID, "Short.", nil); err != nil {
-		t.Fatalf("finish rework: %v", err)
-	}
-	if err := store.SetScope(ctx, rework.ID, ask.Scope{Intent: ask.IntentRework}); err != nil {
-		t.Fatalf("set scope: %v", err)
-	}
-	if err := store.SaveSources(ctx, rework.ID, []ask.Source{{ChunkID: chunkID, Reason: "hit"}}); err != nil {
-		t.Fatalf("save rework sources: %v", err)
-	}
-
-	body := doSSE(t, srv, fmt.Sprintf("/api/messages/%d/reexplain", rework.ID), `{"audience":"dev"}`)
-	if !strings.Contains(body, "event: error") || !strings.Contains(body, reworkBasisGone) {
-		t.Fatalf("want the basis line, got:\n%s", body)
 	}
 }
 

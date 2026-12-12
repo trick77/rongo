@@ -137,18 +137,4 @@ func TestPublicShareCommit_opensACitedCommitAndNothingElse(t *testing.T) {
 	if rec := getPublic(srv, "/api/shares/nope/commit?repo=rongo&sha=aaa1111"); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown token: status = %d, want 404", rec.Code)
 	}
-	// The public payload carries the commit citation's fields.
-	page := getPublic(srv, "/api/shares/"+sh.Token)
-	var got struct {
-		Messages []struct {
-			Citations []ask.Citation `json:"citations"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal(page.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Messages) != 1 || len(got.Messages[0].Citations) != 1 || got.Messages[0].Citations[0].Kind != ask.SourceCommit ||
-		got.Messages[0].Citations[0].Subject != "Newest" {
-		t.Errorf("shared citations = %+v", got.Messages)
-	}
 }

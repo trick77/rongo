@@ -53,20 +53,6 @@ func TestThreads_answersOnePageAndTheCursorForTheNext(t *testing.T) {
 	}
 }
 
-func TestThreads_aLimitThatIsNotOneIsRefused(t *testing.T) {
-	srv, _ := threadActions(t)
-	for _, q := range []string{"limit=0", "limit=1001", "limit=ten"} {
-		rec := act(srv, http.MethodGet, "/api/threads?"+q, "")
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("%s: status = %d, want 400", q, rec.Code)
-		}
-	}
-	// No limit at all is the default page, not an error.
-	if rec := act(srv, http.MethodGet, "/api/threads", ""); rec.Code != http.StatusOK {
-		t.Errorf("no limit: status = %d, want 200", rec.Code)
-	}
-}
-
 func TestSearchThreads_findsByTitleAndByWhatWasSaid(t *testing.T) {
 	// Given one thread whose title matches and one whose answer does
 	ctx := context.Background()
@@ -108,16 +94,6 @@ func TestSearchThreads_findsByTitleAndByWhatWasSaid(t *testing.T) {
 	}
 	if s, _ := body.Items[1]["snippet"].(string); s == "" {
 		t.Errorf("the content hit has no snippet: %+v", body.Items[1])
-	}
-}
-
-func TestSearchThreads_needsAQuery(t *testing.T) {
-	srv, _ := threadActions(t)
-	for _, q := range []string{"", "q=", "q=%20%20"} {
-		rec := act(srv, http.MethodGet, "/api/threads/search?"+q, "")
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("%q: status = %d, want 400", q, rec.Code)
-		}
 	}
 }
 

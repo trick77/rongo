@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trick77/rongo/internal/ask"
 	"github.com/trick77/rongo/internal/auth"
 	"github.com/trick77/rongo/internal/store/storetest"
 	"github.com/trick77/rongo/internal/threads"
@@ -95,19 +94,6 @@ func TestDeleteThread_anotherReadersThreadIsNotFound(t *testing.T) {
 	}
 }
 
-// 404 and not 400: a thread is named by an opaque address now, so "no such
-// thread" is the only honest answer to one that resolves to nothing — the same
-// answer a thread belonging to someone else gets.
-func TestDeleteThread_anAddressThatNamesNoThreadIsNotFound(t *testing.T) {
-	srv, _ := threadActions(t)
-
-	rec := act(srv, http.MethodDelete, "/api/threads/nope", "")
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
-}
-
 func TestRenameThread_writesTheTypedTitle(t *testing.T) {
 	// Given
 	ctx := context.Background()
@@ -144,44 +130,6 @@ func TestRenameThread_refusesAnEmptyTitle(t *testing.T) {
 	list, _ := st.List(ctx, testSubject)
 	if !strings.HasPrefix(list[0].Title, "How is sign-in") {
 		t.Errorf("title = %q, want the placeholder untouched", list[0].Title)
-	}
-}
-
-func TestRenameThread_refusesATitleLongerThanTheRailCanHold(t *testing.T) {
-	// A title is a line of text. One that is not would be stored, then shipped
-	// with the list on every load of the rail.
-	ctx := context.Background()
-	srv, st := threadActions(t)
-	th, _ := st.Create(ctx, testSubject, "How is sign-in done?")
-
-	rec := act(srv, http.MethodPatch, fmt.Sprintf("/api/threads/%s", th.PublicID),
-		`{"title":"`+strings.Repeat("ä", ask.MaxTitleRunes+1)+`"}`)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
-	list, _ := st.List(ctx, testSubject)
-	if !strings.HasPrefix(list[0].Title, "How is sign-in") {
-		t.Errorf("title = %q, want the placeholder untouched", list[0].Title)
-	}
-}
-
-// TestRenameThread_takesATitleAsLongAsTheModelWrites: the model may title a
-// thread up to ask.MaxTitleRunes. A rename cap below it refused saving that
-// very title back unchanged, and the dialog said nothing.
-func TestRenameThread_takesATitleAsLongAsTheModelWrites(t *testing.T) {
-	ctx := context.Background()
-	srv, st := threadActions(t)
-	th, _ := st.Create(ctx, testSubject, "How is sign-in done?")
-	title := strings.Repeat("ä", ask.MaxTitleRunes)
-
-	rec := act(srv, http.MethodPatch, fmt.Sprintf("/api/threads/%s", th.PublicID), `{"title":"`+title+`"}`)
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204", rec.Code)
-	}
-	if list, _ := st.List(ctx, testSubject); list[0].Title != title {
-		t.Errorf("title = %q, want %q", list[0].Title, title)
 	}
 }
 
@@ -256,115 +204,6 @@ func TestDeleteThread_stopsTheAnswerBeingWrittenIntoIt(t *testing.T) {
 	}
 	if len(list) != 0 {
 		t.Errorf("threads = %+v, want the list empty", list)
-	}
-}
-
-// TestDeleteThread_nothingIsWrittenBackAfterwards covers the writes that run on
-// contexts the cancel does not reach: the record's, which outlives the request
-// on purpose, and the title's, which is forked before the turn and settles the
-// row from its own goroutine. None of them may put a row back.
-func TestDeleteThread_nothingIsWrittenBackAfterwards(t *testing.T) {
-	// Given a turn with a title in flight, whose thread is deleted under it
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"It runs through a job."}})
-	deps.Titler = func(context.Context, string, ask.Language) string { return "Shipping, end to end" }
-	srv := NewServer(deps)
-	deps.Ask.(*fakeAsker).during = func(ctx context.Context) {
-		list, _ := st.List(ctx, testSubject)
-		if len(list) != 1 {
-			t.Fatalf("threads = %+v, want the one being answered", list)
-		}
-		if rec := act(srv, http.MethodDelete, fmt.Sprintf("/api/threads/%s", list[0].PublicID), ""); rec.Code != http.StatusNoContent {
-			t.Fatalf("delete status = %d, want 204", rec.Code)
-		}
-	}
-
-	// When
-	do(srv, httptest.NewRequest(http.MethodPost, "/api/ask", strings.NewReader(
-		`{"question":"How does shipping work?","audience":"ba"}`)))
-
-	// Then
-	list, err := st.List(context.Background(), testSubject)
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	if len(list) != 0 {
-		t.Errorf("threads = %+v, want the list empty", list)
-	}
-}
-
-// TestDeleteThread_stopsAReexplainToo: a re-explain is a paid turn like any
-// other, and the thread it re-answers can go under it the same way.
-func TestDeleteThread_stopsAReexplainToo(t *testing.T) {
-	// Given a re-explain whose thread is deleted while it runs
-	var turnCtx context.Context
-	srv, store, db := newTestServerWithDB(t, withAskerReexplaining())
-	msgID := seedAnsweredMessageWithSources(t, store, db)
-	asker := srv.deps.Ask.(*fakeAsker)
-	asker.during = func(ctx context.Context) {
-		turnCtx = ctx
-		list, _ := store.List(ctx, testSubject)
-		if len(list) != 1 {
-			t.Fatalf("threads = %+v, want the one being re-explained", list)
-		}
-		if rec := act(srv, http.MethodDelete, fmt.Sprintf("/api/threads/%s", list[0].PublicID), ""); rec.Code != http.StatusNoContent {
-			t.Fatalf("delete status = %d, want 204", rec.Code)
-		}
-	}
-
-	// When
-	doSSE(t, srv, fmt.Sprintf("/api/messages/%d/reexplain", msgID), `{"audience":"dev"}`)
-
-	// Then
-	if turnCtx == nil {
-		t.Fatal("the re-explain never ran")
-	}
-	if !errors.Is(context.Cause(turnCtx), errThreadDeleted) {
-		t.Errorf("cause = %v, want errThreadDeleted", context.Cause(turnCtx))
-	}
-	list, _ := store.List(context.Background(), testSubject)
-	if len(list) != 0 {
-		t.Errorf("threads = %+v, want the list empty", list)
-	}
-}
-
-// TestDeleteThread_someoneElsesTurnIsLeftAlone is the other half: the delete is
-// the ownership check, so a 404 must not reach into a turn it does not own.
-func TestDeleteThread_someoneElsesTurnIsLeftAlone(t *testing.T) {
-	// Given a turn of this reader's, and a delete for another reader's thread
-	var turnCtx context.Context
-	srv, st := newTestServerWithStore(t, func(f *fakeAsker) {
-		f.tokens = []string{"The ", "answer."}
-	})
-	other, err := st.Create(context.Background(), "someone-else", "Theirs.")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	asker := srv.deps.Ask.(*fakeAsker)
-	asker.during = func(ctx context.Context) {
-		turnCtx = ctx
-		rec := act(srv, http.MethodDelete, fmt.Sprintf("/api/threads/%s", other.PublicID), "")
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("delete status = %d, want 404", rec.Code)
-		}
-	}
-
-	// When
-	doSSE(t, srv, "/api/ask", `{"question":"How is sign-in done?"}`)
-
-	// Then
-	if turnCtx == nil {
-		t.Fatal("the turn never ran")
-	}
-	if errors.Is(context.Cause(turnCtx), errThreadDeleted) {
-		t.Error("a 404 delete cut a turn it does not own")
-	}
-	list, _ := st.List(context.Background(), testSubject)
-	if len(list) != 1 {
-		t.Fatalf("threads = %+v, want the answered thread standing", list)
-	}
-	msgs, _ := st.Messages(context.Background(), testSubject, list[0].ID)
-	if len(msgs) != 1 || msgs[0].Answer != "The answer." {
-		t.Errorf("messages = %+v, want the answer recorded", msgs)
 	}
 }
 

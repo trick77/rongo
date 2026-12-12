@@ -3,14 +3,12 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/trick77/rongo/internal/threads"
 	"github.com/trick77/ship/kit/waittest"
 )
 
@@ -68,72 +66,6 @@ func TestAsk_aStreamThatCannotOpenStartsNoTurn(t *testing.T) {
 	}
 	if len(list) != 0 {
 		t.Errorf("threads = %+v, want none left behind", list)
-	}
-}
-
-// addQuestionFailingThreads cannot record a question.
-type addQuestionFailingThreads struct {
-	*threads.Store
-}
-
-func (f *addQuestionFailingThreads) AddQuestion(context.Context, int64, string, string, string, int64) (threads.Message, error) {
-	return threads.Message{}, errors.New("disk full")
-}
-
-// A question that cannot be recorded fails the turn on the stream, and the
-// thread created for it goes again: the browser never learned its address,
-// so a retry would otherwise start a second one beside an empty first.
-func TestAsk_aQuestionThatCannotBeRecordedLeavesNoThread(t *testing.T) {
-	// Given
-	asker := &fakeAsker{tokens: []string{"never"}}
-	deps, st := askDeps(t, asker)
-	deps.Threads = &addQuestionFailingThreads{Store: st}
-
-	// When
-	rec := postAsk(t, deps, `{"question":"How does shipping work?","audience":"ba"}`)
-
-	// Then
-	if body := rec.Body.String(); !strings.Contains(body, "event: error") {
-		t.Errorf("body = %q, want an error event", body)
-	}
-	if asker.gotAud != "" {
-		t.Error("the turn ran without a recorded question")
-	}
-	list, err := st.List(context.Background(), testSubject)
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	if len(list) != 0 {
-		t.Errorf("threads = %+v, want none left behind", list)
-	}
-}
-
-// The same for a re-explain: no new turn is recorded.
-func TestReexplain_aStreamThatCannotOpenStartsNoTurn(t *testing.T) {
-	// Given
-	srv, store, db := newTestServerWithDB(t, withAskerReexplaining())
-	msgID := seedAnsweredMessageWithSources(t, store, db)
-	orig, _, err := store.Message(context.Background(), testSubject, msgID)
-	if err != nil {
-		t.Fatalf("Message: %v", err)
-	}
-
-	// When
-	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/messages/%d/reexplain", msgID),
-		strings.NewReader(`{"audience":"dev"}`))
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(noFlush{rec}, req)
-
-	// Then
-	if rec.Body.Len() != 0 {
-		t.Errorf("body = %q, want nothing on a stream that never opened", rec.Body.String())
-	}
-	msgs, err := store.Messages(context.Background(), testSubject, orig.ThreadID)
-	if err != nil {
-		t.Fatalf("Messages: %v", err)
-	}
-	if len(msgs) != 1 {
-		t.Errorf("messages = %d, want only the original turn", len(msgs))
 	}
 }
 

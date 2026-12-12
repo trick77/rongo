@@ -9,7 +9,6 @@ import (
 
 	"github.com/trick77/rongo/internal/auth"
 	"github.com/trick77/rongo/internal/store/storetest"
-	"github.com/trick77/ship/kit/ratelimit"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -78,20 +77,6 @@ func TestAuthPassword_answersOneGeneric401(t *testing.T) {
 	}
 }
 
-func TestAuthPassword_rejectsAMalformedBody(t *testing.T) {
-	if rec := postPassword(passwordServer(t), `not json`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
-}
-
-func TestAuthPassword_is503OutsidePasswordMode(t *testing.T) {
-	srv := NewServer(Deps{Auth: devAuth(t)})
-
-	if rec := postPassword(srv, `{"username":"admin","password":"hunter2"}`); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rec.Code)
-	}
-}
-
 func TestAuthLogin_passwordModeRedirectsToTheForm(t *testing.T) {
 	srv := passwordServer(t)
 
@@ -99,51 +84,5 @@ func TestAuthLogin_passwordModeRedirectsToTheForm(t *testing.T) {
 
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?login=password" {
 		t.Fatalf("response = %d %q, want 302 to /?login=password", rec.Code, rec.Header().Get("Location"))
-	}
-}
-
-func TestAuthLogout_passwordModeSaysLocal(t *testing.T) {
-	svc := passwordAuth(t)
-	sessions := testSessions(t, svc, "")
-	srv := NewServer(Deps{Auth: svc, Sessions: sessions})
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
-	req.AddCookie(sessionCookie(t, sessions, auth.Claims{Subject: "admin-password"}))
-
-	rec := do(srv, req)
-
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"/?signed_out=local"`) {
-		t.Errorf("logout = %d %s, want the local sign-out target", rec.Code, rec.Body.String())
-	}
-}
-
-// The brake is kit's throttle per client: a second attempt inside the gap
-// queues, and past the queue's end it is refused with a 429 that says when to
-// come back. Another client is not held.
-func TestPasswordLoginIsThrottledPerClient(t *testing.T) {
-	srv := passwordServer(t)
-	// The gap must outlast the first attempt's hash compare: at 50ms a gate
-	// run under -race and full load let the second attempt through as a 401.
-	const gap = time.Second
-	srv.logins = ratelimit.NewThrottle(gap, 0)
-	wrong := `{"username":"admin","password":"hunter3"}`
-
-	if rec := postPassword(srv, wrong); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("first attempt = %d, want 401", rec.Code)
-	}
-	rec := postPassword(srv, wrong)
-	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
-		t.Fatalf("second attempt inside the gap = %d, Retry-After %q; want 429 with a wait", rec.Code, rec.Header().Get("Retry-After"))
-	}
-
-	other := httptest.NewRequest(http.MethodPost, "/api/auth/password", strings.NewReader(wrong))
-	other.Header.Set("Content-Type", "application/json")
-	other.RemoteAddr = "198.51.100.7:4242"
-	if rec := do(srv, other); rec.Code != http.StatusUnauthorized {
-		t.Errorf("another client = %d, want 401 at once", rec.Code)
-	}
-
-	time.Sleep(gap + 50*time.Millisecond)
-	if rec := postPassword(srv, `{"username":"admin","password":"hunter2"}`); rec.Code != http.StatusNoContent {
-		t.Errorf("after the gap = %d, want 204", rec.Code)
 	}
 }

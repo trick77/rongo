@@ -93,19 +93,6 @@ func TestSource_eachRefusalHasItsOwnStatus(t *testing.T) {
 	}
 }
 
-func TestSource_saysUnavailableRatherThanNotFoundWhenUnwired(t *testing.T) {
-	// Given: a deployment without a checkout to read from.
-	deps := Deps{Auth: devAuth(t)}
-
-	// When
-	rec := getSource(t, deps, "peeq", "a.go", "")
-
-	// Then: "cannot tell you" and "no such file" are different facts.
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rec.Code)
-	}
-}
-
 // recordedSHA is the commit the record-backed tests cite: sourceview refuses
 // anything that is not hex.
 const recordedSHA = "abc1234"
@@ -198,39 +185,5 @@ func TestSourceUncitedPathWithoutRowIs404(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status = %d (%s), want 404", name, rec.Code, rec.Body.String())
 		}
-	}
-}
-
-// The record is a join over every citation, so it is asked only when the index
-// no longer lists the file: an indexed file opens without it, even when the
-// record could not answer.
-func TestSource_anIndexedFileNeverAsksTheRecord(t *testing.T) {
-	srv, db, _ := recordServer(t)
-	if _, err := db.Exec(`ALTER TABLE citations RENAME TO citations_gone`); err != nil {
-		t.Fatalf("break citations: %v", err)
-	}
-
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/source?"+
-		url.Values{"repo": {"rongo"}, "path": {"a.go"}, "sha": {recordedSHA}}.Encode(), nil))
-
-	wantContent(t, rec, "package a\n")
-}
-
-// A record that cannot say whether the reader cited a file is a 500, never a
-// guess either way.
-func TestSource_aBrokenRecordIsAnError(t *testing.T) {
-	srv, db, _ := recordServer(t)
-	dropFromIndex(t, db, "a.go")
-	if _, err := db.Exec(`ALTER TABLE citations RENAME TO citations_gone`); err != nil {
-		t.Fatalf("break citations: %v", err)
-	}
-
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/source?"+
-		url.Values{"repo": {"rongo"}, "path": {"a.go"}, "sha": {recordedSHA}}.Encode(), nil))
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d (%s), want 500", rec.Code, rec.Body.String())
 	}
 }

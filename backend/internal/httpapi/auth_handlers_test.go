@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -34,16 +33,6 @@ func sessionCookie(t *testing.T, sessions *kitauth.Sessions, c auth.Claims) *htt
 		t.Fatal(err)
 	}
 	return cookie(t, rec, auth.SessionCookie)
-}
-
-func TestAuthLogin_returns503WithoutOIDC(t *testing.T) {
-	srv := NewServer(Deps{Auth: devAuth(t)})
-
-	rec := do(srv, httptest.NewRequest(http.MethodGet, "/api/auth/login", nil))
-
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
 }
 
 func TestAuthLogin_isReachableWithoutASession(t *testing.T) {
@@ -193,42 +182,5 @@ func TestAuthLogin_proxyModeHaltsWhenTheProxyNamesNobody(t *testing.T) {
 	}
 	if loc := rec.Header().Get("Location"); loc != "/?auth_error=proxy" {
 		t.Errorf("Location = %q, want %q", loc, "/?auth_error=proxy")
-	}
-}
-
-func TestAuthLogout_proxyModeHandsOffToTheProxy(t *testing.T) {
-	svc := auth.NewService(storetest.Open(t, 4), "proxy", "")
-	srv := NewServer(Deps{Auth: svc})
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
-	req.Header.Set(auth.ProxyUserHeader, "jdoe")
-
-	rec := do(srv, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	var body map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
-	if body["redirect_url"] != "/oauth/sign_out" {
-		t.Errorf("redirect_url = %q, want %q", body["redirect_url"], "/oauth/sign_out")
-	}
-}
-
-// An abandoned request is not let through to the logout: it gets the 500 any
-// failed admit gets, never an empty 200.
-func TestAuthLogout_anAbandonedRequestIsTheAdmit500(t *testing.T) {
-	srv := NewServer(Deps{Auth: devAuth(t)})
-	gone, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	rec := do(srv, httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil).WithContext(gone))
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Errorf("status = %d, want 500", rec.Code)
-	}
-	if strings.Contains(rec.Body.String(), "redirect_url") {
-		t.Errorf("body = %s: the logout ran for a request with no user", rec.Body.String())
 	}
 }

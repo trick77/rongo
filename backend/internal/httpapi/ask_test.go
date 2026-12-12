@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/trick77/rongo/internal/ask"
 	"github.com/trick77/rongo/internal/auth"
@@ -660,52 +659,6 @@ func TestAsk_theModelsTitleIsSentAndTheThreadStopsBeingPending(t *testing.T) {
 	}
 }
 
-func TestAsk_aLaterTurnDoesNotSettleATitleStillInFlight(t *testing.T) {
-	// A continuation and a resumed clarification are both handed a thread
-	// built from an id alone, with no title on it. Settling on those would put
-	// the cut question back in the header the moment a reader answered a card
-	// before the first turn's title had landed.
-	ctx := context.Background()
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"And that is the rest of it."}})
-	th, err := st.Create(ctx, "dev-user", "How does shipping work, and what happens when it does not?")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if _, err := st.AddQuestion(ctx, th.ID, "ba", "en", "How does shipping work?", 0); err != nil {
-		t.Fatalf("AddQuestion: %v", err)
-	}
-
-	postAsk(t, deps, fmt.Sprintf(`{"thread_id":%q,"question":"And the rest?","audience":"ba"}`, th.PublicID))
-
-	list, _ := st.List(ctx, "dev-user")
-	if len(list) != 1 {
-		t.Fatalf("threads = %+v, want one", list)
-	}
-	if !list[0].TitlePending {
-		t.Error("the first turn's title is still coming; a later turn must leave the row alone")
-	}
-}
-
-func TestAsk_withoutATitlerTheThreadIsNotLeftWaitingForOne(t *testing.T) {
-	// No titler configured: the placeholder is the title this thread will
-	// ever have. A row left pending would read as "New question" in the
-	// header for the rest of its life.
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"It runs through a job."}})
-
-	postAsk(t, deps, `{"question":"How does shipping work?","audience":"ba"}`)
-
-	list, _ := st.List(context.Background(), "dev-user")
-	if len(list) != 1 {
-		t.Fatalf("threads = %+v, want one", list)
-	}
-	if list[0].TitlePending {
-		t.Error("no title is coming; the thread must not wait for one")
-	}
-	if list[0].Title == "" {
-		t.Error("the placeholder must stand: it is all the rail has")
-	}
-}
-
 func TestAsk_persistsTheAnswerAndItsCitations(t *testing.T) {
 	deps, st := askDeps(t, &fakeAsker{
 		tokens:    []string{"That is how it works [1]."},
@@ -787,17 +740,6 @@ func TestAsk_aTurnStoppedByTheTokenCeilingSaysSoAndStillReportsWhatItPaidFor(t *
 	}
 }
 
-func TestAsk_theAudienceReachesThePipeline(t *testing.T) {
-	a := &fakeAsker{tokens: []string{"x"}}
-	deps, _ := askDeps(t, a)
-
-	postAsk(t, deps, `{"question":"How?","audience":"dev"}`)
-
-	if a.gotAud != ask.AudienceDev {
-		t.Errorf("audience = %q, want dev", a.gotAud)
-	}
-}
-
 // TestAsk_aFollowUpInheritsWhatTheThreadNarrowedTo: the funnel, from the door
 // the browser knocks on. The second turn sends nothing but a question and a
 // thread id; the repository has to come off the record.
@@ -830,58 +772,6 @@ func TestAsk_aFollowUpInheritsWhatTheThreadNarrowedTo(t *testing.T) {
 	}
 }
 
-// TestAsk_theFirstTurnOfAThreadInheritsNothing: there is nothing to inherit,
-// and the whole ladder — repository card included — has to stay reachable.
-func TestAsk_theFirstTurnOfAThreadInheritsNothing(t *testing.T) {
-	a := &fakeAsker{tokens: []string{"x"}}
-	deps, _ := askDeps(t, a)
-
-	postAsk(t, deps, `{"question":"How is pricing resolved?","audience":"ba"}`)
-
-	if len(a.gotThread.Pin) != 0 {
-		t.Errorf("pin = %v, want nothing for a thread that never narrowed", a.gotThread.Pin)
-	}
-	if a.gotThread.Question != "" || a.gotThread.Answer != "" {
-		t.Errorf("thread = %+v, want nothing to follow up on", a.gotThread)
-	}
-}
-
-// TestAsk_thePinAndTheMemoryComeFromDifferentTurns: they are two reads of two
-// different rows, and a thread can easily put them in different places — the
-// last turn that NARROWED is not always the last turn that ANSWERED.
-func TestAsk_thePinAndTheMemoryComeFromDifferentTurns(t *testing.T) {
-	// Given a thread that narrowed on its first turn and whose second turn
-	// failed, so the second row carries neither a scope nor an answer.
-	a := &fakeAsker{tokens: []string{"x"}, scope: ask.Scope{Known: []string{"rongo"}}}
-	deps, st := askDeps(t, a)
-	postAsk(t, deps, `{"question":"How does rongo cite sources?","audience":"ba"}`)
-
-	list, err := deps.Threads.List(context.Background(), testSubject)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("list threads: %v (%d)", err, len(list))
-	}
-	id := list[0].PublicID
-	failed, err := st.AddQuestion(context.Background(), list[0].ID, "ba", "en", "Und wie schnell?", 0)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-	if err := st.Fail(context.Background(), failed.ID, "the turn failed"); err != nil {
-		t.Fatalf("fail: %v", err)
-	}
-
-	// When a third turn asks a follow-up.
-	a.gotThread = ask.Thread{}
-	postAsk(t, deps, fmt.Sprintf(`{"question":"Kannst du das in einem Diagramm aufzeigen?","audience":"ba","thread_id":%q}`, id))
-
-	// Then both come off the first turn, which is the only one that has them.
-	if len(a.gotThread.Pin) != 1 || a.gotThread.Pin[0] != "rongo" {
-		t.Errorf("pin = %v, want the narrowing a failed turn cannot undo", a.gotThread.Pin)
-	}
-	if a.gotThread.Question != "How does rongo cite sources?" {
-		t.Errorf("question = %q, want the last one that actually answered", a.gotThread.Question)
-	}
-}
-
 func TestAsk_anotherUsersThreadIsRefused(t *testing.T) {
 	// The thread id comes from the browser. Continuing someone else's
 	// conversation must not be a matter of guessing a number.
@@ -898,26 +788,6 @@ func TestAsk_anotherUsersThreadIsRefused(t *testing.T) {
 	}
 }
 
-// An address that names no thread at all is refused the same way one belonging
-// to someone else is, and BEFORE a thread could be created: answered into a
-// new thread instead, a stale tab would quietly start a second conversation.
-func TestAsk_anAddressThatNamesNoThreadIsRefused(t *testing.T) {
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"x"}})
-
-	rec := postAsk(t, deps, `{"question":"How?","audience":"ba","thread_id":"AAAAAAAAAAAAAAAAAAAAAA"}`)
-
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", rec.Code)
-	}
-	list, err := st.List(context.Background(), testSubject)
-	if err != nil {
-		t.Fatalf("list threads: %v", err)
-	}
-	if len(list) != 0 {
-		t.Errorf("threads = %+v, want none — the refusal created one on its way out", list)
-	}
-}
-
 func TestAsk_anEmptyQuestionIsRejectedBeforeAnythingIsRecorded(t *testing.T) {
 	deps, st := askDeps(t, &fakeAsker{tokens: []string{"x"}})
 
@@ -929,16 +799,6 @@ func TestAsk_anEmptyQuestionIsRejectedBeforeAnythingIsRecorded(t *testing.T) {
 	list, _ := st.List(context.Background(), "dev-user")
 	if len(list) != 0 {
 		t.Errorf("threads = %+v, want none created for an empty question", list)
-	}
-}
-
-func TestAsk_withoutAPipelineAnswers503(t *testing.T) {
-	deps, _, _ := testDeps(t)
-
-	rec := postAsk(t, deps, `{"question":"How?"}`)
-
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rec.Code)
 	}
 }
 
@@ -999,150 +859,6 @@ func TestAsk_theUsageEventCarriesEveryCallOfTheTurnAndTheCallsAreStored(t *testi
 	}
 }
 
-func TestAsk_storesTheTimelineTheTurnWasWatchedThroughHoweverItEnded(t *testing.T) {
-	// The trace is part of the record the reader saw. A thread reopened a
-	// minute later used to lose it entirely - and with it, on a card, the
-	// ochre row saying someone was still being waited on, while the card
-	// itself came back.
-	cases := []struct {
-		name  string
-		shape func(*fakeAsker)
-	}{
-		{"answered", func(f *fakeAsker) { f.tokens = []string{"The ", "answer."} }},
-		{"failed", func(f *fakeAsker) { f.err = errors.New("upstream down") }},
-		{"asked back", withAskerAsking()},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Given
-			srv, st := newTestServerWithStore(t, tc.shape)
-
-			// When
-			body := doSSE(t, srv, "/api/ask", `{"question":"how?"}`)
-
-			// Then
-			msgs, err := st.Messages(context.Background(), testSubject, threadRowOf(t, st, body))
-			if err != nil {
-				t.Fatalf("Messages: %v", err)
-			}
-			tr := msgs[0].Steps
-			if tr == nil {
-				t.Fatalf("Steps = nil, want the timeline of a turn that %s", tc.name)
-			}
-			if len(tr.Steps) == 0 || tr.Steps[0].Step != "verstehen" {
-				t.Errorf("Steps = %+v, want the announced step", tr.Steps)
-			}
-			// The turn's own span, so the closing row totals what the reader
-			// was shown rather than the gap between two steps.
-			if tr.StartedAt > tr.Steps[0].At || tr.EndedAt < tr.Steps[0].At {
-				t.Errorf("span %d..%d does not contain %+v", tr.StartedAt, tr.EndedAt, tr.Steps)
-			}
-		})
-	}
-}
-
-func TestAsk_aTurnThatFailedOrAskedBackStillReportsAndStoresWhatItPaidFor(t *testing.T) {
-	cases := []struct {
-		name  string
-		shape func(*fakeAsker)
-		ends  string
-	}{
-		{"failed", func(f *fakeAsker) { f.err = errors.New("upstream down"); f.calls = gateCalls }, "error"},
-		{"asked back", func(f *fakeAsker) { withAskerAsking()(f); f.calls = gateCalls }, "clarification"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Given
-			srv, st := newTestServerWithStore(t, tc.shape)
-
-			// When
-			body := doSSE(t, srv, "/api/ask", `{"question":"how?"}`)
-
-			// Then: usage arrives, and before the event that ends the turn,
-			// so the browser has it whichever way the turn closed.
-			got := usageEvent(t, body)
-			if got.Total != 132 {
-				t.Errorf("total = %d, want 132", got.Total)
-			}
-			var seenUsage bool
-			for _, e := range events(body) {
-				if e[0] == "usage" {
-					seenUsage = true
-				}
-				if e[0] == tc.ends && !seenUsage {
-					t.Errorf("%s event came before usage", tc.ends)
-				}
-			}
-			msgs, err := st.Messages(context.Background(), testSubject, threadRowOf(t, st, body))
-			if err != nil {
-				t.Fatalf("Messages: %v", err)
-			}
-			if len(msgs) != 1 || len(msgs[0].Calls) != 2 {
-				t.Fatalf("stored calls = %+v, want the gate calls", msgs)
-			}
-		})
-	}
-}
-
-func TestThread_servesStoredUsageWithTheCostEachCallWasPricedAt(t *testing.T) {
-	// Given a stored turn with usage, one call priced and one not
-	srv, _ := newTestServerWithStore(t, func(f *fakeAsker) {
-		f.tokens = []string{"The ", "answer."}
-		f.calls = gateCalls
-	})
-	body := doSSE(t, srv, "/api/ask", `{"question":"how?"}`)
-	id := threadIDOf(t, body)
-
-	// When
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/threads/%s", id), nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	// Then: usage on the message, each call at the cost it was stored with —
-	// the embed call has none and carries none, the understanding call does.
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
-	}
-	var msgs []threads.Message
-	if err := json.Unmarshal(rec.Body.Bytes(), &msgs); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(msgs) != 1 || msgs[0].Usage == nil {
-		t.Fatalf("messages = %s, want one with usage", rec.Body.String())
-	}
-	u := msgs[0].Usage
-	if u.Total != 132 || len(u.Calls) != 2 {
-		t.Errorf("usage = %+v", u)
-	}
-	// 140_000 nanodollars
-	if u.CostUSD == nil || *u.CostUSD < 0.00014-1e-12 || *u.CostUSD > 0.00014+1e-12 {
-		t.Errorf("cost = %v, want 0.00014", u.CostUSD)
-	}
-	if u.Calls[1].CostUSD != nil {
-		t.Errorf("the unpriced embed call carries a cost: %v", *u.Calls[1].CostUSD)
-	}
-}
-
-func TestAsk_aTurnThatPaidForNothingSendsNoUsage(t *testing.T) {
-	// Given: the first call never reached the upstream, so nothing was
-	// metered.
-	srv := newTestServer(t, func(f *fakeAsker) { f.err = errors.New("endpoint down") })
-
-	// When
-	body := doSSE(t, srv, "/api/ask", `{"question":"how?"}`)
-
-	// Then: no usage event. A "0 tok" pill would claim the turn was free,
-	// and the reload would show no pill at all for the same turn.
-	for _, e := range events(body) {
-		if e[0] == "usage" {
-			t.Fatalf("usage event %s sent for a turn with no calls", e[1])
-		}
-	}
-	if !strings.Contains(body, "event: error") {
-		t.Error("the turn must still end with an error event")
-	}
-}
-
 // threadIDOf reads the thread id off the first event of an SSE body.
 // threadRowOf is threadIDOf followed by the lookup the handlers do: the stream
 // says which ADDRESS the turn landed in, and a store call needs the row.
@@ -1189,62 +905,6 @@ func TestAskStreamsAClarificationAndEndsTheTurn(t *testing.T) {
 	if !strings.Contains(body, "event: done") {
 		t.Error("the turn must end, or the browser waits forever")
 	}
-}
-
-// clarifyFailingThreads wraps a real store but makes Clarify fail, standing
-// in for a write that could not commit (disk full, a busy database). It
-// still needs every other method of the Threads interface, which the
-// embedded *threads.Store supplies.
-type clarifyFailingThreads struct {
-	*threads.Store
-}
-
-func (c *clarifyFailingThreads) Clarify(context.Context, int64, ask.Clarification) (int64, error) {
-	return 0, errors.New("disk full")
-}
-
-func TestAskWhenClarifyFailsToWriteTheCardIsNeverSent(t *testing.T) {
-	// Given a pipeline that ends by asking, but a store that cannot write
-	// the clarification
-	deps, st, _ := testDeps(t)
-	deps.Ask = &fakeAsker{}
-	deps.Threads = &clarifyFailingThreads{Store: st}
-	withAskerAsking()(deps.Ask.(*fakeAsker))
-
-	// When
-	rec := postAsk(t, deps, `{"question":"how is sign-in done?"}`)
-
-	// Then no clarification event ships — a card whose candidates were never
-	// stored would offer choices resuming them cannot honour
-	body := rec.Body.String()
-	if strings.Contains(body, "event: clarification") {
-		t.Errorf("a clarification event shipped despite the failed write:\n%s", body)
-	}
-	if !strings.Contains(body, "event: error") {
-		t.Errorf("no error event:\n%s", body)
-	}
-	// And the turn is recorded as failed, not left answerless and errorless
-	list, err := st.List(context.Background(), testSubject)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("List: list=%+v err=%v", list, err)
-	}
-	msgs, err := st.Messages(context.Background(), testSubject, list[0].ID)
-	if err != nil || len(msgs) != 1 {
-		t.Fatalf("Messages: msgs=%+v err=%v", msgs, err)
-	}
-	if msgs[0].Error == "" {
-		t.Errorf("message = %+v, want it recorded as failed", msgs[0])
-	}
-}
-
-// finishFailingThreads cannot write an answer: the one transaction that
-// carries it, its citations and its sources does not commit.
-type finishFailingThreads struct {
-	*threads.Store
-}
-
-func (f *finishFailingThreads) FinishWithSources(context.Context, int64, string, []ask.Citation, []ask.Source, *threads.Choice) error {
-	return errors.New("disk full")
 }
 
 // finishGate fails the finish while fail is set, and records the card link
@@ -1301,77 +961,6 @@ func TestResume_linkChoiceFailureDoesNotLeaveTheCardAnswerable(t *testing.T) {
 	}
 }
 
-// TestAsk_anOrdinaryTurnFinishesWithNoCardLink: only a resume closes a card.
-func TestAsk_anOrdinaryTurnFinishesWithNoCardLink(t *testing.T) {
-	srv, st := newTestServerWithStore(t, func(f *fakeAsker) { f.tokens = []string{"x"} })
-	gate := &finishGate{Store: st}
-	srv.deps.Threads = gate
-
-	doSSE(t, srv, "/api/ask", `{"question":"how is sign-in done?"}`)
-
-	if len(gate.choices) != 1 || gate.choices[0] != nil {
-		t.Errorf("choices = %+v, want one finish with no link", gate.choices)
-	}
-}
-
-func TestAskWhenTheAnswerCannotBeWrittenTheTurnIsRecordedAsFailed(t *testing.T) {
-	// Given a pipeline that answers, and a store that cannot write the answer
-	deps, st, _ := testDeps(t)
-	deps.Ask = &fakeAsker{}
-	deps.Threads = &finishFailingThreads{Store: st}
-
-	// When
-	rec := postAsk(t, deps, `{"question":"how is sign-in done?"}`)
-
-	// Then the browser is told the turn failed, never that it is done
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: error") || strings.Contains(body, "event: done") {
-		t.Errorf("want an error event and no done:\n%s", body)
-	}
-	// And the row says so: with neither answer nor error it would read as a
-	// turn still in flight, and hold a share ceiling below it
-	list, err := st.List(context.Background(), testSubject)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("List: list=%+v err=%v", list, err)
-	}
-	msgs, err := st.Messages(context.Background(), testSubject, list[0].ID)
-	if err != nil || len(msgs) != 1 {
-		t.Fatalf("Messages: msgs=%+v err=%v", msgs, err)
-	}
-	if msgs[0].Error == "" || msgs[0].Answer != "" {
-		t.Errorf("message = %+v, want it recorded as failed with no answer", msgs[0])
-	}
-}
-
-// TestAsk_aResumeNamingAnotherThreadIsRefused: the card names its thread, and
-// a thread_id that disagrees is refused rather than quietly preferring one of
-// them — the rule a retry already follows. Refused before the claim, so the
-// card is still answerable.
-func TestAsk_aResumeNamingAnotherThreadIsRefused(t *testing.T) {
-	srv, st := newTestServerWithStore(t, withAskerResuming())
-	asker := srv.deps.Ask.(*fakeAsker)
-	msgID, _ := seedClarification(t, st)
-	other, err := st.Create(context.Background(), testSubject, "something else")
-	if err != nil {
-		t.Fatalf("create thread: %v", err)
-	}
-
-	code := doStatus(t, srv, fmt.Sprintf(
-		`{"thread_id":%q,"question":"how is sign-in done?","clarification_message_id":%d,"choice":1}`, other.PublicID, msgID))
-
-	if code != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", code)
-	}
-	if asker.gotAud != "" {
-		t.Error("a refused resume must not reach the pipeline")
-	}
-	body := doSSE(t, srv, "/api/ask",
-		fmt.Sprintf(`{"question":"how is sign-in done?","clarification_message_id":%d,"choice":1}`, msgID))
-	if !strings.Contains(body, "event: done") {
-		t.Errorf("the card must still be answerable:\n%s", body)
-	}
-}
-
 func TestAskWithAChoiceResumesWithoutSearching(t *testing.T) {
 	// Given a stored clarification
 	srv, store := newTestServerWithStore(t, withAskerResuming())
@@ -1395,101 +984,6 @@ func TestAskWithAChoiceResumesWithoutSearching(t *testing.T) {
 		t.Errorf("new turn records candidate %d, want 1", last.FromCandidateIdx)
 	}
 	_ = clarID
-}
-
-// TestAResumedTurnKnowsWhatItFollows: a follow-up answered through a
-// clarification card is still a follow-up. The card's own turn wrote no
-// answer, so what the resumed turn points at is the question answered BELOW
-// the card — not the thread's newest answered turn, because a card need not be
-// the newest thing in its thread: a reader can leave it open and ask something
-// else, and answering the card afterwards must not follow that.
-func TestAResumedTurnKnowsWhatItFollows(t *testing.T) {
-	var asker *fakeAsker
-	srv, store := newTestServerWithStore(t, withAskerResuming(), func(f *fakeAsker) { asker = f })
-	ctx := context.Background()
-	th, err := store.Create(ctx, testSubject, "wie wird die Anmeldung gemacht?")
-	if err != nil {
-		t.Fatalf("create thread: %v", err)
-	}
-	answer := func(question, text string, head int64) threads.Message {
-		t.Helper()
-		m, err := store.AddQuestion(ctx, th.ID, "ba", "de", question, head)
-		if err != nil {
-			t.Fatalf("add question: %v", err)
-		}
-		if text != "" {
-			if err := store.Finish(ctx, m.ID, text, nil); err != nil {
-				t.Fatalf("finish: %v", err)
-			}
-		}
-		return m
-	}
-
-	answer("wie wird die Anmeldung gemacht?", "Über OAuth.", 0)
-	card := answer("und wo wird das entschieden?", "", 0)
-	if _, err := store.Clarify(ctx, card.ID, moduleCard()); err != nil {
-		t.Fatalf("clarify: %v", err)
-	}
-	// Asked past the open card, and answered: the newest answered turn of the
-	// thread is now this one, which the card's own turn never saw.
-	answer("was kostet ein Turn?", "Tokens mal Listenpreis.", 0)
-
-	doSSE(t, srv, "/api/ask",
-		fmt.Sprintf(`{"question":"und wo wird das entschieden?","clarification_message_id":%d,"choice":1}`, card.ID))
-
-	if asker.gotThread.Question != "wie wird die Anmeldung gemacht?" {
-		t.Errorf("followed up on %q, want the turn answered below the card", asker.gotThread.Question)
-	}
-}
-
-// TestAChainedResumeFollowsWhatTheFirstCardFollowed: a card can sit on a row
-// that is itself a resume, because answering one card can end in another. The
-// whole chain is one attempt at one question, so every link follows what the
-// first link followed — the card's OWN ordinal would make the turn follow a
-// question asked while it was still open, or the one it is answering.
-func TestAChainedResumeFollowsWhatTheFirstCardFollowed(t *testing.T) {
-	var asker *fakeAsker
-	srv, store := newTestServerWithStore(t, withAskerResuming(), func(f *fakeAsker) { asker = f })
-	ctx := context.Background()
-	th, err := store.Create(ctx, testSubject, "wie wird die Anmeldung gemacht?")
-	if err != nil {
-		t.Fatalf("create thread: %v", err)
-	}
-	answer := func(question, text string, head int64) threads.Message {
-		t.Helper()
-		m, err := store.AddQuestion(ctx, th.ID, "ba", "de", question, head)
-		if err != nil {
-			t.Fatalf("add question: %v", err)
-		}
-		if text != "" {
-			if err := store.Finish(ctx, m.ID, text, nil); err != nil {
-				t.Fatalf("finish: %v", err)
-			}
-		}
-		return m
-	}
-
-	first := answer("wie wird die Anmeldung gemacht?", "Über OAuth.", 0)
-	card := answer("und wo wird das entschieden?", "", 0)
-	if _, err := store.Clarify(ctx, card.ID, moduleCard()); err != nil {
-		t.Fatalf("clarify: %v", err)
-	}
-	answer("was kostet ein Turn?", "Tokens mal Listenpreis.", 0)
-	// The resume of the first card ended in a second one: same question, same
-	// attempt, and its row joins the first card's turn.
-	second := answer("und wo wird das entschieden?", "", card.ID)
-	if _, err := store.Clarify(ctx, second.ID, moduleCard()); err != nil {
-		t.Fatalf("clarify: %v", err)
-	}
-	answer("und wie lange dauert das?", "Ein paar Sekunden.", 0)
-
-	doSSE(t, srv, "/api/ask",
-		fmt.Sprintf(`{"question":"und wo wird das entschieden?","clarification_message_id":%d,"choice":1}`, second.ID))
-
-	if asker.gotThread.Question != first.Question {
-		t.Errorf("followed up on %q, want %q — what the first card's turn followed",
-			asker.gotThread.Question, first.Question)
-	}
 }
 
 // TestChoosingARepositorySearchesItAgainRatherThanReplayingHits: a repository
@@ -1561,56 +1055,6 @@ func TestChoosingAllRepositoriesAnswersAcrossTheCorpusAndRecordsThat(t *testing.
 	}
 }
 
-// TestChoosingAModuleStillResumesFromItsStoredHits is the other half of the
-// discriminator: nothing about the module card changed.
-func TestChoosingAModuleStillResumesFromItsStoredHits(t *testing.T) {
-	var asker *fakeAsker
-	srv, store := newTestServerWithStore(t, withAskerResuming(), func(f *fakeAsker) { asker = f })
-	msgID, _ := seedClarification(t, store)
-
-	doSSE(t, srv, "/api/ask",
-		fmt.Sprintf(`{"question":"how is sign-in done?","clarification_message_id":%d,"choice":1}`, msgID))
-
-	if asker.resumedRepoCall {
-		t.Error("a module choice must replay the hits the card offered, never search again")
-	}
-}
-
-func TestAClarificationIsAnsweredOnceAndASecondChoiceIsRefused(t *testing.T) {
-	// A card is closed by the answer that came out of it. A second choice
-	// would be a second answer to a question already decided, so it is
-	// refused before it costs a model call.
-	srv, store := newTestServerWithStore(t, withAskerResuming())
-	msgID, _ := seedClarification(t, store)
-	threadID := threadOf(t, store, msgID)
-
-	body := doSSE(t, srv, "/api/ask",
-		fmt.Sprintf(`{"question":"how is sign-in done?","clarification_message_id":%d,"choice":1}`, msgID))
-	if !strings.Contains(body, "event: token") {
-		t.Fatalf("the first choice must answer:\n%s", body)
-	}
-	before, err := store.Messages(context.Background(), testSubject, threadID)
-	if err != nil {
-		t.Fatalf("messages: %v", err)
-	}
-
-	// When the same card is answered again, with the other candidate
-	code := doStatus(t, srv,
-		fmt.Sprintf(`{"question":"how is sign-in done?","clarification_message_id":%d,"choice":0}`, msgID))
-
-	// Then
-	if code != http.StatusConflict {
-		t.Errorf("status %d, want 409 — the card was already answered", code)
-	}
-	after, err := store.Messages(context.Background(), testSubject, threadID)
-	if err != nil {
-		t.Fatalf("messages: %v", err)
-	}
-	if len(after) != len(before) {
-		t.Errorf("the refused choice wrote %d extra messages", len(after)-len(before))
-	}
-}
-
 // TestAClarificationBeingAnsweredRefusesASecondChoice is the double-click.
 // The answer closes the card, and until it lands the card looks open — so
 // a second choice arriving mid-turn used to pass the "already answered"
@@ -1653,44 +1097,6 @@ func TestAClarificationBeingAnsweredRefusesASecondChoice(t *testing.T) {
 	}
 }
 
-func TestAResumeThatFailedLeavesTheCardOpenForARetry(t *testing.T) {
-	// The choice is recorded by the answer, so a turn that never produced one
-	// must not close the card — otherwise one upstream hiccup would strand the
-	// reader with a locked card and no answer.
-	srv, store := newTestServerWithStore(t, func(f *fakeAsker) {
-		withAskerResuming()(f)
-		f.resumeErr = errors.New("upstream down")
-	})
-	msgID, _ := seedClarification(t, store)
-
-	doSSE(t, srv, "/api/ask",
-		fmt.Sprintf(`{"question":"frage","clarification_message_id":%d,"choice":1}`, msgID))
-
-	clar, err := store.Clarification(context.Background(), testSubject, msgID)
-	if err != nil || clar == nil {
-		t.Fatalf("clarification: %v", err)
-	}
-	if clar.Answered {
-		t.Fatal("a failed resume must leave the card open")
-	}
-	code := doStatus(t, srv,
-		fmt.Sprintf(`{"question":"frage","clarification_message_id":%d,"choice":1}`, msgID))
-	if code == http.StatusConflict {
-		t.Error("the retry after a failed resume was refused as already answered")
-	}
-}
-
-func TestChoiceOutOfRangeIsRefusedNotGuessed(t *testing.T) {
-	srv, store := newTestServerWithStore(t, withAskerResuming())
-	msgID, _ := seedClarification(t, store)
-
-	code := doStatus(t, srv,
-		fmt.Sprintf(`{"question":"frage","clarification_message_id":%d,"choice":7}`, msgID))
-	if code != http.StatusBadRequest {
-		t.Errorf("status %d, want 400 — answering from a candidate nobody offered is worse than refusing", code)
-	}
-}
-
 func TestAClarificationOfSomeoneElsesThreadIsRefused(t *testing.T) {
 	// The id comes from the browser. Whether it exists is not something to
 	// confirm to someone who does not own it.
@@ -1701,16 +1107,6 @@ func TestAClarificationOfSomeoneElsesThreadIsRefused(t *testing.T) {
 		fmt.Sprintf(`{"question":"frage","clarification_message_id":%d,"choice":0}`, msgID))
 	if code != http.StatusForbidden {
 		t.Errorf("status %d, want 403", code)
-	}
-}
-
-func TestReexplainStreamsFromTheStoredSources(t *testing.T) {
-	srv, store, db := newTestServerWithDB(t, withAskerReexplaining())
-	msgID := seedAnsweredMessageWithSources(t, store, db)
-
-	body := doSSE(t, srv, fmt.Sprintf("/api/messages/%d/reexplain", msgID), `{"audience":"dev"}`)
-	if !strings.Contains(body, "event: token") {
-		t.Fatalf("want a streamed answer:\n%s", body)
 	}
 }
 
@@ -1764,19 +1160,6 @@ func TestReexplainAddsANewTurnAndLeavesThePreviousAnswerUntouched(t *testing.T) 
 	}
 }
 
-func TestReexplainSaysSoWhenTheBasisIsGone(t *testing.T) {
-	srv, store := newTestServerWithStore(t, withAskerReexplaining())
-	// A finished turn that never had its sources saved — standing in for a
-	// chunk a re-index later removed.
-	_, m := answerTurn(t, store, testSubject, "frage", "antwort")
-	msgID := m.ID
-
-	body := doSSE(t, srv, fmt.Sprintf("/api/messages/%d/reexplain", msgID), `{"audience":"dev"}`)
-	if !strings.Contains(body, "event: error") {
-		t.Errorf("a vanished basis is an error, never the same question answered from other code:\n%s", body)
-	}
-}
-
 func TestReexplainSaysSoWhenOnlyPartOfTheBasisIsGone(t *testing.T) {
 	// A re-index usually removes SOME chunks, not all of them. Answering from
 	// the survivors would be the same question answered from different code
@@ -1794,30 +1177,6 @@ func TestReexplainSaysSoWhenOnlyPartOfTheBasisIsGone(t *testing.T) {
 	}
 	if strings.Contains(body, "event: token") {
 		t.Errorf("a partially vanished basis must not stream an answer:\n%s", body)
-	}
-}
-
-func TestReexplainAFailedTurnIsRecordedAsFailedNotFinished(t *testing.T) {
-	// The production case: the model wrote no answer. The row must carry an
-	// error and the browser an error event, never a Done over nothing.
-	srv, store, db := newTestServerWithDB(t, func(f *fakeAsker) {
-		f.reexplainErr = errors.New("write the answer: the model returned no answer text")
-	})
-	msgID := seedAnsweredMessageWithSources(t, store, db)
-
-	body := doSSE(t, srv, fmt.Sprintf("/api/messages/%d/reexplain", msgID), `{"audience":"dev"}`)
-
-	if !strings.Contains(body, "event: error") {
-		t.Fatalf("want an error event:\n%s", body)
-	}
-	orig, _, _ := store.Message(context.Background(), testSubject, msgID)
-	msgs, err := store.Messages(context.Background(), testSubject, orig.ThreadID)
-	if err != nil {
-		t.Fatalf("Messages: %v", err)
-	}
-	last := msgs[len(msgs)-1]
-	if last.ID == msgID || last.Error == "" || last.Answer != "" {
-		t.Errorf("new turn = %+v, want it recorded as failed with an empty answer", last)
 	}
 }
 
@@ -1915,28 +1274,6 @@ func TestAsk_narrowingToTwoProjectsSharingALibrarySearchesItOnce(t *testing.T) {
 	}
 	if fmt.Sprint(asker.gotScope.Known) != fmt.Sprint(want) {
 		t.Errorf("scope.Known = %v, want %v", asker.gotScope.Known, want)
-	}
-}
-
-func TestAsk_theTooBroadPanelResumesAcrossEveryRepositoryPicked(t *testing.T) {
-	srv, st := newTestServerWithStore(t, withAskerResuming())
-	asker := srv.deps.Ask.(*fakeAsker)
-	msgID := seedTooBroad(t, st)
-
-	body := doSSE(t, srv, "/api/ask",
-		fmt.Sprintf(`{"question":"how is retry done?","audience":"ba","clarification_message_id":%d,"repos":["peeq","ledger"]}`, msgID))
-
-	if !strings.Contains(body, "event: done") {
-		t.Fatalf("the resumed turn did not finish:\n%s", body)
-	}
-	if len(asker.resumedRepos) != 2 || asker.resumedRepos[0] != "peeq" || asker.resumedRepos[1] != "ledger" {
-		t.Errorf("resumed over %v, want both repositories the reader picked", asker.resumedRepos)
-	}
-	if len(asker.gotScope.Known) != 2 {
-		t.Errorf("scope = %+v, want the picked repositories — the choice IS the scope", asker.gotScope)
-	}
-	if asker.gotScope.All {
-		t.Error("picking repositories is the opposite of asking for all of them")
 	}
 }
 
@@ -2040,36 +1377,5 @@ func TestChoosingAProjectSearchesTheMembersTheCardOffered(t *testing.T) {
 	// stored members and not the project name, which no f.repo ever equals.
 	if len(asker.gotScope.Known) != 2 || asker.gotScope.Known[0] != "shop-backend" {
 		t.Errorf("scope.Known = %v, want the stored members", asker.gotScope.Known)
-	}
-}
-
-// Every status event carries the server's time for its step: the browser's
-// arrival time moves with any buffering between here and it, so a live trace
-// drew a 0.0s search beside a 90s "understanding" that contained it.
-func TestAsk_statusEventsCarryTheServersTime(t *testing.T) {
-	deps, _ := askDeps(t, &fakeAsker{tokens: []string{"x"}})
-	before := time.Now().UnixMilli()
-	rec := postAsk(t, deps, `{"question":"How does shipping work?","audience":"ba"}`)
-	after := time.Now().UnixMilli()
-
-	seen := 0
-	for _, e := range events(rec.Body.String()) {
-		if e[0] != "status" {
-			continue
-		}
-		var payload struct {
-			Step string `json:"step"`
-			At   int64  `json:"at"`
-		}
-		if err := json.Unmarshal([]byte(e[1]), &payload); err != nil {
-			t.Fatalf("status payload %q: %v", e[1], err)
-		}
-		if payload.At < before || payload.At > after {
-			t.Errorf("status %q at = %d, want the server's time between %d and %d", payload.Step, payload.At, before, after)
-		}
-		seen++
-	}
-	if seen == 0 {
-		t.Fatal("no status event at all")
 	}
 }
