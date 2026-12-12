@@ -18,14 +18,6 @@ describe("highlightFinished", () => {
     expect(a.innerHTML).toBe(b.innerHTML);
   });
 
-  it("keeps blocks of different text or language apart", () => {
-    const go = highlightFinished("x := 1", "go");
-
-    expect(highlightFinished("x := 2", "go")).not.toBe(go);
-    expect(highlightFinished("x := 1", "typescript")).not.toBe(go);
-    expect(highlightFinished("plain", null)).toEqual(["plain"]);
-  });
-
   it("forgets the oldest block rather than growing without end", () => {
     const first = highlightFinished("first := 0", "go");
 

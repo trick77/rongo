@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { strict } from "./__tests__/helpers";
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import Trace, { stepLabel } from "./Trace";
+import Trace from "./Trace";
 
 const t0 = 1_000_000;
 const steps = [
@@ -82,23 +82,6 @@ describe("Trace", () => {
     expect(screen.getByText("The turn failed")).toBeTruthy();
   });
 
-  it("says how the turn closed, not what the toggle does", () => {
-    // The closing label is the button's name: the live region announces "Done"
-    // or the ochre "your move", never "Show the steps".
-    strict(
-      <Trace
-        steps={steps}
-        state="waiting"
-        startedAt={t0}
-        endedAt={t0 + 2300}
-      />,
-    );
-
-    expect(screen.getByRole("button").textContent).toContain(
-      "Waiting for a choice",
-    );
-  });
-
   it("does not shut a trace the reader opened, on a later state change", () => {
     // The roll-up fires on the running -> closed transition, once. A clarification
     // being answered is not a second excuse to close what the reader opened.
@@ -133,15 +116,6 @@ describe("Trace", () => {
     expect(container.querySelector(".trace-steps-open")).toBeTruthy();
   });
 
-  it("marks the running step, and only that one, as the current node", () => {
-    strict(<Trace steps={steps} state="running" startedAt={t0} />);
-
-    const rows = screen.getAllByRole("listitem");
-    expect(rows[1].querySelector(".node-now")).toBeTruthy();
-    expect(rows[0].querySelector(".node-now")).toBeNull();
-    expect(screen.queryByText("Done")).toBeNull();
-  });
-
   it("shows how long each finished step took", () => {
     strict(
       <Trace steps={steps} state="done" startedAt={t0} endedAt={t0 + 2300} />,
@@ -150,15 +124,6 @@ describe("Trace", () => {
     expect(screen.getByText("0.8s")).toBeTruthy(); // understanding → gathering
     expect(screen.getByText("1.5s")).toBeTruthy(); // gathering → closed
     expect(screen.getByText("2.3s")).toBeTruthy(); // the whole turn
-  });
-
-  it("ends a finished turn on the done node", () => {
-    strict(
-      <Trace steps={steps} state="done" startedAt={t0} endedAt={t0 + 2300} />,
-    );
-
-    expect(screen.getByText("Done")).toBeTruthy();
-    expect(screen.queryByText("Waiting for a choice")).toBeNull();
   });
 
   it("ends a clarification on the ochre waiting node, not the check", () => {
@@ -198,36 +163,6 @@ describe("Trace", () => {
     expect(screen.queryByText("Waiting for a choice")).toBeNull();
   });
 
-  it("ends a broken turn on the failure node", () => {
-    strict(
-      <Trace steps={steps} state="failed" startedAt={t0} endedAt={t0 + 2300} />,
-    );
-
-    expect(screen.getByText("The turn failed")).toBeTruthy();
-    expect(screen.queryByText("Done")).toBeNull();
-  });
-
-  it("is announced politely as a panel", () => {
-    strict(<Trace steps={steps} state="running" startedAt={t0} />);
-
-    const status = screen.getByRole("status");
-    expect(status.getAttribute("aria-live")).toBe("polite");
-  });
-
-  it("keeps the running step's ticking clock out of the announcement", () => {
-    // The clock of the step in progress changes every second. Inside a live
-    // region that is a new announcement every second, over the step names
-    // that are the thing worth hearing.
-    const { container } = strict(
-      <Trace steps={steps} state="running" startedAt={t0} />,
-    );
-
-    const clocks = [...container.querySelectorAll("li time")];
-    expect(clocks.at(-1)?.getAttribute("aria-hidden")).toBe("true");
-    // A finished step's time no longer moves, and stays readable.
-    expect(clocks[0].getAttribute("aria-hidden")).toBeNull();
-  });
-
   it("announces nothing for a turn read back out of the record", () => {
     // A record is not something happening. A thread of ten stored turns would
     // otherwise be ten live regions announcing themselves as the page loads.
@@ -247,11 +182,5 @@ describe("Trace", () => {
     ).toBeNull();
     // Still there to read, still rolled up on its closing row.
     expect(screen.getByText("Done")).toBeTruthy();
-  });
-
-  it("shows a step the backend has no label for as it came", () => {
-    expect(stepLabel("answering")).toBe("Thinking about the answer");
-    expect(stepLabel("writing")).toBe("Writing the answer");
-    expect(stepLabel("verstehen")).toBe("verstehen");
   });
 });

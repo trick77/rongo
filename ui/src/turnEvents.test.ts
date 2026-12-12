@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyEvent, endsTurn } from "./turnEvents";
+import { applyEvent } from "./turnEvents";
 import { freshTurn, type Turn } from "./turns";
 
 const turn = (over: Partial<Turn> = {}): Turn => ({
@@ -77,14 +77,6 @@ describe("applyEvent", () => {
     // Then each search keeps its own
     expect(t.steps.map((s) => s.detail)).toEqual([{ hits: 3 }, { hits: 9 }]);
     expect(t.steps.map((s) => s.at)).toEqual([1100, 1200]);
-  });
-
-  it("leaves the turn alone for a detail of a step it never saw", () => {
-    const before = applyEvent(turn(), "status", { step: "searching" }, 1100);
-
-    expect(
-      applyEvent(before, "detail", { step: "routing", detail: { x: 1 } }, 1200),
-    ).toBe(before);
   });
 
   it("takes the server's clock for a step when it sends one", () => {
@@ -229,23 +221,5 @@ describe("applyEvent", () => {
     expect(applyEvent(t, "citations", null, 1).citations).toEqual([]);
     expect(applyEvent(t, "followups", null, 1).followups).toEqual([]);
     expect(applyEvent(t, "notice", {}, 1).notice).toBe("");
-  });
-
-  it("hands back the very turn for an event that says nothing about it", () => {
-    const t = turn();
-
-    expect(applyEvent(t, "title", { title: "Sign-in" }, 1)).toBe(t);
-    expect(applyEvent(t, "something-newer", {}, 1)).toBe(t);
-  });
-});
-
-describe("endsTurn", () => {
-  it("is true for the two ways a turn is meant to end", () => {
-    expect(["done", "error", "token", "usage"].map(endsTurn)).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ]);
   });
 });

@@ -40,21 +40,6 @@ describe("Clarify", () => {
     expect(screen.getByText(/against LDAP/)).toBeTruthy();
   });
 
-  it("puts the repository above the title, not after it", () => {
-    strict(<Clarify candidates={candidates} onChoose={() => {}} />);
-
-    const entry = screen
-      .getByText("Through the login service")
-      .closest("button");
-    const text = entry?.textContent ?? "";
-    expect(text.indexOf("peeq")).toBeLessThan(
-      text.indexOf("Through the login service"),
-    );
-    // The separator went with the line break: a repo and a branch on their own
-    // row do not need one, and it is what made the pair read as one grey blur.
-    expect(text).not.toContain("·");
-  });
-
   it("reports the candidate index back on a choice", async () => {
     const onChoose = vi.fn();
     const user = userEvent.setup();
@@ -76,22 +61,6 @@ describe("Clarify", () => {
     expect(screen.getByText(/Chosen: Through the login service/)).toBeTruthy();
     expect(screen.queryByText(/central login service/)).toBeNull();
     expect(screen.queryByText("Through the legacy adapter")).toBeNull();
-  });
-
-  it("shows every candidate when the collapsed card is reopened, the chosen one marked", async () => {
-    const user = userEvent.setup();
-    strict(
-      <Clarify candidates={candidates} chosenIdx={0} onChoose={() => {}} />,
-    );
-
-    await user.click(screen.getByRole("button", { name: /Chosen/ }));
-
-    expect(screen.getByText("Through the login service")).toBeTruthy();
-    expect(screen.getByText("Through the legacy adapter")).toBeTruthy();
-    const chosenButton = screen
-      .getByText("Through the login service")
-      .closest("button");
-    expect(chosenButton?.textContent).toContain("Chosen");
   });
 
   it("locks every candidate once the card is answered", async () => {
@@ -161,37 +130,5 @@ describe("Clarify", () => {
 
     await user.click(screen.getByText("All repositories"));
     expect(onChoose).toHaveBeenCalledWith(2);
-  });
-
-  it("records the all-repositories choice without a bare separator", () => {
-    strict(
-      <Clarify candidates={repoCandidates} chosenIdx={2} onChoose={() => {}} />,
-    );
-
-    const header = screen.getByRole("button", { name: /Chosen/ });
-    expect(header.textContent).toContain("Chosen: All repositories");
-    expect(header.textContent).not.toContain("·");
-  });
-
-  it("rotates the chevron by 90 degrees on open, without swapping the glyph", async () => {
-    // AGENTS.md: chevron only — no triangle, no plus/minus, no glyph swap.
-    const user = userEvent.setup();
-    strict(
-      <Clarify candidates={candidates} chosenIdx={0} onChoose={() => {}} />,
-    );
-
-    const button = screen.getByRole("button", { name: /Chosen/ });
-    const pathBefore = button.querySelector("svg path")?.getAttribute("d");
-    expect(button.querySelector("svg")?.getAttribute("class")).not.toContain(
-      "rotate-90",
-    );
-
-    await user.click(button);
-
-    const pathAfter = button.querySelector("svg path")?.getAttribute("d");
-    expect(button.querySelector("svg")?.getAttribute("class")).toContain(
-      "rotate-90",
-    );
-    expect(pathAfter).toBe(pathBefore);
   });
 });

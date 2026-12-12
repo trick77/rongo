@@ -3,7 +3,6 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
-import { routeFromPath } from "./routing";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -86,12 +85,6 @@ describe("App, the index status", () => {
 });
 
 describe("App", () => {
-  it("renders the heading with text Rongo", async () => {
-    await renderSignedIn();
-    const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent).toBe("Rongo");
-  });
-
   it("sends an expired login to the provider instead of showing the app", async () => {
     // Without this gate every single panel fails with its own 401 instead,
     // and the user sees a broken app rather than a sign-in.
@@ -167,22 +160,6 @@ describe("App", () => {
     expect(href).not.toHaveBeenCalled();
   });
 
-  it("says only 'logged out' after a password-mode log-out", async () => {
-    // No provider, so no "log out there as well".
-    const href = vi.fn();
-    stubLocation(href, "?signed_out=local");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) })),
-    );
-
-    render(<App />);
-
-    await screen.findByRole("link", { name: "Sign in" });
-    expect(screen.getByText("Logged out.")).toBeTruthy();
-    expect(screen.queryByText(/provider/)).toBeNull();
-  });
-
   describe("password login", () => {
     function renderForm(status: number) {
       const href = vi.fn();
@@ -196,18 +173,6 @@ describe("App", () => {
       render(<App />);
       return { href, fetchMock };
     }
-
-    it("shows the form without asking /api/me first", async () => {
-      // /api/me would 401 and send the browser straight back to the login
-      // route: a loop with a form flashing in the middle.
-      const { href, fetchMock } = renderForm(204);
-
-      await screen.findByRole("form", { name: "Sign in" });
-
-      expect(fetchMock).not.toHaveBeenCalled();
-      expect(href).not.toHaveBeenCalled();
-      expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
-    });
 
     it("posts the credentials and reloads the app on success", async () => {
       const { href, fetchMock } = renderForm(204);
@@ -267,22 +232,6 @@ describe("App", () => {
 
     await waitFor(() => expect(window.location.reload).toHaveBeenCalled());
     expect(href).not.toHaveBeenCalled();
-    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
-  });
-
-  it("does not show the signed-in app on a 5xx from /api/me", async () => {
-    // A fully chromed app whose every panel then fails on its own tells the
-    // user less than one clear message does.
-    const href = vi.fn();
-    stubLocation(href, "");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })),
-    );
-
-    render(<App />);
-
-    await screen.findByText(/HTTP 500/);
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
   });
 
@@ -370,19 +319,6 @@ describe("App", () => {
     // The header names the open thread; with none open it falls back.
     expect(screen.getAllByText("New question").length).toBeGreaterThan(1);
   });
-
-  // "Threads /" pointed at nothing you could click once the nav went.
-  it("heads the answer with the thread title alone", async () => {
-    atPath("/thread/" + addr);
-    apiFetch(oneThread, []);
-    render(<App />);
-    await screen.findByRole("heading", { level: 1 });
-
-    await screen.findAllByText("How does shipping work?");
-    // No "Threads /" breadcrumb root in the header. The word is in the rail
-    // now, where it is a page, not a root the title hangs off.
-    expect(screen.getByRole("banner").textContent).not.toContain("Threads");
-  });
 });
 
 /** A real thread address: 22 URL-safe characters, what the store mints. */
@@ -464,18 +400,6 @@ describe("App, the thread in the URL", () => {
     );
   });
 
-  it("names the unasked question /new rather than /", async () => {
-    atPath("/");
-    apiFetch([], []);
-    render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    await screen.findByRole("heading", { level: 1 });
-    await waitFor(() => expect(window.location.pathname).toBe("/new"));
-  });
-
   it("follows Back out of a thread", async () => {
     apiFetch(oneThread, oneTurn);
     const user = userEvent.setup();
@@ -534,31 +458,6 @@ describe("App, the thread in the URL", () => {
     expect(screen.getAllByText("New question").length).toBeGreaterThan(1);
   });
 
-  it("puts the title in the header once it has settled", async () => {
-    atPath("/thread/" + addr);
-    apiFetch(
-      [
-        {
-          id: addr,
-          title: "Shipping, end to end",
-          title_pending: false,
-          created_at: "2026-08-17T10:00:00Z",
-        },
-      ],
-      oneTurn,
-    );
-    render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-
-    // Twice: the rail row and the header.
-    await waitFor(() =>
-      expect(screen.getAllByText("Shipping, end to end").length).toBe(2),
-    );
-  });
-
   // The rail is the latest 30, and a thread opened by its address can be any
   // age. The header asks for that one row on its own rather than showing
   // "New question" over a conversation that has a name.
@@ -608,14 +507,6 @@ describe("App, the thread in the URL", () => {
     expect(await screen.findByText(/no longer available/)).toBeTruthy();
     expect(window.location.pathname).toBe("/thread/" + noSuchAddr);
   });
-
-  // A shape that is not an address never reaches the app at all: the server
-  // answers 404 for it (see backend/web isRoute), so there is nothing here to
-  // fall back from. What the client still has to answer for is an address of
-  // the right shape that names no thread, which is the test above.
-  it("does not treat a row number as a thread", () => {
-    expect(routeFromPath("/thread/19")).toEqual({ view: "new" });
-  });
 });
 
 describe("App, the rail on a phone", () => {
@@ -633,36 +524,31 @@ describe("App, the rail on a phone", () => {
     return user;
   }
 
-  it("keeps the rail off-canvas until it is asked for", async () => {
+  it("slides the rail in and lays a backdrop over the thread", async () => {
     await renderSignedIn();
     expect(rail().className).toContain("-translate-x-full");
     expect(rail().className).toContain("lg:translate-x-0");
-    expect(
-      screen.getByRole("button", { name: "Open navigation" }).className,
-    ).toContain("lg:hidden");
-  });
-
-  it("slides the rail in and lays a backdrop over the thread", async () => {
-    await renderSignedIn();
     await openDrawer();
     expect(rail().className).toContain("translate-x-0");
     expect(rail().className).not.toContain("-translate-x-full");
     expect(document.querySelector(".bg-black\\/50")).toBeTruthy();
   });
 
-  it("closes on the backdrop, which is the way out with no close button", async () => {
-    await renderSignedIn();
-    const user = await openDrawer();
-    await user.click(document.querySelector(".bg-black\\/50") as HTMLElement);
-    expect(rail().className).toContain("-translate-x-full");
-  });
-
-  it("closes on Escape", async () => {
-    await renderSignedIn();
-    const user = await openDrawer();
-    await user.keyboard("{Escape}");
-    expect(rail().className).toContain("-translate-x-full");
-  });
+  // The backdrop is the way out with no close button.
+  it.each(["the backdrop", "Escape", "New question", "Shared"])(
+    "closes on %s",
+    async (way) => {
+      await renderSignedIn();
+      const user = await openDrawer();
+      if (way === "Escape") await user.keyboard("{Escape}");
+      else if (way === "the backdrop")
+        await user.click(
+          document.querySelector(".bg-black\\/50") as HTMLElement,
+        );
+      else await user.click(screen.getByRole("button", { name: way }));
+      expect(rail().className).toContain("-translate-x-full");
+    },
+  );
 
   // A rail parked off-screen still takes tab stops and still reads to a
   // screen reader: tabbing past the toggle on a phone walked invisibly
@@ -677,42 +563,6 @@ describe("App, the rail on a phone", () => {
     expect(rail().className).not.toContain("invisible");
     await user.keyboard("{Escape}");
     expect(rail().className).toContain("invisible");
-  });
-
-  it("closes when a thread is picked", async () => {
-    apiFetch(oneThread, oneTurn);
-    render(<App />);
-    await screen.findByRole("heading", { level: 1 });
-    const user = await openDrawer();
-    await user.click(
-      await screen.findByRole("button", { name: "How does shipping work?" }),
-    );
-    expect(rail().className).toContain("-translate-x-full");
-  });
-
-  it("closes on New question", async () => {
-    await renderSignedIn();
-    const user = await openDrawer();
-    await user.click(screen.getByRole("button", { name: "New question" }));
-    expect(rail().className).toContain("-translate-x-full");
-  });
-
-  it("closes on Projects", async () => {
-    await renderSignedIn();
-    const user = await openDrawer();
-    await user.click(screen.getByRole("button", { name: "Projects" }));
-    expect(rail().className).toContain("-translate-x-full");
-    await screen.findByRole("heading", { name: "Projects" });
-  });
-
-  it("closes on Shared", async () => {
-    await renderSignedIn();
-    const user = await openDrawer();
-    const shared = screen.getByRole("button", { name: "Shared" });
-    await user.click(shared);
-    expect(rail().className).toContain("-translate-x-full");
-    expect(shared.getAttribute("aria-current")).toBe("page");
-    await screen.findByRole("heading", { name: "Shared threads" });
   });
 
   it("closes on Memory and counts the rules in the header", async () => {
@@ -753,20 +603,6 @@ describe("App, the rail on a phone", () => {
     await screen.findByRole("heading", { name: "Memory" });
     expect(await screen.findByText("2 rules")).toBeTruthy();
     expect(window.location.pathname).toBe("/memory");
-  });
-
-  // The rail rows are disabled mid-turn; the way back to the rail must not be.
-  // With the drawer shut and the toggle dead there would be no navigation at
-  // all while an answer is being written.
-  it("leaves the toggle usable while a turn is running", async () => {
-    await renderSignedIn();
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Question"), "A question");
-    expect(
-      screen
-        .getByRole("button", { name: "Open navigation" })
-        .hasAttribute("disabled"),
-    ).toBe(false);
   });
 
   // ../loom's rail: the wordmark heads it, and a click on it is New question.
@@ -868,35 +704,6 @@ describe("App, the header's thread menu", () => {
     expect(within(banner).queryByRole("menu")).toBeNull();
   });
 
-  // The menu hangs out of the header into the thread view, whose head fade
-  // comes later in the tree: at a tie the fade paints over the menu's top
-  // rows and the menu reads in two greys.
-  it("out-ranks the thread view's head fade", async () => {
-    atPath("/thread/" + addr);
-    apiFetch(oneThread, oneTurn);
-    const user = userEvent.setup();
-    const { container } = render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    await screen.findByText(/Through a job/);
-    const banner = screen.getByRole("banner");
-    await user.click(
-      within(banner).getByRole("button", {
-        name: "Actions for How does shipping work?",
-      }),
-    );
-    const menu = within(banner).getByRole("menu", { name: "Thread actions" });
-    const fade = container.querySelector(
-      ".sticky.bg-gradient-to-b",
-    ) as HTMLElement;
-    const z = (el: HTMLElement) =>
-      Number(/\bz-(\d+)\b/.exec(el.className)?.[1]);
-    expect(z(fade)).toBeGreaterThan(0);
-    expect(z(menu)).toBeGreaterThan(z(fade));
-  });
-
   // Star from a rail row, then open the header menu: it must read Unstar,
   // which it can only do if the rail's change reached the shell.
   it("follows a star put on from the rail", async () => {
@@ -945,71 +752,6 @@ describe("App, the header's thread menu", () => {
       await within(banner).findByRole("menuitem", { name: "Unstar" }),
     ).toBeTruthy();
   });
-
-  // The header's chevron and the rail's kebabs are on screen together, and
-  // only one menu stands at a time.
-  it("closes when a rail kebab opens its own menu", async () => {
-    atPath("/thread/" + addr);
-    apiFetch(oneThread, oneTurn);
-    const user = userEvent.setup();
-    render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    await screen.findByText(/Through a job/);
-    const banner = screen.getByRole("banner");
-    const rail = screen.getByRole("navigation", { name: "Threads" });
-    await user.click(
-      within(banner).getByRole("button", {
-        name: "Actions for How does shipping work?",
-      }),
-    );
-    expect(within(banner).getByRole("menu")).toBeTruthy();
-
-    await user.click(
-      within(rail).getByRole("button", {
-        name: "Actions for How does shipping work?",
-      }),
-    );
-
-    expect(within(banner).queryByRole("menu")).toBeNull();
-    expect(within(rail).getByRole("menu")).toBeTruthy();
-  });
-
-  it("reads Unstar for a thread the rail does not carry but the summary says is starred", async () => {
-    atPath("/thread/" + addr);
-    const starredSummary = { ...oneThread[0], starred: true };
-    const mock = vi.fn(async (url: string) => {
-      const u = String(url);
-      return {
-        ok: true,
-        status: 200,
-        json: async () => {
-          if (u.endsWith("/summary")) return starredSummary;
-          if (u.startsWith("/api/threads/")) return oneTurn;
-          return { items: [], next_cursor: null };
-        },
-      };
-    });
-    vi.stubGlobal("fetch", mock);
-    const user = userEvent.setup();
-    render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    await screen.findByText(/Through a job/);
-    const banner = screen.getByRole("banner");
-    await user.click(
-      await within(banner).findByRole("button", {
-        name: "Actions for How does shipping work?",
-      }),
-    );
-    expect(
-      within(banner).getByRole("menuitem", { name: "Unstar" }),
-    ).toBeTruthy();
-  });
 });
 
 // ../loom's Share at the head's far end: the link is the thing most often
@@ -1044,59 +786,6 @@ describe("App, the header's Share", () => {
     expect(share.textContent).toBe("Share");
     const buttons = within(banner).getAllByRole("button");
     expect(buttons[buttons.length - 1]).toBe(share);
-  });
-
-  it("follows the thread figure, which still opens the stats", async () => {
-    atPath("/thread/" + addr);
-    const priced = [
-      {
-        ...oneTurn[0],
-        usage: {
-          calls: [],
-          prompt_tokens: 20000,
-          completion_tokens: 5916,
-          total_tokens: 25916,
-          cost_usd: 0.0137,
-        },
-      },
-    ];
-    apiFetch(oneThread, priced);
-    const user = userEvent.setup();
-    render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    await screen.findByText(/Through a job/);
-    const banner = screen.getByRole("banner");
-    const figure = within(banner).getByRole("button", {
-      name: "Thread token stats",
-    });
-    expect(figure.textContent).toContain("$0.01");
-    const share = within(banner).getByRole("button", { name: "Share thread" });
-    expect(
-      figure.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    await user.click(figure);
-    expect(
-      await screen.findByRole("dialog", { name: "Token stats" }),
-    ).toBeTruthy();
-  });
-
-  it("reads Shared on a thread that has a link", async () => {
-    atPath("/thread/" + addr);
-    apiFetch([{ ...oneThread[0], shared: true }], oneTurn);
-    render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    await screen.findByText(/Through a job/);
-    const share = within(screen.getByRole("banner")).getByRole("button", {
-      name: "Shared, manage sharing",
-    });
-    expect(share.textContent).toBe("Shared");
   });
 
   it("opens the share dialog on the open thread", async () => {

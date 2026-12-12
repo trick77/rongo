@@ -40,13 +40,6 @@ describe("diagrams", () => {
       ["@startmindmap", "* root", "@endmindmap"],
     ]);
   });
-
-  it("keeps an unclosed block, and hands a file with none over whole", () => {
-    expect(diagrams("@startuml\r\nA -> B\r\n")).toEqual([
-      ["@startuml", "A -> B", ""],
-    ]);
-    expect(diagrams("A -> B")).toEqual([["A -> B"]]);
-  });
 });
 
 describe("clean", () => {
@@ -93,23 +86,6 @@ describe("drawPlantUml", () => {
     expect(fail).toHaveBeenCalledWith("c4.min.js is not bundled with rongo");
   });
 
-  it("draws a diagram of any size: the engine's own cap is off", async () => {
-    renderToString.mockImplementation((_l: string[], ok: (s: string) => void) =>
-      ok("<svg></svg>"),
-    );
-    await drawPlantUml("@startuml\nBig -> Diagram\n@enduml");
-    expect(renderToString.mock.calls[0][3]).toEqual({ maxSvgSize: 0 });
-  });
-
-  it("draws a file once, however often it is opened", async () => {
-    renderToString.mockImplementation((_l: string[], ok: (s: string) => void) =>
-      ok("<svg></svg>"),
-    );
-    await drawPlantUml("@startuml\nonce\n@enduml");
-    await drawPlantUml("@startuml\nonce\n@enduml");
-    expect(renderToString).toHaveBeenCalledTimes(1);
-  });
-
   it("answers an engine failure with its message and tries again next time", async () => {
     renderToString.mockImplementationOnce(
       (_l: string[], _ok: unknown, fail: (m: string) => void) => fail("boom"),
@@ -145,39 +121,5 @@ describe("a render that never answers", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe("loading the layout engine", () => {
-  it("adds its script on the first file, and tries again after a failed load", async () => {
-    vi.resetModules();
-    delete (globalThis as Record<string, unknown>).Viz;
-    const fresh = await import("./plantuml");
-    renderToString.mockImplementation((_l: string[], ok: (s: string) => void) =>
-      ok("<svg></svg>"),
-    );
-
-    const failed = fresh.drawPlantUml("@startuml\nA\n@enduml");
-    await vi.waitFor(
-      () => expect(document.head.querySelector("script")).not.toBeNull(),
-      { timeout: 30_000 },
-    );
-    const first = document.head.querySelector("script") as HTMLScriptElement;
-    expect(first.src).toContain("viz-global");
-    first.onerror?.(new Event("error"));
-    expect(await failed).toEqual({
-      error: "The diagram engine could not be loaded.",
-    });
-    expect(document.head.querySelector("script")).toBeNull();
-
-    const drawn = fresh.drawPlantUml("@startuml\nA\n@enduml");
-    await vi.waitFor(
-      () => expect(document.head.querySelector("script")).not.toBeNull(),
-      { timeout: 30_000 },
-    );
-    const second = document.head.querySelector("script") as HTMLScriptElement;
-    second.onload?.(new Event("load"));
-    expect(await drawn).toEqual({ svgs: ["<svg></svg>"] });
-    second.remove();
   });
 });

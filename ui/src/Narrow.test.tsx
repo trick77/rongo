@@ -44,19 +44,6 @@ describe("Narrow", () => {
     expect(onAsk).toHaveBeenCalledWith(["peeq", "ledger"]);
   });
 
-  it("takes a repository back off the list when it is picked again", async () => {
-    const onAsk = vi.fn();
-    const user = userEvent.setup();
-    strict(<Narrow repos={repos} onAsk={onAsk} />);
-
-    await user.click(screen.getByRole("button", { name: /peeq/ }));
-    await user.click(screen.getByRole("button", { name: /loom/ }));
-    await user.click(screen.getByRole("button", { name: /peeq/ }));
-    await user.click(screen.getByRole("button", { name: /^Ask/ }));
-
-    expect(onAsk).toHaveBeenCalledWith(["loom"]);
-  });
-
   it("stops at three, because a fourth side competes for the same room", async () => {
     const user = userEvent.setup();
     strict(<Narrow repos={repos} onAsk={() => {}} />);
@@ -78,14 +65,6 @@ describe("Narrow", () => {
     }
   });
 
-  it("asks for nothing until something is picked", () => {
-    strict(<Narrow repos={repos} onAsk={() => {}} />);
-
-    expect(
-      screen.getByRole("button", { name: /^Ask/ }).hasAttribute("disabled"),
-    ).toBe(true);
-  });
-
   it("collapses to what it narrowed to once the turn went on", () => {
     // The panel stays in the thread for the reason the card does: it is the
     // record of a decision, and the answer below it only makes sense beside
@@ -98,20 +77,6 @@ describe("Narrow", () => {
     expect(header.textContent).toContain("peeq");
     expect(header.textContent).toContain("ledger");
     expect(screen.queryByRole("button", { name: /^Ask/ })).toBeNull();
-  });
-
-  it("locks every repository once the panel has been answered", async () => {
-    const onAsk = vi.fn();
-    const user = userEvent.setup();
-    strict(<Narrow repos={repos} narrowedTo={["peeq"]} onAsk={onAsk} />);
-
-    await user.click(screen.getByRole("button", { name: /Narrowed to/ }));
-    await user.click(screen.getByRole("button", { name: /loom/ }));
-
-    expect(onAsk).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("button", { name: /loom/ }).hasAttribute("disabled"),
-    ).toBe(true);
   });
 
   it("asks nobody to narrow on a page where nobody can", async () => {

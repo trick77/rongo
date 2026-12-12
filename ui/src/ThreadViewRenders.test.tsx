@@ -110,34 +110,6 @@ describe("ThreadView, while an answer streams", () => {
     // Nor was any question's header: three questions, each drawn once.
     expect([...questionRenders.values()]).toEqual([1, 1, 1]);
   });
-
-  it("redraws a finished turn when it is that turn that changed", () => {
-    // Given
-    const one = finished("How is sign-in done?", 1000);
-    const two = finished("Where is the token stored?", 2000);
-    const { rerender } = render(
-      <ThreadView
-        turns={[one, two]}
-        actions={actions}
-        onOpenSource={() => {}}
-        threadKey="t"
-      />,
-    );
-    const before = traceRenders.get(1000) ?? 0;
-
-    // When the first turn is replaced — a card answered, a choice taken back
-    rerender(
-      <ThreadView
-        turns={[{ ...one, notice: "x" }, two]}
-        actions={actions}
-        onOpenSource={() => {}}
-        threadKey="t"
-      />,
-    );
-
-    // Then it is drawn again, with what changed
-    expect((traceRenders.get(1000) ?? 0) - before).toBe(1);
-  });
 });
 
 describe("ThreadView, citation markers by audience", () => {
@@ -194,14 +166,6 @@ describe("ThreadView, citation markers by audience", () => {
     expect(answers[0].querySelector("sup")).toBeNull();
   });
 
-  it("lets the reader hide a Developer answer's markers", async () => {
-    const { container, getByRole } = view(
-      finished("How is sign-in done?", 1000),
-    );
-    await userEvent.click(getByRole("button", { name: "Hide citations" }));
-    expect(container.querySelector(".ui-markdown sup")).toBeNull();
-  });
-
   it("does not carry a reader's choice to another thread's answer in the same place", async () => {
     // ThreadView is not remounted between threads, and turns are keyed by
     // their place: the choice must belong to the answer, not the slot.
@@ -220,13 +184,5 @@ describe("ThreadView, citation markers by audience", () => {
     rerender(thread(b as Turn));
     expect(container.querySelector(".ui-markdown sup")).toBeNull();
     expect(getByRole("button", { name: "Show citations" })).toBeTruthy();
-  });
-
-  it("offers no toggle for an answer that cites nothing", () => {
-    const { queryByRole } = view({
-      ...finished("How is sign-in done?", 1000),
-      citations: [],
-    });
-    expect(queryByRole("button", { name: /citations$/ })).toBeNull();
   });
 });

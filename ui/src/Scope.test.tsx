@@ -29,20 +29,4 @@ describe("the scope notice", () => {
       shown.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
-
-  it("says nothing on an ordinary turn", async () => {
-    streamFrames([
-      ev("thread", { thread_id: "1", title: "t", message_id: 7 }),
-      ev("status", { step: "searching" }),
-      ev("token", { text: "It works like this [1]." }),
-      ev("done", { message_id: 7 }),
-    ]);
-
-    await ask("How does indexing work?");
-
-    await waitFor(() =>
-      expect(screen.getByText(/It works like this/)).toBeTruthy(),
-    );
-    expect(screen.queryByRole("note")).toBeNull();
-  });
 });

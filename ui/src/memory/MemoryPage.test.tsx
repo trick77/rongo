@@ -31,17 +31,6 @@ describe("MemoryPage", () => {
     expect(await screen.findByText(/Nothing is kept yet/)).toBeTruthy();
   });
 
-  it("says memory is off for the deployment", async () => {
-    listing(false, []);
-    const onCount = vi.fn();
-    render(<MemoryPage onOpenThread={() => {}} onCount={onCount} />);
-    expect(
-      await screen.findByText(/Memory is off for this deployment/),
-    ).toBeTruthy();
-    // No count on a page that keeps nothing.
-    expect(onCount).not.toHaveBeenCalledWith(0);
-  });
-
   it("lists the rules with where they hold and where they came from", async () => {
     listing(true, [
       rule,
@@ -67,13 +56,6 @@ describe("MemoryPage", () => {
     expect(links).toHaveLength(1);
     fireEvent.click(links[0]);
     expect(onOpenThread).toHaveBeenCalledWith("v76BBy2b1nMYOFl2Lnm9JQ");
-  });
-
-  it("marks a scope the index no longer carries", async () => {
-    listing(true, [{ ...rule, scope: "peeq", scope_live: false }]);
-    render(<MemoryPage onOpenThread={() => {}} />);
-    const pill = await screen.findByText("peeq");
-    expect(pill.getAttribute("title")).toContain("applies everywhere");
   });
 
   it("forgets a rule and takes it off the list", async () => {

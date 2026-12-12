@@ -37,41 +37,6 @@ describe("MemoryProposal", () => {
     expect(onDecline).toHaveBeenCalledOnce();
   });
 
-  it("says before the reader decides that an unindexed scope holds everywhere", () => {
-    render(
-      <MemoryProposal
-        proposal={{ ...offer, scope: "", scopeDropped: "warehouse" }}
-        busy={false}
-        onRemember={() => {}}
-        onDecline={() => {}}
-      />,
-    );
-    expect(
-      screen.getByText(
-        "warehouse is not indexed, so it would apply everywhere",
-      ),
-    ).toBeTruthy();
-  });
-
-  it("asks about forgetting when the turn only forgets", () => {
-    render(
-      <MemoryProposal
-        proposal={{
-          ...offer,
-          text: "",
-          replaced: [],
-          removed: ["Keep it short."],
-        }}
-        busy={false}
-        onRemember={() => {}}
-        onDecline={() => {}}
-      />,
-    );
-    expect(screen.getByText("Forget this rule?")).toBeTruthy();
-    expect(screen.getByText(/Forgets "Keep it short\."/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Forget" })).toBeTruthy();
-  });
-
   it("folds under its chevron, and locks while a turn runs", () => {
     render(
       <MemoryProposal

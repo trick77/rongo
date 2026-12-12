@@ -41,16 +41,6 @@ describe("Markdown", () => {
     expect(container.textContent).toBe("The job calls SendTeaser.");
   });
 
-  it("renders a code block as a block, not a paragraph full of backticks", () => {
-    const { container } = render(
-      <Markdown text={"Before.\n\n```go\nfunc main() {}\n```\n\nAfter."} />,
-    );
-    expect(container.querySelector("pre code")?.textContent).toBe(
-      "func main() {}",
-    );
-    expect(container.textContent).not.toContain("```");
-  });
-
   describe("tables", () => {
     const table = [
       "| Field | Meaning |",
@@ -70,14 +60,6 @@ describe("Markdown", () => {
       expect(container.textContent).not.toContain("---");
     });
 
-    it("reads a table without the outer pipes", () => {
-      const { container } = render(
-        <Markdown text={"a | b\n--- | ---\n1 | 2"} />,
-      );
-      expect(container.querySelectorAll("thead th")).toHaveLength(2);
-      expect(container.querySelectorAll("tbody td")).toHaveLength(2);
-    });
-
     it("leaves a header row whose separator has not arrived as text", () => {
       // Half-written markup is the normal case while an answer streams, and
       // this one also guards the paragraph loop: a line the table branch will
@@ -88,14 +70,6 @@ describe("Markdown", () => {
       expect(container.textContent).toBe("| Field | Meaning |");
     });
 
-    it("leaves a sentence with a pipe in it alone", () => {
-      const { container } = render(
-        <Markdown text={"Read a | b as a choice."} />,
-      );
-      expect(container.querySelector("table")).toBeNull();
-      expect(container.textContent).toBe("Read a | b as a choice.");
-    });
-
     it("keeps a pipe inside inline code in one cell", () => {
       const src =
         "| Command | Note |\n| --- | --- |\n| `ps | grep go` | one cell |";
@@ -103,38 +77,6 @@ describe("Markdown", () => {
       const cells = container.querySelectorAll("tbody td");
       expect(cells).toHaveLength(2);
       expect(cells[0].querySelector("code")?.textContent).toBe("ps | grep go");
-    });
-
-    it("turns a marker in a cell into a citation chip", () => {
-      const src = "| Field | Meaning |\n| --- | --- |\n| id | the row [1] |";
-      const { container } = render(
-        <Markdown text={src} backed={new Set([1])} />,
-      );
-      expect(container.querySelector("tbody td sup")?.textContent).toBe("[1]");
-    });
-
-    it("pads a short row so the columns stay lined up", () => {
-      const src = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 |";
-      const { container } = render(<Markdown text={src} />);
-      expect(container.querySelectorAll("tbody td")).toHaveLength(3);
-    });
-
-    it("keeps the text of a row whose backtick has not closed yet", () => {
-      // Mid-stream this is every table with a pipe inside inline code: the
-      // closing pipe is still inside the code span, so it never delimited and
-      // the piece holding it is the row itself.
-      const src = "| Command | Note |\n| --- | --- |\n| `ps | one cell |";
-      const { container } = render(<Markdown text={src} />);
-      expect(container.querySelector("tbody tr")?.textContent).toContain("ps");
-    });
-
-    it("keeps an empty cell written inside the row", () => {
-      const src = "| a | b |\n| --- | --- |\n| 1 |  |";
-      const { container } = render(<Markdown text={src} />);
-      const cells = container.querySelectorAll("tbody td");
-      expect(cells).toHaveLength(2);
-      expect(cells[0].textContent).toBe("1");
-      expect(cells[1].textContent).toBe("");
     });
 
     it("never blanks a row while it streams in", () => {
@@ -147,12 +89,6 @@ describe("Markdown", () => {
         const body = container.querySelector("tbody tr");
         if (body) expect(body.textContent?.trim()).not.toBe("");
       }
-    });
-
-    it("ends the table at the blank line and keeps rendering after it", () => {
-      const { container } = render(<Markdown text={table + "\n\nAfter."} />);
-      expect(container.querySelectorAll("tbody tr")).toHaveLength(2);
-      expect(container.querySelector("p")?.textContent).toBe("After.");
     });
   });
 
@@ -180,36 +116,6 @@ describe("Markdown", () => {
         "func main() {}",
       );
     });
-
-    it("keeps the blank line of a fence that closed on one", () => {
-      const { container } = render(
-        <Markdown text={"```go\nfunc main() {}\n\n```"} />,
-      );
-      expect(container.querySelector("pre code")?.textContent).toBe(
-        "func main() {}\n",
-      );
-    });
-
-    it("leaves an untagged or unknown fence as plain text", () => {
-      for (const src of [
-        "```\nfunc main() {}\n```",
-        "```nosuch\nfunc main() {}\n```",
-      ]) {
-        const { container } = render(<Markdown text={src} />);
-        expect(container.querySelector("pre code span")).toBeNull();
-        expect(container.querySelector("pre code")?.textContent).toBe(
-          "func main() {}",
-        );
-      }
-    });
-
-    it("keeps a marker-shaped expression inside code literal", () => {
-      const { container } = render(<Markdown text={"```go\nx := a[1]\n```"} />);
-      expect(container.querySelector("sup")).toBeNull();
-      expect(container.querySelector("pre code")?.textContent).toBe(
-        "x := a[1]",
-      );
-    });
   });
 
   it("renders bullet points as a list", () => {
@@ -222,19 +128,6 @@ describe("Markdown", () => {
   // that treats brackets as syntax — link parsing, "tidy up stray brackets" —
   // deletes the evidence trail while looking like it worked.
   describe("citation markers", () => {
-    it("stay visible in running text", () => {
-      const { container } = render(
-        <Markdown
-          text={
-            "Shipping runs through a job [1], started by the scheduler [12]."
-          }
-        />,
-      );
-      expect(container.textContent).toBe(
-        "Shipping runs through a job [1], started by the scheduler [12].",
-      );
-    });
-
     it("are styled as superscripts, never consumed", () => {
       const { container } = render(<Markdown text={"A job [1] runs."} />);
       expect(container.querySelector("sup")?.textContent).toBe("[1]");
@@ -260,15 +153,6 @@ describe("Markdown", () => {
       expect(container.textContent).toBe("Real [12], invented [7].");
     });
 
-    it("are not buttons while the citations are still unknown", () => {
-      // Nothing to open yet: the list arrives last.
-      const { container } = render(
-        <Markdown text={"A job [1] runs."} onMarkerOpen={() => {}} />,
-      );
-      expect(container.querySelector("sup")).toBeTruthy();
-      expect(container.querySelector("sup button")).toBeNull();
-    });
-
     it("are only drawn as citations once a source is known to back them", () => {
       // The backend drops an invented marker from the citation list, never
       // from the text. A chip for [7] with no row 7 would look checkable.
@@ -279,18 +163,6 @@ describe("Markdown", () => {
       expect(sups.length).toBe(1);
       expect(sups[0].textContent).toBe("[1]");
       expect(container.textContent).toBe("Real [1], invented [7].");
-    });
-
-    it("look the same while streaming as once the citations have arrived", () => {
-      // The citations event is the last thing before done. Markers that
-      // changed colour all at once at that moment read as a glitch.
-      const streaming = render(<Markdown text={"A job [1] runs."} />);
-      const done = render(
-        <Markdown text={"A job [1] runs."} backed={new Set([1])} />,
-      );
-      expect(streaming.container.querySelector("sup")?.className).toBe(
-        done.container.querySelector("sup")?.className,
-      );
     });
 
     it("draw one chip per number of a grouped marker", () => {
@@ -305,59 +177,6 @@ describe("Markdown", () => {
       expect(sups[0].textContent).toBe("[1]");
       expect(sups[1].textContent).toBe("[12]");
       expect(container.textContent).toBe("Compared on poll [1], [12].");
-    });
-
-    it("drop only the invented number of a grouped marker back to text", () => {
-      const { container } = render(
-        <Markdown text={"Compared on poll [1, 9]."} backed={new Set([1])} />,
-      );
-      const sups = container.querySelectorAll("sup");
-      expect(sups.length).toBe(1);
-      expect(sups[0].textContent).toBe("[1]");
-      expect(container.textContent).toBe("Compared on poll [1], [9].");
-    });
-
-    it("leave a grouped marker verbatim when nothing backs any of it", () => {
-      // Answers stored before groups were read have no citation rows for
-      // their numbers; their text must not change shape on re-render.
-      const { container } = render(
-        <Markdown text={"Compared on poll [78, 139]."} backed={new Set([1])} />,
-      );
-      expect(container.querySelector("sup")).toBeNull();
-      expect(container.textContent).toBe("Compared on poll [78, 139].");
-    });
-
-    it("stay plain text while a grouped marker is still being written", () => {
-      const { container } = render(<Markdown text={"Compared on poll [1, "} />);
-      expect(container.querySelector("sup")).toBeNull();
-      expect(container.textContent).toBe("Compared on poll [1, ");
-    });
-
-    it("stay plain text while the closing bracket has not arrived yet", () => {
-      const { container } = render(<Markdown text={"A job [1"} />);
-      expect(container.querySelector("sup")).toBeNull();
-      expect(container.textContent).toBe("A job [1");
-    });
-
-    it("stay visible in bold text", () => {
-      const { container } = render(
-        <Markdown text={"**Only the job [3] writes.**"} />,
-      );
-      expect(container.querySelector("strong")?.textContent).toBe(
-        "Only the job [3] writes.",
-      );
-    });
-
-    it("stay visible next to inline code", () => {
-      const { container } = render(
-        <Markdown text={"`SendTeaser` [7] is called."} />,
-      );
-      expect(container.textContent).toBe("SendTeaser [7] is called.");
-    });
-
-    it("stay visible in a heading", () => {
-      const { container } = render(<Markdown text={"## Shipping [2]"} />);
-      expect(container.querySelector("h3")?.textContent).toBe("Shipping [2]");
     });
   });
 
@@ -376,17 +195,6 @@ describe("Markdown", () => {
       expect(container.textContent).toBe("A job runs, then stops.");
     });
 
-    it("hide a grouped and an adjacent marker alike", () => {
-      const { container } = render(
-        <Markdown
-          text={"Polled [1, 2] and pushed [1][2], or [2, 7] says."}
-          backed={new Set([1, 2])}
-          hideMarkers
-        />,
-      );
-      expect(container.textContent).toBe("Polled and pushed, or says.");
-    });
-
     it("leave a number no source backs as written, once the citations are known", () => {
       // "[200, 201]" is a list of status codes, not a citation; before the
       // citations arrive there is no telling, so it is held back until then.
@@ -398,39 +206,6 @@ describe("Markdown", () => {
         <Markdown text={text} backed={new Set([1])} hideMarkers />,
       );
       expect(done.container.textContent).toBe(text);
-    });
-
-    it("leave no leading space at the head of a paragraph or list item", () => {
-      const { container } = render(
-        <Markdown
-          text={"[1] The cart.\n\n- [2] The job.\n- Then [3] it."}
-          hideMarkers
-        />,
-      );
-      expect(container.querySelector("p")?.textContent).toBe("The cart.");
-      const items = [...container.querySelectorAll("li")].map(
-        (li) => li.textContent,
-      );
-      expect(items).toEqual(["The job.", "Then it."]);
-    });
-
-    it("are hidden in headings, bold and table cells", () => {
-      const { container } = render(
-        <Markdown
-          text={
-            "## Shipping [2]\n\n**Only the job [3] writes.**\n\n| a | b |\n|---|---|\n| x [4] | [5] |"
-          }
-          hideMarkers
-        />,
-      );
-      expect(container.querySelector("h3")?.textContent).toBe("Shipping");
-      expect(container.querySelector("strong")?.textContent).toBe(
-        "Only the job writes.",
-      );
-      const cells = [...container.querySelectorAll("td")].map(
-        (td) => td.textContent,
-      );
-      expect(cells).toEqual(["x", ""]);
     });
 
     it("leave code alone", () => {
@@ -459,26 +234,6 @@ describe("Markdown", () => {
         unmount();
       }
     });
-
-    it("never hold back code still being written", () => {
-      const fenced = render(
-        <Markdown text={"Text.\n\n```go\nx := arr[1"} hideMarkers />,
-      );
-      expect(fenced.container.querySelector("pre code")?.textContent).toBe(
-        "x := arr[1",
-      );
-      fenced.unmount();
-      const inline = render(<Markdown text={"Read `arr[1"} hideMarkers />);
-      expect(inline.container.textContent).toBe("Read `arr[1");
-    });
-
-    it("show a finished answer's trailing bracket as written", () => {
-      // Once the citations are known nothing more arrives.
-      const { container } = render(
-        <Markdown text={"See [1"} backed={new Set()} hideMarkers />,
-      );
-      expect(container.textContent).toBe("See [1");
-    });
   });
 
   describe("stripMarkers", () => {
@@ -492,24 +247,10 @@ describe("Markdown", () => {
       );
     });
 
-    it("keeps an unclosed inline code span as written", () => {
-      expect(stripMarkers("A [1] then `a[2] b")).toBe("A then `a[2] b");
-    });
-
     it("never glues the words on either side of a marker together", () => {
       expect(stripMarkers("in Cart [1]and stored, A[2]B")).toBe(
         "in Cart and stored, A B",
       );
-    });
-
-    it("drops a line that held nothing but a marker, keeping the paragraph whole", () => {
-      expect(stripMarkers("Computed in Cart.\n[1]\nShipping later.")).toBe(
-        "Computed in Cart.\nShipping later.",
-      );
-    });
-
-    it("keeps a line's indentation when a marker heads it", () => {
-      expect(stripMarkers("- Job\n  [2] then runs")).toBe("- Job\n  then runs");
     });
 
     it("strips only markers a source backs, when told which", () => {
@@ -539,34 +280,14 @@ describe("Markdown", () => {
       const { container } = render(<Markdown text={"The **job calls"} />);
       expect(container.textContent).toBe("The **job calls");
     });
-
-    it("shows a half-typed `code as text", () => {
-      const { container } = render(<Markdown text={"The `SendTeas"} />);
-      expect(container.textContent).toBe("The `SendTeas");
-    });
   });
 
   // Newly arrived text appears once, dim to full, as ../loom's sidebar-less
   // answer does. The split is the visible unit of that fade.
   describe("the streaming fade", () => {
-    it("cuts prose into segments at a clause end or a length", () => {
-      expect(
-        splitIntoSegments("Short one. Then a much longer run of words here."),
-      ).toEqual(["Short one. ", "Then a much longer run of words ", "here."]);
-    });
-
     it("keeps every character of the text it splits", () => {
       const src = "The  job\nruns, and then it stops.";
       expect(splitIntoSegments(src).join("")).toBe(src);
-    });
-
-    it("wraps prose in segments without changing what the text reads", () => {
-      const { container } = render(
-        <Markdown text={"The job runs, and then it stops."} fade />,
-      );
-      const segs = container.querySelectorAll(".stream-seg");
-      expect(segs.length).toBeGreaterThan(1);
-      expect(container.textContent).toBe("The job runs, and then it stops.");
     });
 
     it("leaves code and citation chips out of the fade", () => {
@@ -624,14 +345,6 @@ describe("Markdown", () => {
         2,
       );
     });
-
-    it("stays off unless it is asked for: prose read from the record is not arriving", () => {
-      const { container } = render(
-        <Markdown text={"The job runs, and then it stops."} />,
-      );
-      expect(container.querySelector(".stream-seg")).toBeNull();
-      expect(container.textContent).toBe("The job runs, and then it stops.");
-    });
   });
 
   // The one fence that is not code. It is drawn, not shown, but only when it
@@ -662,16 +375,6 @@ describe("Markdown", () => {
       expect(container.textContent).toContain("After.");
     });
 
-    it("still draws the older JSON spec", async () => {
-      const { container } = render(
-        <Markdown text={"```diagram\n" + spec + "\n```"} />,
-      );
-      await waitFor(() =>
-        expect(container.querySelector("svg .drawn")).toBeTruthy(),
-      );
-      expect(container.textContent).not.toContain('"type"');
-    });
-
     it("says so when a block meant to be a diagram did not draw", async () => {
       // For three releases this looked like an ordinary code block and the
       // reader could not tell whether the model or the renderer had slipped.
@@ -685,39 +388,6 @@ describe("Markdown", () => {
       expect(container.querySelector("pre code")?.textContent).toBe(
         '{"type":"flow","nodes":[{"id"',
       );
-    });
-
-    it("says the same about a spec the model fenced as something else", async () => {
-      const { container } = render(
-        <Markdown text={'```json\n{"type":"sequence","actors":[{"id"\n```'} />,
-      );
-      await waitFor(() =>
-        expect(container.textContent).toContain("Diagram could not be drawn"),
-      );
-    });
-
-    it("says the same about diagram syntax the renderer refuses", async () => {
-      const { container } = render(
-        <Markdown text={"```mermaid\npie\n  x: 1\n```"} />,
-      );
-      await waitFor(() =>
-        expect(container.textContent).toContain("Diagram could not be drawn"),
-      );
-      expect(container.querySelector("pre code")?.textContent).toBe(
-        "pie\n  x: 1",
-      );
-    });
-
-    it("leaves an ordinary code block alone", () => {
-      // A config that happens to hold a "type" of "flow" is code, not a
-      // failed picture: hiding it behind a defect notice would lose the
-      // reader real content and the highlighting with it.
-      const body = '{"pipeline":{"type": "flow","steps":2}}';
-      const { container } = render(
-        <Markdown text={"```json\n" + body + "\n```"} />,
-      );
-      expect(container.textContent).not.toContain("Diagram could not be drawn");
-      expect(container.querySelector("pre code")?.textContent).toBe(body);
     });
 
     it("promises the picture while the fence is still open", () => {

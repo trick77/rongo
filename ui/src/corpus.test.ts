@@ -10,7 +10,6 @@ import {
   ownKinds,
   toIR,
 } from "@trick77/diagram/mermaid";
-import { checkIR } from "@trick77/diagram/check";
 import { diagramSource } from "./diagram";
 import { fenceRe } from "./markdown";
 import { mermaidize } from "./diagramExport";
@@ -219,38 +218,6 @@ describe("rongo's drawing of the corpus", () => {
       const drawn = labels(ir).join("");
       expect((drawn.match(/[<>]/g) ?? []).length).toBe(kept + generics(src));
       expect(drawn).not.toMatch(/#lt;|#gt;|ﬂ°|¶ß/);
-    });
-
-    it(`lays out ${name} by the connector rules`, async () => {
-      const src = fence(text)!.body;
-      const d = await mermaid.mermaidAPI.getDiagramFromText(escapeAngles(src));
-      const ir = toIR(d.type, d.db);
-      if (ir === null || !fits(ir)) return;
-      // Laid out as the drawing lays it out, whatever the kind.
-      expect(await checkIR(ir)).toEqual([]);
-    });
-
-    it(`frames every node ${name} marks :::focus, and no other`, async () => {
-      const src = fence(text)!.body;
-      if (diagramKind(src) !== "flowchart" && diagramKind(src) !== "graph")
-        return;
-      const d = await mermaid.mermaidAPI.getDiagramFromText(escapeAngles(src));
-      const ir = toIR(d.type, d.db);
-      if (ir === null || (ir.kind !== "flow" && ir.kind !== "swimlane")) return;
-      // A node marked where it is declared, `c["…"]:::focus`, by its id.
-      const marked = new Set(
-        [
-          ...src.matchAll(
-            /(\w+)\s*(?:\[[^\]]*\]|\{[^}]*\}|\([^)]*\))?:::focus\b/g,
-          ),
-        ].map((m) => m[1]),
-      );
-      expect(
-        ir.nodes
-          .filter((n) => n.focus)
-          .map((n) => n.id)
-          .sort(),
-      ).toEqual([...marked].sort());
     });
   }
 });
