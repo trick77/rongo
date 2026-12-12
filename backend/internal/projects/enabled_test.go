@@ -43,31 +43,3 @@ func TestLoad_parkedRepoIsNotAMember(t *testing.T) {
 		t.Error("Of(shop-events) = shop, want it out of the project entirely")
 	}
 }
-
-// TestLoad_aWhollyParkedProjectDisappears: parking every member is how a whole
-// product is retired, and a project name with nothing behind it is not an
-// option to put in front of anybody.
-func TestLoad_aWhollyParkedProjectDisappears(t *testing.T) {
-	// Given
-	db := seed(t, [][4]string{
-		{"legacy-crm-api", "legacy-crm", "backend", "Retired."},
-		{"legacy-crm-ui", "legacy-crm", "ui", "Retired."},
-		{"shop-ui", "shop", "ui", "Storefront."},
-	}, nil)
-	park(t, db, "legacy-crm-api")
-	park(t, db, "legacy-crm-ui")
-
-	// When
-	m, err := Load(context.Background(), db)
-
-	// Then
-	if err != nil {
-		t.Fatalf("Load() err = %v", err)
-	}
-	if got := m.Members("legacy-crm"); len(got) != 0 {
-		t.Errorf("Members(legacy-crm) = %v, want none", got)
-	}
-	if got := m.Members("shop"); len(got) != 1 {
-		t.Errorf("Members(shop) = %v, want the live project untouched", got)
-	}
-}

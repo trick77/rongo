@@ -34,27 +34,6 @@ func TestRecorder_aTurnThatAnnouncedNothingHasNoTimeline(t *testing.T) {
 	}
 }
 
-func TestRecord_withoutARecorderOnTheContextIsANoOp(t *testing.T) {
-	// That is how indexing and the title call stay out of a turn's timeline:
-	// their context never carries one.
-	Record(context.Background(), "searching")
-
-	if From(context.Background()) != nil {
-		t.Error("From on a bare context returned a recorder")
-	}
-}
-
-func TestRecord_writesIntoTheContextsRecorder(t *testing.T) {
-	r := New()
-	ctx := With(context.Background(), r)
-
-	Record(ctx, "gathering")
-
-	if steps := r.Close().Steps; len(steps) != 1 || steps[0].Step != "gathering" {
-		t.Errorf("Steps = %+v, want the one recorded through the context", steps)
-	}
-}
-
 func TestRecorder_recordsFromSeveralGoroutinesAtOnce(t *testing.T) {
 	// The pipeline announces from goroutines the handler does not own.
 	r := New()

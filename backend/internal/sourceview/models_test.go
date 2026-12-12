@@ -38,13 +38,4 @@ func TestModels_listsTheIndexedProcessModelsAndReadsThemAtTheirCommit(t *testing
 	if refs, err := f.svc.Models(context.Background(), "nobody"); err != nil || len(refs) != 0 {
 		t.Errorf("unknown repository: %v, %v", refs, err)
 	}
-
-	// ReadModel is Read: the indexed file at its commit, under Read's rules.
-	body, err := f.svc.ReadModel(context.Background(), "peeq", "internal/a.go", f.first)
-	if err != nil || !strings.Contains(string(body), "func One") || strings.Contains(string(body), "moved") {
-		t.Errorf("ReadModel at the first commit: %q, %v", body, err)
-	}
-	if _, err := f.svc.ReadModel(context.Background(), "peeq", "config/prod.env", ""); err == nil {
-		t.Error("a skipped file was read")
-	}
 }

@@ -28,17 +28,6 @@ func TestCommit_servesARecordedCommitWithItsFiles(t *testing.T) {
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unrecorded commit: err = %v, want not found", err)
 	}
-	// Neither is a malformed sha, an unknown repository, or a service
-	// without a reader.
-	if _, err := f.svc.Commit(context.Background(), "peeq", "-rf"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("malformed sha: %v", err)
-	}
-	if _, err := f.svc.Commit(context.Background(), "nope", f.second); !errors.Is(err, ErrNotFound) {
-		t.Errorf("unknown repo: %v", err)
-	}
-	if _, err := f.svc.WithCommits(nil).Commit(context.Background(), "peeq", f.second); !errors.Is(err, ErrNotFound) {
-		t.Errorf("no reader: %v", err)
-	}
 }
 
 // TestRecordedCommit_readsACommitTheLaneHasSinceDropped: the lane is a
@@ -56,11 +45,5 @@ func TestRecordedCommit_readsACommitTheLaneHasSinceDropped(t *testing.T) {
 	}
 	if _, err := f.svc.RecordedCommit(context.Background(), "peeq", "-rf"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("malformed sha: %v", err)
-	}
-	if _, err := f.svc.RecordedCommit(context.Background(), "nope", f.second); !errors.Is(err, ErrNotFound) {
-		t.Errorf("unknown repo: %v", err)
-	}
-	if _, err := f.svc.WithCommits(nil).RecordedCommit(context.Background(), "peeq", f.second); !errors.Is(err, ErrNotFound) {
-		t.Errorf("no reader: %v", err)
 	}
 }

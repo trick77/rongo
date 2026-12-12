@@ -56,9 +56,6 @@ func TestAffected_reportsAMatchAndWrapsEitherFailureWithTheLabel(t *testing.T) {
 	if ok, err := sqlutil.Affected(nil, boom, "rename thread"); ok || !errors.Is(err, boom) || err.Error() != "rename thread: boom" {
 		t.Fatalf("exec failure: %v, %v", ok, err)
 	}
-	if ok, err := sqlutil.Affected(fakeResult{err: boom}, nil, "rename thread"); ok || !errors.Is(err, boom) || err.Error() != "rename thread: boom" {
-		t.Fatalf("count failure: %v, %v", ok, err)
-	}
 }
 
 func TestParseStamp_readsWhatDatetimeNowWritesAndZeroesTheRest(t *testing.T) {

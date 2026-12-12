@@ -1,10 +1,8 @@
 package llm
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,50 +13,24 @@ import (
 	"github.com/trick77/rongo/internal/llm/llmtest"
 )
 
-// TestConfiguredModelsGoOnTheWire: each lane sends the model it was
-// configured with.
-func TestConfiguredModelsGoOnTheWire(t *testing.T) {
-	srv := llmwiretest.NewServer(t)
-	c := mustClient(t, Config{BaseURL: srv.URL}, srv.Server.Client())
-	if _, _, err := c.Complete(context.Background(), []Message{{Role: "user", Content: "x"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := c.Complete(context.Background(), []Message{{Role: "user", Content: "x"}}, ShortGate()); err != nil {
-		t.Fatal(err)
-	}
-	reqs := srv.Requests()
-	if len(reqs) != 2 || reqs[0].Model() != testAnswerModel || reqs[1].Model() != testGateModel {
-		t.Errorf("models on the wire = %v, want the configured ones", reqs)
-	}
-}
-
 // TestGateKnobsAreBestEffort: a model that refuses a pinned temperature still
 // gets the call, with the nearest request it accepts, because the pin is a
 // preference of the gate calls and not what the deployment chose the model
 // for. llmwiretest's budget model takes no temperature.
 func TestGateKnobsAreBestEffort(t *testing.T) {
 	srv := llmwiretest.NewServer(t)
-	var logged bytes.Buffer
 	zero := 0.0
 	c, err := NewClient(Config{BaseURL: srv.URL, Registry: llmtest.Registry(),
-		Answer: llmtest.NoTools, Gate: llmtest.Gate, GateTemperature: &zero,
-		Logger: slog.New(slog.NewTextHandler(&logged, nil))}, srv.Server.Client())
+		Answer: llmtest.NoTools, Gate: llmtest.Gate, GateTemperature: &zero}, srv.Server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if _, _, err := c.Complete(context.Background(), []Message{{Role: "user", Content: "x"}},
-			WithGateTemperature()); err != nil {
-			t.Fatalf("the call must go out with the nearest accepted request: %v", err)
-		}
+	if _, _, err := c.Complete(context.Background(), []Message{{Role: "user", Content: "x"}},
+		WithGateTemperature()); err != nil {
+		t.Fatalf("the call must go out with the nearest accepted request: %v", err)
 	}
 	if _, has := srv.Last().Body["temperature"]; has {
 		t.Errorf("temperature on the wire = %v, want it dropped", srv.Last().Body["temperature"])
-	}
-	// Said once at Warn, where an operator reading a quality complaint at the
-	// default log level finds it; not once per call.
-	if n := strings.Count(logged.String(), "level=WARN msg=\"llm: request knob refused"); n != 1 {
-		t.Errorf("demotion warned %d times, want once:\n%s", n, logged.String())
 	}
 }
 

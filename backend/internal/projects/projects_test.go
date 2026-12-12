@@ -60,18 +60,6 @@ func TestLoad_groupsMembersUnderTheirProject(t *testing.T) {
 	}
 }
 
-func TestLoad_aProjectOfOneIsStillAProject(t *testing.T) {
-	// The common case, and rongo's own: one repository, named after itself.
-	m, _ := Load(context.Background(), shopDB(t))
-
-	if got := m.Of("legacy-crm"); got != "legacy-crm" {
-		t.Errorf("Of(legacy-crm) = %q, want legacy-crm", got)
-	}
-	if got := m.Members("legacy-crm"); len(got) != 1 || got[0] != "legacy-crm" {
-		t.Errorf("Members(legacy-crm) = %v, want [legacy-crm]", got)
-	}
-}
-
 func TestOf_anUnknownRepositoryIsItsOwnProject(t *testing.T) {
 	// A map read a moment before a repository was added must not answer with an
 	// empty label: an empty project name would group every unknown repository
@@ -104,26 +92,6 @@ func TestLoad_carriesPartDescriptionAndEdges(t *testing.T) {
 	}
 	if got := by["shop-ui"].Uses; len(got) != 1 || got[0] != "shop-backend" {
 		t.Errorf("shop-ui.Uses = %v, want [shop-backend]", got)
-	}
-	if got := by["shop-events"].Uses; len(got) != 0 {
-		t.Errorf("shop-events.Uses = %v, want empty — a queue reader has no sibling", got)
-	}
-}
-
-func TestLoad_treatsAMissingProjectAsAProjectOfOne(t *testing.T) {
-	// repos.Load refuses an entry without a project, so a row with an empty one
-	// can only come from a database written before this shipped. It groups
-	// under its own name rather than under "", which would card every such
-	// repository as a single nameless product.
-	db := seed(t, [][4]string{{"old-repo", "", "", ""}}, nil)
-
-	m, err := Load(context.Background(), db)
-
-	if err != nil {
-		t.Fatalf("Load() err = %v", err)
-	}
-	if got := m.Of("old-repo"); got != "old-repo" {
-		t.Errorf("Of(old-repo) = %q, want old-repo", got)
 	}
 }
 

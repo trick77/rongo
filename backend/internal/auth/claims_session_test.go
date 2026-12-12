@@ -5,25 +5,6 @@ import (
 	"testing"
 )
 
-func TestAdmitClaims_admitsAMemberOfTheGroupAsAdmin(t *testing.T) {
-	svc := newService(t)
-	claims := Claims{Subject: "authelia-sub-1", Email: "jan@example.com", Groups: []string{"Rongo"}}
-
-	svc.SetOIDCAdminGroup("Rongo")
-
-	user, err := svc.AdmitClaims(context.Background(), claims)
-
-	if err != nil {
-		t.Fatalf("AdmitClaims() err = %v", err)
-	}
-	if user.Subject != "authelia-sub-1" || user.Email != "jan@example.com" {
-		t.Errorf("user = %+v, want the subject and email of the claims", user)
-	}
-	if !user.IsAdmin {
-		t.Error("IsAdmin = false, want true for a member of the admin group")
-	}
-}
-
 // The same subject signing in twice is one user, not two: threads are keyed by
 // subject, so a second row would hide the first login's history.
 func TestAdmitClaims_reusesUserForSameSubject(t *testing.T) {

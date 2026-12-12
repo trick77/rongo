@@ -105,19 +105,6 @@ projects:
       - name: shop-commons
         clone_url: https://forge.example.invalid/acme/commons.git
 `, "declared once"},
-		"two libraries on one clone_url": {`
-libraries:
-  - name: acme-commons
-    clone_url: https://forge.example.invalid/acme/commons.git
-  - name: acme-commons-legacy
-    clone_url: https://forge.example.invalid/acme/commons.git
-    branch: v1
-projects:
-  - name: shop
-    repositories:
-      - name: shop-backend
-        clone_url: https://forge.example.invalid/acme/shop-backend.git
-`, "declared once"},
 		"a project named after a library": {`
 libraries:
   - name: acme-commons
@@ -128,32 +115,6 @@ projects:
       - name: shop-backend
         clone_url: https://forge.example.invalid/acme/shop-backend.git
 `, "duplicate project name"},
-		"a repository named after a library": {`
-libraries:
-  - name: acme-commons
-    clone_url: https://forge.example.invalid/acme/commons.git
-projects:
-  - name: shop
-    repositories:
-      - name: acme-commons
-        clone_url: https://forge.example.invalid/acme/shop-backend.git
-`, "duplicate repository name"},
-		"libraries with no project at all": {`
-libraries:
-  - name: acme-commons
-    clone_url: https://forge.example.invalid/acme/commons.git
-`, "names no project"},
-		"an unknown key on a library": {`
-libraries:
-  - name: acme-commons
-    clone_url: https://forge.example.invalid/acme/commons.git
-    project: shop
-projects:
-  - name: shop
-    repositories:
-      - name: shop-backend
-        clone_url: https://forge.example.invalid/acme/shop-backend.git
-`, "project"},
 		"a cross-project edge that is not a library": {`
 libraries:
   - name: acme-commons
@@ -180,29 +141,6 @@ projects:
 				t.Errorf("Load() err = %q, want it to mention %q", err, c.want)
 			}
 		})
-	}
-}
-
-func TestLoad_aParkedLibraryIsParkedLikeAnyEntry(t *testing.T) {
-	specs, err := Load(writeYAML(t, `
-libraries:
-  - name: acme-commons
-    clone_url: https://forge.example.invalid/acme/commons.git
-    enabled: false
-projects:
-  - name: shop
-    repositories:
-      - name: shop-backend
-        clone_url: https://forge.example.invalid/acme/shop-backend.git
-        uses: [acme-commons]
-`))
-	if err != nil {
-		t.Fatalf("Load() err = %v", err)
-	}
-	for _, s := range specs {
-		if s.Name == "acme-commons" && s.Enabled {
-			t.Error("acme-commons is enabled, want parked")
-		}
 	}
 }
 

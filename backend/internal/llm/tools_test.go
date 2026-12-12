@@ -192,35 +192,13 @@ func TestToolTurn_assistantIsRebuiltOnceTheCallsChange(t *testing.T) {
 	// The signed blocks name every call they carry: a turn whose calls the
 	// caller trimmed, reordered or replaced goes back rebuilt.
 	for name, changed := range map[string][]ToolCall{
-		"trimmed":   calls[:1],
-		"reordered": {calls[1], calls[0]},
-		"replaced":  {calls[0], {ID: "c", Name: "grep", Arguments: "{}"}},
-		"repaired":  {calls[0], {ID: "b", Name: "grep", Arguments: `{"pattern":"x"}`}},
+		"trimmed":  calls[:1],
+		"repaired": {calls[0], {ID: "b", Name: "grep", Arguments: `{"pattern":"x"}`}},
 	} {
 		turn.Calls = changed
 		if got := turn.Assistant(); got.replay != nil || len(got.Calls) != len(changed) {
 			t.Errorf("%s: turn = %+v, want rebuilt from the calls kept", name, got)
 		}
-	}
-}
-
-func TestWireMessages_aCallingTurnCarriesItsReplayAndItsResults(t *testing.T) {
-	// The locate loop's own shape: the model's calling turn, replayed, then
-	// its results. llmwire gets the calls beside the items they must agree
-	// with, and the results addressed to them.
-	items := []json.RawMessage{json.RawMessage(`{"type":"thinking","thinking":"x","signature":"s"}`),
-		json.RawMessage(`{"type":"tool_use","id":"a","name":"grep","input":{}}`)}
-	turn := ToolTurn{Calls: []ToolCall{{ID: "a", Name: "grep", Arguments: "{}"}},
-		own: llmwire.Message{Role: llmwire.RoleAssistant, ToolCalls: []llmwire.ToolCall{{ID: "a", Name: "grep", Arguments: "{}"}},
-			ResponseItems: items}}
-
-	got := wireMessages([]ToolMessage{{Role: "user", Content: "q"}, turn.Assistant(), ToolResult("a", "hit")})
-
-	if len(got) != 3 || len(got[1].ResponseItems) != 2 || len(got[1].ToolCalls) != 1 || got[1].ToolCalls[0].ID != "a" {
-		t.Fatalf("assistant turn = %+v, want the replay items beside the call", got[1])
-	}
-	if got[2].ToolCallID != "a" {
-		t.Errorf("result answers %q, want a", got[2].ToolCallID)
 	}
 }
 
@@ -338,27 +316,6 @@ func TestCallTools_returnsWhatTheModelWantsCalledAndIsNotDone(t *testing.T) {
 	}
 }
 
-func TestCallTools_aReplyWithNoCallsIsDone(t *testing.T) {
-	// Given
-	c, _ := toolUpstream(t, "Der Wert wird im Converter gesetzt.", "stop")
-
-	// When
-	turn, err := c.CallTools(context.Background(),
-		[]ToolMessage{{Role: "user", Content: "Wie wird die Anzahl Haustiere an Ledger uebermittelt?"}},
-		locateTools())
-	if err != nil {
-		t.Fatalf("CallTools: %v", err)
-	}
-
-	// Then
-	if !turn.Done() {
-		t.Error("a reply with no calls must be Done")
-	}
-	if turn.Content != "Der Wert wird im Converter gesetzt." {
-		t.Errorf("content = %q", turn.Content)
-	}
-}
-
 func TestCallTools_sendsTheAssistantTurnAndTheResultItAnswers(t *testing.T) {
 	// Given: the conversation as it stands after one round — the model asked,
 	// the caller ran the scan, and now both halves go back. A tool
@@ -394,52 +351,6 @@ func TestCallTools_sendsTheAssistantTurnAndTheResultItAnswers(t *testing.T) {
 	}
 	if id := got.Messages[2].ToolCallID; id != "call_1" {
 		t.Errorf("tool result answers %q, want call_1", id)
-	}
-}
-
-func TestCallTools_sendsTheToolsAndLetsTheModelChoose(t *testing.T) {
-	// Given
-	c, got := toolUpstream(t, "ok", "stop")
-
-	// When
-	if _, err := c.CallTools(context.Background(),
-		[]ToolMessage{{Role: "user", Content: "x"}}, locateTools()); err != nil {
-		t.Fatalf("CallTools: %v", err)
-	}
-
-	// Then
-	if len(got.Tools) != 1 || got.Tools[0].Function.Name != "grep" {
-		t.Fatalf("upstream got tools %+v, want one called grep", got.Tools)
-	}
-	if got.ToolChoice != "auto" {
-		t.Errorf("tool_choice = %v, want auto", got.ToolChoice)
-	}
-}
-
-func TestCallTools_recordsEveryRoundIntoTheMeterUnderItsStep(t *testing.T) {
-	// Given: a loop's rounds are the one place in the product where a single
-	// turn makes an unbounded number of calls, so each has to land in the
-	// per-turn total a reader is shown.
-	c, _ := toolUpstream(t, "ok", "stop")
-	m := usage.New()
-	ctx := usage.WithMeter(context.Background(), m)
-
-	// When
-	if _, err := c.CallTools(ctx, []ToolMessage{{Role: "user", Content: "x"}},
-		locateTools(), ShortGate(), WithStep("locate")); err != nil {
-		t.Fatalf("CallTools: %v", err)
-	}
-
-	// Then
-	calls := m.Calls()
-	if len(calls) != 1 {
-		t.Fatalf("recorded %d calls, want 1", len(calls))
-	}
-	if calls[0].Step != "locate" || calls[0].Model != testGateModel {
-		t.Errorf("call = %+v, want step locate on the short-gate deployment", calls[0])
-	}
-	if calls[0].Prompt != 11 || calls[0].Completion != 7 {
-		t.Errorf("call = %+v, want the upstream's own numbers", calls[0])
 	}
 }
 

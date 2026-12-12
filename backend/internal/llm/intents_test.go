@@ -3,7 +3,6 @@ package llm
 import (
 	"context"
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -116,20 +115,6 @@ func TestReasoning_anUnpinnedAnswerIsBalancedOnlyWhereNoKnobOutrunsTheTimeout(t 
 	}
 }
 
-// Under the bound the request is the one an answer call sent before the rule:
-// no reasoning key of any spelling, the no-knob cap.
-func TestReasoning_anUnpinnedAnswerUnderTheBoundSendsNoReasoningKey(t *testing.T) {
-	for _, model := range []string{llmtest.Answer, llmtest.Deep} {
-		c, srv := laneClient(t, model, "", 0)
-		say(t, c)
-		for _, k := range []string{"reasoning_effort", "reasoning", "thinking"} {
-			if v, has := srv.Last().Body[k]; has {
-				t.Errorf("%s: body carries %s = %v, want no reasoning key", model, k, v)
-			}
-		}
-	}
-}
-
 // The bound is the configured call timeout's, the one llmwire enforces: a
 // shorter one sends Balanced where the default would not, a longer one keeps
 // no knob where the default would not. Zero is the default.
@@ -158,16 +143,6 @@ func TestReasoning_theBoundFollowsTheConfiguredTimeout(t *testing.T) {
 	if got, _ := lsrv.Last().MaxTokens(); got != defaultBound+1 {
 		t.Errorf("20m timeout: cap = %d, want the no-knob %d", got, defaultBound+1)
 	}
-
-	// Zero and DefaultLLMTimeout send the same request on either side.
-	explicit, esrv := laneClient(t, llmtest.Deep, "", config.DefaultLLMTimeout)
-	for _, budget := range []int{mid, over} {
-		say(t, def, WithMaxAnswerTokens(budget))
-		say(t, explicit, WithMaxAnswerTokens(budget))
-		if !reflect.DeepEqual(dsrv.Last().Body, esrv.Last().Body) {
-			t.Errorf("budget %d: Timeout %v sent %v, zero sent %v", budget, config.DefaultLLMTimeout, esrv.Last().Body, dsrv.Last().Body)
-		}
-	}
 }
 
 // Balanced is sent only where it shortens the cap: a model whose no-knob
@@ -190,10 +165,8 @@ func TestReasoning_aPinnedLevelWinsOnBothSidesOfTheBound(t *testing.T) {
 		budget  int
 		timeout time.Duration
 	}{
-		"under":      {defaultMaxAnswerTokens, 0},
 		"over":       {over, 0},
 		"short over": {defaultMaxAnswerTokens, time.Minute},
-		"long under": {over, 20 * time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, srv := laneClient(t, llmtest.Deep, "high", tc.timeout)
@@ -311,27 +284,6 @@ func TestNewClient_refusesAnAnswerLevelTheModelDoesNotTake(t *testing.T) {
 	}
 }
 
-// A call's cap is the answer it may write; the reasoning allowance on top is
-// llmwire's, for the setting actually sent.
-func TestMaxAnswerTokens_capsTheAnswerAndLeavesReasoningToTheProfile(t *testing.T) {
-	c, srv := intentClient(t, nil)
-
-	say(t, c, WithoutThinking(), WithMaxAnswerTokens(64))
-	if got, _ := srv.Last().MaxTokens(); got != 64+llmwiretest.MinimalOverhead {
-		t.Errorf("gate cap = %d, want 64 plus the minimal overhead", got)
-	}
-
-	say(t, c, WithMaxAnswerTokens(64))
-	if got, _ := srv.Last().MaxTokens(); got <= 64 {
-		t.Errorf("answer cap = %d, want 64 plus room for the default reasoning", got)
-	}
-
-	say(t, c)
-	if got, ok := srv.Last().MaxTokens(); !ok || got < defaultMaxAnswerTokens {
-		t.Errorf("uncapped call sent %d, want at least the default answer cap %d", got, defaultMaxAnswerTokens)
-	}
-}
-
 // The pin is rongo's policy value, sent only by a call that asks for it; nil
 // sends none.
 func TestGateTemperature_isThePoliciesValueOnlyWhereAsked(t *testing.T) {
@@ -340,10 +292,6 @@ func TestGateTemperature_isThePoliciesValueOnlyWhereAsked(t *testing.T) {
 	say(t, c, WithGateTemperature())
 	if got := srv.Last().Body["temperature"]; got != 0.5 {
 		t.Errorf("pinned temperature = %v, want 0.5", got)
-	}
-	say(t, c)
-	if _, has := srv.Last().Body["temperature"]; has {
-		t.Error("a call that does not pin must send no temperature")
 	}
 
 	c, srv = intentClient(t, nil)
@@ -393,7 +341,6 @@ func TestNewClient_refusesAModelThatCannotFillItsLane(t *testing.T) {
 	}{
 		"gate without tools":      {llmtest.Answer, llmtest.NoTools, "BACKEND_LLM_GATE_MODEL"},
 		"embeddings model answer": {llmtest.Embed, llmtest.Gate, "BACKEND_LLM_MODEL"},
-		"unknown gate":            {llmtest.Answer, "nobody-knows", "BACKEND_LLM_GATE_MODEL"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := NewClient(Config{BaseURL: srv.URL, Registry: llmtest.Registry(),

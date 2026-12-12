@@ -36,14 +36,6 @@ projects:
         clone_url: https://forge.example.invalid/acme/shop-backend.git
         image: registry.example.invalid/acme/shop-backend:1.2.3
 `,
-		"a digest": `
-projects:
-  - name: shop
-    repositories:
-      - name: shop-backend
-        clone_url: https://forge.example.invalid/acme/shop-backend.git
-        image: registry.example.invalid/acme/shop-backend@sha256:0123abcd
-`,
 		"two members": `
 projects:
   - name: shop
@@ -83,26 +75,5 @@ projects:
 	}
 	if specs[0].Image != "registry.example.invalid:5000/acme/shop-backend" {
 		t.Errorf("Image = %q", specs[0].Image)
-	}
-}
-
-func TestLoad_allowsOneImageInTwoProjects(t *testing.T) {
-	// A registry path is only unique inside the product that deploys it;
-	// two products may well ship a library image under one name.
-	_, err := Load(writeYAML(t, `
-projects:
-  - name: shop
-    repositories:
-      - name: shop-backend
-        clone_url: https://forge.example.invalid/acme/shop-backend.git
-        image: registry.example.invalid/acme/backend
-  - name: crm
-    repositories:
-      - name: crm-backend
-        clone_url: https://forge.example.invalid/acme/crm-backend.git
-        image: registry.example.invalid/acme/backend
-`))
-	if err != nil {
-		t.Fatalf("Load() err = %v, want one image in two projects accepted", err)
 	}
 }

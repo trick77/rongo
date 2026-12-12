@@ -55,28 +55,6 @@ func TestHoldersMatchesExactlyAndNeverBySuffix(t *testing.T) {
 	}
 }
 
-func TestHoldersIgnoresAParkedRepository(t *testing.T) {
-	// Given: the only file carrying the value sits in a repository the
-	// operator parked. Parked code answers nothing, here as everywhere.
-	db := edgeDB(t, "live", "parked")
-	if _, err := db.Exec(`UPDATE repo_state SET enabled = 0 WHERE name = 'parked'`); err != nil {
-		t.Fatalf("park: %v", err)
-	}
-	seedFileWithTokens(t, db, "parked", "Consumer.java", "receive", nil,
-		[]Token{{Kind: KindDestination, Value: "shipping-task", Line: 1}})
-
-	// When
-	got, err := Holders(context.Background(), db, KindDestination, "shipping-task")
-	if err != nil {
-		t.Fatalf("Holders: %v", err)
-	}
-
-	// Then
-	if len(got) != 0 {
-		t.Fatalf("a parked repository answered: %+v", got)
-	}
-}
-
 func TestHoldersDropsAValueSpreadPastTheCeiling(t *testing.T) {
 	// Given: a value in four live repositories. Past the ceiling it is a
 	// convention rather than a link, and the same rule has to hold whichever

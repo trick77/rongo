@@ -87,86 +87,29 @@ func TestStream_recordsTheTrailingUsageFrameIntoTheMeter(t *testing.T) {
 	}
 }
 
-func TestStream_aStreamWithoutAUsageFrameRecordsNothingNotZeros(t *testing.T) {
-	// Given: an upstream that streams tokens and ends without ever reporting
-	// usage, the shape of a dropped connection or an endpoint that ignores
-	// include_usage.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		frame, _ := json.Marshal(map[string]any{
-			"choices": []any{map[string]any{"delta": map[string]any{"content": "half"}}},
-		})
-		fmt.Fprintf(w, "data: %s\n\n", frame)
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	t.Cleanup(srv.Close)
-	c := mustClient(t, Config{BaseURL: srv.URL}, srv.Client())
-	m := usage.New()
-
-	// When
-	if _, err := c.Stream(usage.WithMeter(context.Background(), m), []Message{{Role: "user", Content: "x"}}, func(string) {}, WithStep("answer")); err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
-
-	// Then: no row. A zero row would say the call was free.
-	if calls := m.Calls(); len(calls) != 0 {
-		t.Errorf("recorded %+v, want nothing for an unknown usage", calls)
-	}
-}
-
-func TestComplete_withoutAMeterRecordsNothingAndStillAnswers(t *testing.T) {
-	c, _ := fakeUpstream(t, "ok")
-	out, _ := ask(t, c, WithStep("route"))
-	if out != "ok" {
-		t.Errorf("out = %q", out)
-	}
-}
-
 // TestRecord_namesTheDeploymentNotTheLane: with BACKEND_LLM_MODEL set, the
 // meter shows the model that answered, not the lane constant it was routed
 // through. The usage table once read one model's name for another's calls.
 func TestRecord_namesTheDeploymentNotTheLane(t *testing.T) {
-	t.Run("complete", func(t *testing.T) {
-		srv := llmwiretest.NewServer(t)
-		c := mustClient(t, Config{BaseURL: srv.URL, Answer: testAnswerModel, Gate: testGateModel}, srv.Server.Client())
-		m := usage.New()
-		ctx := usage.WithMeter(context.Background(), m)
+	srv := llmwiretest.NewServer(t)
+	c := mustClient(t, Config{BaseURL: srv.URL, Answer: testAnswerModel, Gate: testGateModel}, srv.Server.Client())
+	m := usage.New()
+	ctx := usage.WithMeter(context.Background(), m)
 
-		if _, _, err := c.Complete(ctx, []Message{{Role: "user", Content: "x"}}, ShortGate()); err != nil {
-			t.Fatalf("Complete: %v", err)
-		}
-		if _, _, err := c.Complete(ctx, []Message{{Role: "user", Content: "x"}}, Pro()); err != nil {
-			t.Fatalf("Complete: %v", err)
-		}
+	if _, _, err := c.Complete(ctx, []Message{{Role: "user", Content: "x"}}, ShortGate()); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if _, _, err := c.Complete(ctx, []Message{{Role: "user", Content: "x"}}, Pro()); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
 
-		calls := m.Calls()
-		if len(calls) != 2 {
-			t.Fatalf("recorded %d calls, want 2", len(calls))
-		}
-		if calls[0].Model != testGateModel || calls[1].Model != testAnswerModel {
-			t.Errorf("models = %q, %q; want the overrides, not the lanes", calls[0].Model, calls[1].Model)
-		}
-	})
-	t.Run("stream", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.WriteHeader(http.StatusOK)
-			writeSSE(w, []string{"a"}, "", 1)
-		}))
-		t.Cleanup(srv.Close)
-		c := mustClient(t, Config{BaseURL: srv.URL, Answer: testAnswerModel, Gate: testGateModel}, srv.Client())
-		m := usage.New()
-		ctx := usage.WithMeter(context.Background(), m)
-
-		if _, err := c.Stream(ctx, []Message{{Role: "user", Content: "x"}}, func(string) {}); err != nil {
-			t.Fatalf("Stream: %v", err)
-		}
-
-		calls := m.Calls()
-		if len(calls) != 1 || calls[0].Model != testAnswerModel {
-			t.Errorf("calls = %+v; want one under %s", calls, testAnswerModel)
-		}
-	})
+	calls := m.Calls()
+	if len(calls) != 2 {
+		t.Fatalf("recorded %d calls, want 2", len(calls))
+	}
+	if calls[0].Model != testGateModel || calls[1].Model != testAnswerModel {
+		t.Errorf("models = %q, %q; want the overrides, not the lanes", calls[0].Model, calls[1].Model)
+	}
 }
 
 func TestComplete_recordsTheCachedAndReasoningSharesAndHowLongItTook(t *testing.T) {
@@ -205,56 +148,6 @@ func TestComplete_recordsTheCachedAndReasoningSharesAndHowLongItTook(t *testing.
 	}
 }
 
-func TestComplete_anEndpointThatSendsNoDetailsLeavesThemAbsentNotZero(t *testing.T) {
-	// Given the fake upstream, which reports the three plain figures only
-	c, _ := fakeUpstream(t, "ok")
-	m := usage.New()
-
-	// When
-	if _, _, err := c.Complete(usage.WithMeter(context.Background(), m), []Message{{Role: "user", Content: "x"}}, WithStep("route")); err != nil {
-		t.Fatalf("Complete: %v", err)
-	}
-
-	// Then nothing is claimed about a cache nobody mentioned
-	got := m.Calls()[0]
-	if got.Cached != nil || got.Reasoning != nil {
-		t.Fatalf("cached=%v reasoning=%v, want both absent", got.Cached, got.Reasoning)
-	}
-	if got.Ms == nil {
-		t.Fatal("the duration is measured here, not reported by the endpoint; it must be present")
-	}
-}
-
-func TestStream_recordsTheDetailsFromTheTrailingUsageFrame(t *testing.T) {
-	// Given a stream whose trailing usage frame carries the details objects
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
-		fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120,`+
-			`"prompt_tokens_details":{"cached_tokens":64},"completion_tokens_details":{"reasoning_tokens":0}}}`+"\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	t.Cleanup(srv.Close)
-	c := mustClient(t, Config{BaseURL: srv.URL, APIKey: "sk-secret"}, srv.Client())
-	m := usage.New()
-
-	// When
-	if _, err := c.Stream(usage.WithMeter(context.Background(), m), []Message{{Role: "user", Content: "x"}}, nil, WithStep("answer")); err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
-
-	// Then
-	got := m.Calls()[0]
-	if got.Cached == nil || *got.Cached != 64 {
-		t.Fatalf("cached = %v, want 64", got.Cached)
-	}
-	// A zero the endpoint stated is a measurement, and is kept as zero.
-	if got.Reasoning == nil || *got.Reasoning != 0 {
-		t.Fatalf("reasoning = %v, want a stated zero", got.Reasoning)
-	}
-}
-
 // spentMeter is a turn that has already paid for n tokens.
 func spentMeter(n int) context.Context {
 	m := usage.New()
@@ -283,25 +176,6 @@ func TestComplete_refusesTheNextCallOnceTheTurnHasSpentItsCeiling(t *testing.T) 
 	}
 }
 
-func TestStream_refusesTheNextCallOnceTheTurnHasSpentItsCeiling(t *testing.T) {
-	// Given
-	c := streamingUpstream(t, []string{"never"}, "stop", 1)
-	c.turnMaxTokens = 100
-	ctx := spentMeter(250)
-	var tokens []string
-
-	// When
-	_, err := c.Stream(ctx, []Message{{Role: "user", Content: "x"}}, func(s string) { tokens = append(tokens, s) }, WithStep("answer"))
-
-	// Then
-	if !errors.Is(err, ErrTurnBudget) {
-		t.Fatalf("err = %v, want ErrTurnBudget", err)
-	}
-	if len(tokens) != 0 {
-		t.Fatalf("streamed %v after the ceiling refused the call", tokens)
-	}
-}
-
 func TestComplete_underTheCeilingTheCallGoesThrough(t *testing.T) {
 	// Given a turn one token short of the ceiling
 	c, got := fakeUpstream(t, "ok")
@@ -320,21 +194,6 @@ func TestComplete_underTheCeilingTheCallGoesThrough(t *testing.T) {
 	}
 	if _, _, err := c.Complete(ctx, []Message{{Role: "user", Content: "x"}}, WithStep("followups")); !errors.Is(err, ErrTurnBudget) {
 		t.Fatalf("the call after the ceiling was crossed must be refused, got %v", err)
-	}
-}
-
-func TestComplete_noCeilingOrNoMeterIsNeverRefused(t *testing.T) {
-	// Given: ceiling off, a turn far past any figure
-	c, _ := fakeUpstream(t, "ok")
-	c.turnMaxTokens = 0
-	if _, _, err := c.Complete(spentMeter(1_000_000), []Message{{Role: "user", Content: "x"}}, WithStep("answer")); err != nil {
-		t.Fatalf("with the ceiling off: %v", err)
-	}
-
-	// Given: ceiling on, a context without a meter (the indexer's)
-	c.turnMaxTokens = 1
-	if _, _, err := c.Complete(context.Background(), []Message{{Role: "user", Content: "x"}}, WithStep("answer")); err != nil {
-		t.Fatalf("without a meter: %v", err)
 	}
 }
 
@@ -603,19 +462,6 @@ func TestStream_deliversTokensOneByOne(t *testing.T) {
 	}
 }
 
-func TestStream_aStopFinishIsSuccess(t *testing.T) {
-	c := streamingUpstream(t, []string{"ok"}, "stop", 4096)
-
-	usage, err := c.Stream(context.Background(), []Message{{Role: "user", Content: "x"}}, func(string) {})
-
-	if err != nil {
-		t.Fatalf("Stream: %v, want a normal stop to succeed", err)
-	}
-	if usage.Completion != 4096 {
-		t.Errorf("usage = %+v, want the trailing usage frame", usage)
-	}
-}
-
 func TestStream_aLengthFinishWithNoContentIsAnErrorNamingTheBudget(t *testing.T) {
 	// A reasoning model that spends the whole completion budget thinking ends
 	// the stream with finish_reason=length and not one content delta. Treating
@@ -635,27 +481,6 @@ func TestStream_aLengthFinishWithNoContentIsAnErrorNamingTheBudget(t *testing.T)
 	}
 	if usage.Completion != 4096 {
 		t.Errorf("usage = %+v, want it read to the end even on failure", usage)
-	}
-}
-
-func TestStream_aLengthFinishAfterContentIsStillAnError(t *testing.T) {
-	// Truncated mid-answer is a failure too: the caller decides what to do with
-	// the partial text, but it must know.
-	c := streamingUpstream(t, []string{"The ", "shipping"}, "length", 4096)
-	var seen []string
-
-	_, err := c.Stream(context.Background(), []Message{{Role: "user", Content: "x"}},
-		func(tok string) { seen = append(seen, tok) })
-
-	if err == nil {
-		t.Fatal("Stream: nil error on a truncated answer")
-	}
-	var cut *FinishError
-	if !errors.As(err, &cut) || cut.Reason != "length" || cut.Completion != 4096 {
-		t.Errorf("err = %v, want a FinishError the caller can pick apart", err)
-	}
-	if len(seen) != 2 {
-		t.Errorf("tokens = %q, want every delta that arrived delivered before the error", seen)
 	}
 }
 

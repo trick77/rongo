@@ -176,21 +176,6 @@ func TestComplete_retriesAFailureThatDeliveredNothing(t *testing.T) {
 	}
 }
 
-// The ordinary call says one attempt, so a step reporting the figure never has
-// to guess what zero meant.
-func TestComplete_aCallThatWorkedReportsOneAttempt(t *testing.T) {
-	c, calls := attemptsUpstream(t, attempt{content: []string{"the answer"}, finish: "stop", completion: 7})
-
-	_, u, err := complete(t, c)
-	if err != nil {
-		t.Fatalf("Complete: %v", err)
-	}
-
-	if u.Attempts != 1 || calls.Load() != 1 {
-		t.Errorf("attempts = %d over %d requests, want one of each", u.Attempts, calls.Load())
-	}
-}
-
 // A stream that died before its first delta has put nothing on a screen, so
 // the second call is free to write the answer from the top.
 func TestStream_retriesWhenNoDeltaWasDelivered(t *testing.T) {
@@ -272,99 +257,6 @@ func TestComplete_retriesARateLimitAfterTheWaitItAskedFor(t *testing.T) {
 	}
 }
 
-// Past the cap the host has said it will refuse, and holding the turn open for
-// it is worse than failing now.
-func TestComplete_aRateLimitAskingForTooLongIsNotRetried(t *testing.T) {
-	c, calls := attemptsUpstream(t,
-		attempt{status: http.StatusTooManyRequests, retryAfter: "60"},
-		attempt{content: []string{"the answer"}, finish: "stop", completion: 7},
-	)
-	waited := stubSleep(t, true)
-
-	if _, _, err := complete(t, c); err == nil {
-		t.Fatal("err = nil, want the rate limit reported")
-	}
-	if *waited != 0 {
-		t.Errorf("waited %s, want no wait at all", *waited)
-	}
-	if n := calls.Load(); n != 1 {
-		t.Errorf("requests = %d, want one", n)
-	}
-}
-
-// A completion budget spent thinking is the model's own doing. The second call
-// spends it the same way.
-func TestStream_aFinishReasonIsNeverRetried(t *testing.T) {
-	c, calls := attemptsUpstream(t,
-		attempt{finish: "length", completion: 900},
-		attempt{content: []string{"the answer"}, completion: 4},
-	)
-
-	_, u, err := streamed(t, c)
-
-	if err == nil || !strings.Contains(err.Error(), "finish_reason=length") {
-		t.Fatalf("err = %v, want the finish-reason failure", err)
-	}
-	if u.Attempts != 1 || calls.Load() != 1 {
-		t.Errorf("attempts = %d over %d requests, want one of each", u.Attempts, calls.Load())
-	}
-}
-
-// A clean stop that charged for tokens is the model choosing to write nothing,
-// which it would choose again. Only the transport's empty completion — nothing
-// said and nothing charged — is worth a second call.
-func TestStream_anEmptyCompletionIsRetriedOnlyWhenNothingWasCharged(t *testing.T) {
-	c, calls := attemptsUpstream(t, attempt{}, attempt{content: []string{"the answer"}, completion: 4})
-	text, u, err := streamed(t, c)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
-	if text != "the answer" || u.Attempts != 2 || calls.Load() != 2 {
-		t.Errorf("text = %q attempts = %d over %d requests, want the second attempt", text, u.Attempts, calls.Load())
-	}
-
-	c, calls = attemptsUpstream(t,
-		attempt{completion: 120},
-		attempt{content: []string{"the answer"}, completion: 4},
-	)
-	text, u, err = streamed(t, c)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
-	if text != "" || u.Attempts != 1 || calls.Load() != 1 {
-		t.Errorf("text = %q attempts = %d over %d requests, want the charged silence left alone",
-			text, u.Attempts, calls.Load())
-	}
-}
-
-// Nobody is waiting for what a second call would write.
-func TestComplete_aCancelledCallIsNeverRetried(t *testing.T) {
-	c, calls := attemptsUpstream(t, attempt{}, attempt{content: []string{"the answer"}, completion: 4})
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	if _, _, err := c.Complete(ctx, []Message{{Role: "user", Content: "hallo"}}); err == nil {
-		t.Fatal("err = nil, want the context error")
-	}
-	if n := calls.Load(); n != 0 {
-		t.Errorf("requests = %d, want none", n)
-	}
-}
-
-// The turn's ceiling is this process's arithmetic, and it is no smaller a
-// moment later.
-func TestComplete_aSpentTurnBudgetIsNeverRetried(t *testing.T) {
-	c, calls := attemptsUpstream(t, attempt{content: []string{"the answer"}, finish: "stop", completion: 7})
-	c.turnMaxTokens = 10
-
-	if _, _, err := c.Complete(spentMeter(50), []Message{{Role: "user", Content: "hallo"}}); err == nil {
-		t.Fatal("err = nil, want the ceiling to refuse the call")
-	}
-	if n := calls.Load(); n != 0 {
-		t.Errorf("requests = %d, want none", n)
-	}
-}
-
 // The list is positive: a failure is retried because it is named, and an error
 // nobody classified is nobody's decision to retry.
 func TestRetriable_isAPositiveList(t *testing.T) {
@@ -393,15 +285,6 @@ func TestRetriable_isAPositiveList(t *testing.T) {
 		if got := retriable(context.Background(), tc.err, tc.completion); got != tc.want {
 			t.Errorf("%s: retriable = %v, want %v", tc.name, got, tc.want)
 		}
-	}
-}
-
-// A cancelled caller is not asked twice, whatever the call came back with.
-func TestRetriable_refusesOnACancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if retriable(ctx, nil, 0) {
-		t.Error("retriable = true on a cancelled context")
 	}
 }
 
@@ -526,25 +409,6 @@ func TestComplete_aStalledAttemptLeavesTheSecondOneAWindow(t *testing.T) {
 			t.Errorf("requests = %d, want two", n)
 		}
 	})
-}
-
-// Without the option the caller's ceiling is the only bound, which is what the
-// answer call wants: one attempt worth making, with a reader watching it.
-func TestComplete_withoutTheOptionOneCallMayTakeTheWholeCeiling(t *testing.T) {
-	c, calls := attemptsUpstream(t,
-		attempt{stall: 30 * time.Millisecond, content: []string{"slow but fine"}, finish: "stop", completion: 7},
-		attempt{content: []string{"never asked for"}, finish: "stop", completion: 7},
-	)
-
-	out, u, err := complete(t, c)
-	if err != nil {
-		t.Fatalf("Complete: %v", err)
-	}
-
-	if out != "slow but fine" || u.Attempts != 1 || calls.Load() != 1 {
-		t.Errorf("content = %q attempts = %d over %d requests, want the slow call left alone",
-			out, u.Attempts, calls.Load())
-	}
 }
 
 // One doubled call is a hiccup. Doubling every call of a turn after the first

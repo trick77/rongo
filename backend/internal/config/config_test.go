@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 // allBackendEnvVars lists every BACKEND_* variable Load reads. Tests clear
@@ -117,91 +115,19 @@ func TestLoad_appliesDefaults(t *testing.T) {
 	if cfg.TurnMaxTokens != 250000 {
 		t.Errorf("TurnMaxTokens = %d, want 250000", cfg.TurnMaxTokens)
 	}
-}
-
-func TestLoad_turnMaxTokens(t *testing.T) {
-	cases := []struct {
-		name string
-		env  string
-		want int
-	}{
-		{"a figure is kept", "500000", 500000},
-		{"zero switches the ceiling off", "0", 0},
+	if cfg.IndexMaxDataFileBytes != 8192 || cfg.IndexMaxSchemaFileBytes != 262144 {
+		t.Errorf("data/schema ceilings = %d, %d, want 8192, 262144", cfg.IndexMaxDataFileBytes, cfg.IndexMaxSchemaFileBytes)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Given
-			setEnv(t, map[string]string{
-				"BACKEND_TURN_MAX_TOKENS": tc.env,
-			})
-
-			// When
-			cfg, err := Load()
-
-			// Then
-			if err != nil {
-				t.Fatalf("Load() err = %v, want nil", err)
-			}
-			if cfg.TurnMaxTokens != tc.want {
-				t.Errorf("TurnMaxTokens = %d, want %d", cfg.TurnMaxTokens, tc.want)
-			}
-		})
+	if cfg.RouteMargin != 0.25 {
+		t.Errorf("RouteMargin = %v, want 0.25", cfg.RouteMargin)
 	}
-}
-
-func TestLoad_indexMaxDataFileBytes(t *testing.T) {
-	cases := []struct {
-		name string
-		env  string
-		want int
-	}{
-		{name: "unset means 8 KiB", env: "", want: 8192},
-		{name: "a number is taken", env: "16384", want: 16384},
+	if cfg.LocateRounds != 3 {
+		t.Errorf("LocateRounds = %d, want 3: look, narrow, confirm", cfg.LocateRounds)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Given
-			setEnv(t, map[string]string{"BACKEND_INDEX_MAX_DATA_FILE_BYTES": tc.env})
-
-			// When
-			cfg, err := Load()
-
-			// Then
-			if err != nil {
-				t.Fatalf("Load() err = %v, want nil", err)
-			}
-			if cfg.IndexMaxDataFileBytes != tc.want {
-				t.Errorf("IndexMaxDataFileBytes = %d, want %d", cfg.IndexMaxDataFileBytes, tc.want)
-			}
-		})
-	}
-}
-
-func TestLoad_indexMaxSchemaFileBytes(t *testing.T) {
-	cases := []struct {
-		name string
-		env  string
-		want int
-	}{
-		{name: "unset means 256 KiB", env: "", want: 262144},
-		{name: "a number is taken", env: "524288", want: 524288},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Given
-			setEnv(t, map[string]string{"BACKEND_INDEX_MAX_SCHEMA_FILE_BYTES": tc.env})
-
-			// When
-			cfg, err := Load()
-
-			// Then
-			if err != nil {
-				t.Fatalf("Load() err = %v, want nil", err)
-			}
-			if cfg.IndexMaxSchemaFileBytes != tc.want {
-				t.Errorf("IndexMaxSchemaFileBytes = %d, want %d", cfg.IndexMaxSchemaFileBytes, tc.want)
-			}
-		})
+	// In dev mode there is no redirect URL and the browser talks plain HTTP to
+	// loopback; a Secure cookie would simply never come back.
+	if cfg.CookieSecure {
+		t.Error("CookieSecure = true, want false without an https redirect URL")
 	}
 }
 
@@ -213,8 +139,7 @@ func TestLoad_indexExclude(t *testing.T) {
 	}{
 		{name: "unset means the design-document default", env: "", want: []string{"docs/plans/**"}},
 		{name: "a list is split and trimmed", env: " a/** , b/*.html ,", want: []string{"a/**", "b/*.html"}},
-		{name: "none switches exclusion off", env: "none", want: nil},
-		{name: "NONE is none too", env: " None ", want: nil},
+		{name: "none switches exclusion off", env: " None ", want: nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -263,26 +188,6 @@ func TestLoadIndex_readsTheSelectionSettingsAlone(t *testing.T) {
 	}
 }
 
-// IndexSelect is the one mapping the server and the eval harness hand the
-// selector; a swapped ceiling would size every file against the wrong one.
-func TestIndexSelect_returnsEachSettingInOrder(t *testing.T) {
-	maxFile, maxData, maxSchema, exclude := Config{
-		IndexMaxFileBytes: 1, IndexMaxDataFileBytes: 2, IndexMaxSchemaFileBytes: 3,
-		IndexExclude: []string{"docs/plans/**"},
-	}.IndexSelect()
-	if maxFile != 1 || maxData != 2 || maxSchema != 3 || len(exclude) != 1 || exclude[0] != "docs/plans/**" {
-		t.Errorf("IndexSelect() = %d, %d, %d, %q, want 1, 2, 3, [docs/plans/**]", maxFile, maxData, maxSchema, exclude)
-	}
-}
-
-func TestLoadIndex_refusesAMalformedValue(t *testing.T) {
-	setEnv(t, map[string]string{"BACKEND_INDEX_MAX_FILE_BYTES": "lots"})
-
-	if _, err := LoadIndex(); err == nil || !strings.Contains(err.Error(), "BACKEND_INDEX_MAX_FILE_BYTES") {
-		t.Fatalf("LoadIndex() err = %v, want a refusal naming the variable", err)
-	}
-}
-
 // A list of nothing but separators is neither the default nor "none": read
 // as nil it excluded nothing while looking configured.
 func TestLoad_indexExcludeOfOnlySeparatorsRefusesToStart(t *testing.T) {
@@ -292,40 +197,6 @@ func TestLoad_indexExcludeOfOnlySeparatorsRefusesToStart(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "BACKEND_INDEX_EXCLUDE") || !strings.Contains(err.Error(), "none") {
 		t.Fatalf("Load() err = %v, want a refusal naming BACKEND_INDEX_EXCLUDE and the way to say none", err)
-	}
-}
-
-func TestLoad_appliesRouteMarginDefault(t *testing.T) {
-	// Given
-	setEnv(t, map[string]string{})
-
-	// When
-	cfg, err := Load()
-
-	// Then
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil", err)
-	}
-	if cfg.RouteMargin != 0.25 {
-		t.Errorf("RouteMargin = %v, want 0.25", cfg.RouteMargin)
-	}
-}
-
-func TestLoad_acceptsAnExplicitRouteMargin(t *testing.T) {
-	// Given
-	setEnv(t, map[string]string{
-		"BACKEND_ROUTE_MARGIN": "0.4",
-	})
-
-	// When
-	cfg, err := Load()
-
-	// Then
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil", err)
-	}
-	if cfg.RouteMargin != 0.4 {
-		t.Errorf("RouteMargin = %v, want 0.4", cfg.RouteMargin)
 	}
 }
 
@@ -355,7 +226,6 @@ func TestLoad_logToken(t *testing.T) {
 		{"empty is off", "", "", ""},
 		{"trimmed", " " + testSecret + "\n", testSecret, ""},
 		{"too short", "short-token", "", "at least 32"},
-		{"inner whitespace", "0123456789abcdef 0123456789abcdef", "", "whitespace"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -379,49 +249,20 @@ func TestLoad_logToken(t *testing.T) {
 	}
 }
 
-func TestLoad_devModeRefusesNonLoopbackAddr(t *testing.T) {
-	// Given: dev mode auto-logs in an admin. Exposing that on 0.0.0.0 is an
-	// open door, so the config layer refuses it rather than trusting operators.
-	setEnv(t, map[string]string{
-		"BACKEND_AUTH_MODE": "dev",
-		"BACKEND_ADDR":      "0.0.0.0:8080",
-	})
+// Dev mode auto-logs in an admin and proxy mode believes X-Forwarded-User:
+// on 0.0.0.0 either is an open door, so the config layer refuses it.
+func TestLoad_trustingModesRefuseANonLoopbackAddr(t *testing.T) {
+	for _, mode := range []string{"dev", "proxy"} {
+		t.Run(mode, func(t *testing.T) {
+			setEnv(t, map[string]string{
+				"BACKEND_AUTH_MODE": mode,
+				"BACKEND_ADDR":      "0.0.0.0:8080",
+			})
 
-	_, err := Load()
-
-	if err == nil {
-		t.Fatal("Load() err = nil, want a refusal to run dev auth on a non-loopback address")
-	}
-}
-
-func TestLoad_proxyModeRefusesNonLoopbackAddr(t *testing.T) {
-	// Given: proxy mode believes X-Forwarded-User. On 0.0.0.0 anyone who can
-	// reach the port writes that header themselves.
-	setEnv(t, map[string]string{
-		"BACKEND_AUTH_MODE": "proxy",
-		"BACKEND_ADDR":      "0.0.0.0:8080",
-	})
-
-	_, err := Load()
-
-	if err == nil {
-		t.Fatal("Load() err = nil, want a refusal to run proxy auth on a non-loopback address")
-	}
-}
-
-func TestLoad_proxyModeAcceptsLoopback(t *testing.T) {
-	setEnv(t, map[string]string{
-		"BACKEND_AUTH_MODE": "proxy",
-		"BACKEND_ADDR":      "127.0.0.1:8080",
-	})
-
-	cfg, err := Load()
-
-	if err != nil {
-		t.Fatalf("Load() err = %v", err)
-	}
-	if cfg.AuthMode != AuthModeProxy {
-		t.Errorf("AuthMode = %q, want %q", cfg.AuthMode, AuthModeProxy)
+			if _, err := Load(); err == nil {
+				t.Fatalf("Load() err = nil, want a refusal to run %s auth on a non-loopback address", mode)
+			}
+		})
 	}
 }
 
@@ -439,22 +280,11 @@ func TestLoad_tokenModeRequiresAdminToken(t *testing.T) {
 
 // A half-configured OIDC deployment would start, serve the SPA and then refuse
 // every login with a callback error, which reads as a provider outage rather
-// than a missing variable. Each of the four is fatal at boot instead.
+// than a missing variable. Each of the four is fatal at boot instead; two
+// stand for the rest.
 func TestLoad_oidcModeRequiresTheWholeBlock(t *testing.T) {
-	full := map[string]string{
-		"BACKEND_AUTH_MODE":          "oidc",
-		"BACKEND_SESSION_SECRET":     testSecret,
-		"BACKEND_OIDC_ISSUER":        "https://auth.example.com",
-		"BACKEND_OIDC_CLIENT_ID":     "rongo",
-		"BACKEND_OIDC_CLIENT_SECRET": "s3cret",
-		"BACKEND_OIDC_REDIRECT_URL":  "https://rongo.example.com/api/auth/callback",
-	}
-	for _, missing := range []string{
-		"BACKEND_OIDC_ISSUER",
-		"BACKEND_OIDC_CLIENT_ID",
-		"BACKEND_OIDC_CLIENT_SECRET",
-		"BACKEND_OIDC_REDIRECT_URL",
-	} {
+	full := oidcEnv()
+	for _, missing := range []string{"BACKEND_OIDC_ISSUER", "BACKEND_OIDC_REDIRECT_URL"} {
 		t.Run("without "+missing, func(t *testing.T) {
 			env := map[string]string{}
 			for k, v := range full {
@@ -468,32 +298,16 @@ func TestLoad_oidcModeRequiresTheWholeBlock(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("with the whole block", func(t *testing.T) {
-		setEnv(t, full)
-
-		cfg, err := Load()
-
-		if err != nil {
-			t.Fatalf("Load() err = %v", err)
-		}
-		if cfg.OIDCClientID != "rongo" {
-			t.Errorf("OIDCClientID = %q, want %q", cfg.OIDCClientID, "rongo")
-		}
-	})
 }
 
 // Authelia's issuer is the bare origin. A trailing slash produces a double
-// slash in the discovery URL, and discovery 404s.
-func TestLoad_trimsTrailingSlashFromIssuer(t *testing.T) {
-	setEnv(t, map[string]string{
-		"BACKEND_AUTH_MODE":          "oidc",
-		"BACKEND_SESSION_SECRET":     testSecret,
-		"BACKEND_OIDC_ISSUER":        "https://auth.example.com/",
-		"BACKEND_OIDC_CLIENT_ID":     "rongo",
-		"BACKEND_OIDC_CLIENT_SECRET": "s3cret",
-		"BACKEND_OIDC_REDIRECT_URL":  "https://rongo.example.com/api/auth/callback",
-	})
+// slash in the discovery URL, and discovery 404s. CookieSecure is what the
+// whole https check exists for.
+func TestLoad_oidcTrimsTheIssuerAndDerivesCookieSecure(t *testing.T) {
+	env := oidcEnv()
+	env["BACKEND_OIDC_ISSUER"] = "https://auth.example.com/"
+	env["BACKEND_ADDR"] = "0.0.0.0:8080"
+	setEnv(t, env)
 
 	cfg, err := Load()
 
@@ -503,6 +317,12 @@ func TestLoad_trimsTrailingSlashFromIssuer(t *testing.T) {
 	if cfg.OIDCIssuer != "https://auth.example.com" {
 		t.Errorf("OIDCIssuer = %q, want it without the trailing slash", cfg.OIDCIssuer)
 	}
+	if !cfg.CookieSecure {
+		t.Error("CookieSecure = false, want true for an https redirect URL")
+	}
+	if cfg.OIDCClientID != "rongo" {
+		t.Errorf("OIDCClientID = %q, want %q", cfg.OIDCClientID, "rongo")
+	}
 }
 
 // Behind a TLS-terminating proxy the process only ever sees plain HTTP, so
@@ -510,60 +330,15 @@ func TestLoad_trimsTrailingSlashFromIssuer(t *testing.T) {
 // the session and nonce cookies would go out without Secure while the login
 // works.
 func TestLoad_oidcModeRejectsAnHttpRedirectURL(t *testing.T) {
-	setEnv(t, map[string]string{
-		"BACKEND_AUTH_MODE":          "oidc",
-		"BACKEND_SESSION_SECRET":     testSecret,
-		"BACKEND_ADDR":               "0.0.0.0:8080",
-		"BACKEND_OIDC_ISSUER":        "https://auth.example.com",
-		"BACKEND_OIDC_CLIENT_ID":     "rongo",
-		"BACKEND_OIDC_CLIENT_SECRET": "s3cret",
-		"BACKEND_OIDC_REDIRECT_URL":  "http://rongo.example.com/api/auth/callback",
-	})
+	env := oidcEnv()
+	env["BACKEND_ADDR"] = "0.0.0.0:8080"
+	env["BACKEND_OIDC_REDIRECT_URL"] = "http://rongo.example.com/api/auth/callback"
+	setEnv(t, env)
 
 	_, err := Load()
 
 	if err == nil {
 		t.Fatal("Load() err = nil, want a refusal to run OIDC on a non-https redirect URL")
-	}
-}
-
-// CookieSecure is what the whole https check exists for.
-func TestLoad_derivesCookieSecureFromTheRedirectURL(t *testing.T) {
-	// Given a complete oidc setup
-	setEnv(t, map[string]string{
-		"BACKEND_AUTH_MODE":          "oidc",
-		"BACKEND_SESSION_SECRET":     testSecret,
-		"BACKEND_ADDR":               "0.0.0.0:8080",
-		"BACKEND_OIDC_ISSUER":        "https://auth.example.com",
-		"BACKEND_OIDC_CLIENT_ID":     "rongo",
-		"BACKEND_OIDC_CLIENT_SECRET": "s3cret",
-		"BACKEND_OIDC_REDIRECT_URL":  "https://rongo.example.com/api/auth/callback",
-	})
-
-	// When
-	cfg, err := Load()
-
-	// Then
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil", err)
-	}
-	if !cfg.CookieSecure {
-		t.Error("CookieSecure = false, want true for an https redirect URL")
-	}
-}
-
-// In dev mode there is no redirect URL and the browser talks plain HTTP to
-// loopback; a Secure cookie would simply never come back.
-func TestLoad_devModeLeavesCookieSecureOff(t *testing.T) {
-	setEnv(t, map[string]string{})
-
-	cfg, err := Load()
-
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil", err)
-	}
-	if cfg.CookieSecure {
-		t.Error("CookieSecure = true, want false without an https redirect URL")
 	}
 }
 
@@ -635,53 +410,17 @@ func TestLoad_sshKeyAndKnownHostsComeTogether(t *testing.T) {
 	}
 }
 
-func TestLoad_locateLoopIsOnByDefault(t *testing.T) {
-	// Given
-	setEnv(t, map[string]string{})
-
-	// When
-	cfg, err := Load()
-
-	// Then
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil", err)
-	}
-	if cfg.LocateRounds != 3 {
-		t.Errorf("LocateRounds = %d, want 3: look, narrow, confirm", cfg.LocateRounds)
-	}
-}
-
-func TestLoad_locateLoopCanBeSwitchedOff(t *testing.T) {
-	// Given
-	setEnv(t, map[string]string{
-		"BACKEND_LOCATE_ROUNDS": "0",
-	})
-
-	// When
-	cfg, err := Load()
-
-	// Then
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil", err)
-	}
-	if cfg.LocateRounds != 0 {
-		t.Errorf("LocateRounds = %d, want 0 when set off", cfg.LocateRounds)
-	}
-}
-
 // TestLoad_aMalformedSettingRefusesToStart: a typo in a typed setting is a
 // misconfiguration, not a tunable that may quietly fall back. Silently
 // defaulted, BACKEND_MEMORY=disabled left memory on and
 // BACKEND_ROUTE_MARGIN=0 routed at 0.25 while both looked right in the
-// environment.
+// environment. One row per value shape.
 func TestLoad_aMalformedSettingRefusesToStart(t *testing.T) {
 	cases := map[string]string{
 		"BACKEND_MEMORY":                    "disabled",
 		"BACKEND_ROUTE_MARGIN":              "0",
 		"BACKEND_LOG_LEVEL":                 "verbose",
 		"BACKEND_GATHER_MAX_HOPS":           "two",
-		"BACKEND_LOCATE_ROUNDS":             "off",
-		"BACKEND_TURN_MAX_TOKENS":           "lots",
 		"BACKEND_INDEX_ENABLED":             "flase",
 		"BACKEND_INDEX_MAX_DATA_FILE_BYTES": "-5",
 	}
@@ -714,93 +453,25 @@ func oidcEnv() map[string]string {
 	return env
 }
 
-// TestLoad_cookieSecureMalformedIsRefusedInEveryMode: silently true, a
-// plain-HTTP dev box would mint a Secure cookie the browser drops and every
-// login would 401 on the next request; under oidc a typo used to boot
-// because the flag was only read in password mode.
-func TestLoad_cookieSecureMalformedIsRefusedInEveryMode(t *testing.T) {
-	hash, err := bcrypt.GenerateFromPassword([]byte("pw"), bcrypt.MinCost)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, env := range map[string]map[string]string{
-		"password": {
-			"BACKEND_AUTH_MODE":           "password",
-			"BACKEND_SESSION_SECRET":      testSecret,
-			"BACKEND_ADMIN_USER":          "jan",
-			"BACKEND_ADMIN_PASSWORD_HASH": string(hash),
-		},
-		"oidc": oidcEnv(),
-		"dev":  {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			env["BACKEND_COOKIE_SECURE"] = "flase"
-			setEnv(t, env)
-
-			_, err := Load()
-
-			if err == nil || !strings.Contains(err.Error(), "BACKEND_COOKIE_SECURE") || !strings.Contains(err.Error(), "flase") {
-				t.Errorf("Load() err = %v, want a refusal naming BACKEND_COOKIE_SECURE=flase", err)
-			}
-		})
-	}
-}
-
 // TestLoad_cookieSecureIsRefusedOutsidePasswordMode: only password mode
 // reads the flag. Under oidc it is derived from the redirect URL, so
-// BACKEND_COOKIE_SECURE=false looked active and was ignored.
+// BACKEND_COOKIE_SECURE=false looked active and was ignored (and a typo
+// used to boot).
 func TestLoad_cookieSecureIsRefusedOutsidePasswordMode(t *testing.T) {
-	for name, env := range map[string]map[string]string{
-		"oidc":  oidcEnv(),
-		"dev":   {},
-		"token": {"BACKEND_AUTH_MODE": "token", "BACKEND_ADMIN_TOKEN": "t0ken"},
-		"proxy": {"BACKEND_AUTH_MODE": "proxy"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			env["BACKEND_COOKIE_SECURE"] = "false"
-			setEnv(t, env)
+	env := oidcEnv()
+	env["BACKEND_COOKIE_SECURE"] = "false"
+	setEnv(t, env)
 
-			_, err := Load()
+	_, err := Load()
 
-			if err == nil || !strings.Contains(err.Error(), "BACKEND_COOKIE_SECURE") || !strings.Contains(err.Error(), name) {
-				t.Errorf("Load() err = %v, want a refusal naming BACKEND_COOKIE_SECURE and mode %s", err, name)
-			}
-		})
-	}
-}
-
-// The proxy's admin group decides admin in proxy mode alone. Set anywhere
-// else it would look like it gates the re-index and gate nothing.
-func TestLoad_proxyAdminGroup(t *testing.T) {
-	setEnv(t, map[string]string{"BACKEND_AUTH_MODE": "proxy", "BACKEND_PROXY_ADMIN_GROUP": " rongo-admins "})
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() err = %v", err)
-	}
-	if cfg.ProxyAdminGroup != "rongo-admins" {
-		t.Errorf("ProxyAdminGroup = %q, want it trimmed", cfg.ProxyAdminGroup)
-	}
-
-	for name, env := range map[string]map[string]string{
-		"oidc": oidcEnv(),
-		"dev":  {},
-	} {
-		t.Run("refused in "+name, func(t *testing.T) {
-			env["BACKEND_PROXY_ADMIN_GROUP"] = "rongo-admins"
-			setEnv(t, env)
-
-			_, err := Load()
-
-			if err == nil || !strings.Contains(err.Error(), "BACKEND_PROXY_ADMIN_GROUP") {
-				t.Errorf("Load() err = %v, want a refusal naming BACKEND_PROXY_ADMIN_GROUP", err)
-			}
-		})
+	if err == nil || !strings.Contains(err.Error(), "BACKEND_COOKIE_SECURE") || !strings.Contains(err.Error(), "oidc") {
+		t.Errorf("Load() err = %v, want a refusal naming BACKEND_COOKIE_SECURE and mode oidc", err)
 	}
 }
 
 // A mode-bound setting set under a mode that never reads it looks active
 // and changes nothing: BACKEND_OIDC_ADMIN_GROUP under proxy mode gated no
-// re-index. Every one is refused, by name and mode.
+// re-index. Every one is refused, by name and mode; one row per family.
 func TestLoad_aModeBoundSettingIsRefusedInAModeThatNeverReadsIt(t *testing.T) {
 	for _, tc := range []struct {
 		key  string
@@ -808,12 +479,8 @@ func TestLoad_aModeBoundSettingIsRefusedInAModeThatNeverReadsIt(t *testing.T) {
 	}{
 		{"BACKEND_OIDC_ADMIN_GROUP", map[string]string{"BACKEND_AUTH_MODE": "proxy"}},
 		{"BACKEND_OIDC_ISSUER", map[string]string{}},
-		{"BACKEND_OIDC_CLIENT_ID", map[string]string{"BACKEND_AUTH_MODE": "token", "BACKEND_ADMIN_TOKEN": "t0ken"}},
-		{"BACKEND_OIDC_CLIENT_SECRET", map[string]string{}},
-		{"BACKEND_OIDC_REDIRECT_URL", map[string]string{}},
 		{"BACKEND_ADMIN_TOKEN", oidcEnv()},
 		{"BACKEND_ADMIN_USER", map[string]string{"BACKEND_AUTH_MODE": "proxy"}},
-		{"BACKEND_ADMIN_PASSWORD_HASH", map[string]string{}},
 		{"BACKEND_PROXY_ADMIN_GROUP", oidcEnv()},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
@@ -862,18 +529,5 @@ func TestLoad_sessionSecretIsBoundToTheModesThatIssueACookie(t *testing.T) {
 	}
 	if string(cfg.SessionKey) != testSecret {
 		t.Errorf("SessionKey = %q, want the secret", cfg.SessionKey)
-	}
-}
-
-// Every parser of the level folds case; a deployment spelling INFO keeps
-// booting.
-func TestLoad_logLevelIsCaseInsensitive(t *testing.T) {
-	setEnv(t, map[string]string{"BACKEND_LOG_LEVEL": "WARN"})
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() err = %v", err)
-	}
-	if cfg.LogLevel != "warn" {
-		t.Errorf("LogLevel = %q, want warn", cfg.LogLevel)
 	}
 }

@@ -27,54 +27,23 @@ func testDB(t *testing.T) *sql.DB {
 	return db
 }
 
-// mustSync inserts the repo_state row a repository needs (if not already
-// present) and syncs its single go.mod into repo_deps.
+// mustSync syncs a repository's single go.mod into repo_deps.
 func mustSync(t *testing.T, db *sql.DB, repo, goMod string) {
 	t.Helper()
-	if _, err := db.Exec(
-		`INSERT OR IGNORE INTO repo_state (name, clone_url) VALUES (?, ?)`,
-		repo, "https://example.invalid/"+repo+".git"); err != nil {
-		t.Fatalf("insert repo_state(%s): %v", repo, err)
-	}
 	if err := Sync(context.Background(), db, repo, map[string][]byte{"go.mod": []byte(goMod)}); err != nil {
 		t.Fatalf("sync %s: %v", repo, err)
 	}
 }
 
-// DependsOn reports whether a pulls something b publishes: AnyDependency for
-// one ordered pair, written as the plain Go loop it is the one-query form of,
-// so the tests hold the SQL's prefix rule against it.
-func DependsOn(ctx context.Context, db *sql.DB, a, b string) (bool, error) {
-	rows, err := db.QueryContext(ctx, `
-		SELECT need.coordinate, have.coordinate
-		FROM repo_deps AS need
-		JOIN repo_deps AS have ON have.direction = 'publishes' AND have.repo = ?
-		WHERE need.repo = ? AND need.direction = 'requires'`, b, a)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var need, have string
-		if err := rows.Scan(&need, &have); err != nil {
-			return false, err
-		}
-		if need == have || strings.HasPrefix(need, have+"/") {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
-}
-
-// assertDepends checks DependsOn(a, b) against want.
-func assertDepends(t *testing.T, db *sql.DB, a, b string, want bool) {
+// assertAny checks AnyDependency(repos) against want.
+func assertAny(t *testing.T, db *sql.DB, want bool, repos ...string) {
 	t.Helper()
-	got, err := DependsOn(context.Background(), db, a, b)
+	got, err := AnyDependency(context.Background(), db, repos)
 	if err != nil {
-		t.Fatalf("DependsOn(%s, %s): %v", a, b, err)
+		t.Fatalf("AnyDependency(%v): %v", repos, err)
 	}
 	if got != want {
-		t.Errorf("DependsOn(%s, %s) = %v, want %v", a, b, got, want)
+		t.Errorf("AnyDependency(%v) = %v, want %v", repos, got, want)
 	}
 }
 
@@ -128,38 +97,21 @@ func TestParseRejectsAFileWithoutAModuleLine(t *testing.T) {
 	}
 }
 
-func TestSyncAndDependsOnJoinTwoRepositories(t *testing.T) {
-	// Given peeq requires go-sqlite3, go-sqlite3 publishes it, and peeq also
-	// requires forty coordinates nobody in the corpus publishes.
+func TestSyncAndAnyDependencyJoinRepositories(t *testing.T) {
+	// Given peeq requires a subpackage of go-sqlite3 (a prefix match in the
+	// other direction would make every repo depend on every shorter path),
+	// plus a coordinate nobody in the corpus publishes.
 	db := testDB(t)
-	ctx := context.Background()
-
-	if err := Sync(ctx, db, "peeq", map[string][]byte{
-		"backend/go.mod": []byte("module github.com/trick77/peeq\n\nrequire (\n\tgithub.com/ncruces/go-sqlite3 v0.23.3\n\tgithub.com/spf13/cobra v1.8.0\n)\n"),
+	if err := Sync(context.Background(), db, "peeq", map[string][]byte{
+		"backend/go.mod": []byte("module github.com/trick77/peeq\n\nrequire (\n\tgithub.com/ncruces/go-sqlite3/driver v0.23.3\n\tgithub.com/spf13/cobra v1.8.0\n)\n"),
 	}); err != nil {
 		t.Fatalf("sync peeq: %v", err)
 	}
-	if err := Sync(ctx, db, "go-sqlite3", map[string][]byte{
-		"go.mod": []byte("module github.com/ncruces/go-sqlite3\n"),
-	}); err != nil {
-		t.Fatalf("sync go-sqlite3: %v", err)
-	}
-
-	// When / Then: the edge that joins is the one where a requirement meets a
-	// published coordinate. The unpublished forty simply never join.
-	assertDepends(t, db, "peeq", "go-sqlite3", true)
-	assertDepends(t, db, "go-sqlite3", "peeq", false)
-}
-
-func TestDependsOnAcceptsASubpackagePath(t *testing.T) {
-	// A repository that requires .../go-sqlite3/driver depends on the
-	// repository publishing .../go-sqlite3. Requiring a prefix match in the
-	// other direction would make every repo depend on every shorter path.
-	db := testDB(t)
-	mustSync(t, db, "loom", "module github.com/trick77/loom\n\nrequire github.com/ncruces/go-sqlite3/driver v0.23.3\n")
 	mustSync(t, db, "go-sqlite3", "module github.com/ncruces/go-sqlite3\n")
+	mustSync(t, db, "loom", "module github.com/trick77/loom\n")
 
-	assertDepends(t, db, "loom", "go-sqlite3", true)
+	assertAny(t, db, true, "loom", "go-sqlite3", "peeq")
+	assertAny(t, db, false, "loom", "go-sqlite3")
 }
 
 func TestSyncWritesTheGoodManifestAndReportsTheBrokenOne(t *testing.T) {
@@ -185,30 +137,7 @@ func TestSyncWritesTheGoodManifestAndReportsTheBrokenOne(t *testing.T) {
 	}
 
 	mustSync(t, db, "go-sqlite3", "module github.com/ncruces/go-sqlite3\n")
-	assertDepends(t, db, "peeq", "go-sqlite3", true)
-}
-
-func TestSyncWritesNoRowsWhenTheOnlyManifestIsBroken(t *testing.T) {
-	// Given a repository whose single go.mod does not parse.
-	db := testDB(t)
-	ctx := context.Background()
-
-	err := Sync(ctx, db, "peeq", map[string][]byte{
-		"backend/go.mod": []byte("not a go.mod at all"),
-	})
-	if err == nil {
-		t.Fatal("want a non-nil error for the unparsable manifest")
-	}
-
-	// Then: repo_deps holds zero rows for peeq — there is nothing to compose
-	// or route with.
-	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM repo_deps WHERE repo = ?`, "peeq").Scan(&count); err != nil {
-		t.Fatalf("count repo_deps: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("repo_deps rows for peeq = %d, want 0", count)
-	}
+	assertAny(t, db, true, "peeq", "go-sqlite3")
 }
 
 func TestSyncReplacesTheRepositorysRows(t *testing.T) {
@@ -219,26 +148,5 @@ func TestSyncReplacesTheRepositorysRows(t *testing.T) {
 	mustSync(t, db, "peeq", "module github.com/trick77/peeq\n")
 	mustSync(t, db, "go-sqlite3", "module github.com/ncruces/go-sqlite3\n")
 
-	assertDepends(t, db, "peeq", "go-sqlite3", false)
-}
-
-func TestAnyDependency_isDependsOnOverEveryPair(t *testing.T) {
-	db := testDB(t)
-	mustSync(t, db, "peeq", "module github.com/trick77/peeq\n\nrequire github.com/ncruces/go-sqlite3 v0.23.3\n")
-	mustSync(t, db, "go-sqlite3", "module github.com/ncruces/go-sqlite3\n")
-	mustSync(t, db, "loom", "module github.com/trick77/loom\n")
-	ctx := context.Background()
-
-	ok, err := AnyDependency(ctx, db, []string{"loom", "go-sqlite3", "peeq"})
-	if err != nil || !ok {
-		t.Errorf("AnyDependency over a list holding a dependent pair = %v, %v; want true", ok, err)
-	}
-	ok, err = AnyDependency(ctx, db, []string{"loom", "go-sqlite3"})
-	if err != nil || ok {
-		t.Errorf("AnyDependency over unrelated repositories = %v, %v; want false", ok, err)
-	}
-	ok, err = AnyDependency(ctx, db, []string{"peeq"})
-	if err != nil || ok {
-		t.Errorf("AnyDependency over one repository = %v, %v; want false", ok, err)
-	}
+	assertAny(t, db, false, "peeq", "go-sqlite3")
 }

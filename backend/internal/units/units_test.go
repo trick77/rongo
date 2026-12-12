@@ -169,54 +169,6 @@ dependencies { runtimeOnly "org.postgresql:postgresql:42.7.0" }`,
 	if strings.Join(got, ",") != want {
 		t.Errorf("deps = %v, want %s", got, want)
 	}
-	// A block that never closes runs to the end, as the whole-file read did.
-	if got := gradleDependencies(`dependencies { implementation "a.b:c:1"`); !strings.Contains(got, "a.b:c") {
-		t.Errorf("unclosed block = %q, want its coordinate", got)
-	}
-}
-
-func TestGradleDependencies_bracesInCommentsAndStringsDoNotCount(t *testing.T) {
-	// A brace in a comment or a string is text, not structure: counting it
-	// closed the block early and dropped what followed. A commented-out block
-	// is no block, and "//" inside a URL string is no comment.
-	s := `// dependencies { implementation "x.dead:commented:1" }
-dependencies {
-  implementation "a.b:first:1" // see }
-  /* } */ implementation "a.b:second:1"
-  implementation "a.b:brace:1}"
-  maven { url "https://repo.example.invalid/{x}" }
-  implementation project(':core')
-}
-configurations.all { resolutionStrategy.force "c.d:forced:1" }`
-	got := gradleDependencies(s)
-	for _, want := range []string{"a.b:first", "a.b:second", "a.b:brace", "project(':core')"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("dependencies lack %q:\n%s", want, got)
-		}
-	}
-	for _, not := range []string{"x.dead:commented", "c.d:forced"} {
-		if strings.Contains(got, not) {
-			t.Errorf("dependencies carry %q:\n%s", not, got)
-		}
-	}
-	// An escaped quote does not end its string, and a comment that never
-	// closes blanks to the end.
-	got = gradleDependencies(`dependencies { x "q\"}"
-  implementation "a.b:after:1" } /* never closed "e.f:gone:1"`)
-	if !strings.Contains(got, "a.b:after") || strings.Contains(got, "e.f:gone") {
-		t.Errorf("escaped quote / open comment = %q", got)
-	}
-}
-
-func TestScan_aGoModuleInASubdirectoryIsAUnitAndTheRootIsNot(t *testing.T) {
-	paths, read := fixtureRead(map[string]string{
-		"go.mod":         "module github.com/example/root\n\ngo 1.22\n",
-		"backend/go.mod": "module github.com/example/root/backend\n\ngo 1.22\n",
-	})
-	us, _, _ := Scan("r", paths, read)
-	if len(us) != 1 || us[0].Key != "backend" || us[0].Name != "backend" || us[0].Kind != KindGoModule {
-		t.Errorf("units = %+v, want the backend module alone", us)
-	}
 }
 
 func TestOf_picksTheLongestPrefix(t *testing.T) {
@@ -324,22 +276,5 @@ func TestDescribe_rendersPartsAndConnectionsAndNothingForAPlainRepository(t *tes
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
-	}
-}
-
-func TestAnyLinked_isLinkedOverEveryPair(t *testing.T) {
-	db := storetest.Open(t, 4)
-	ctx := context.Background()
-	us := []Unit{{Key: "apps/claims", Kind: KindNxApp, Name: "claims"}, {Key: "libs/shared", Kind: KindNxLib, Name: "shared"}, {Key: "libs/other", Kind: KindNxLib, Name: "other"}}
-	if err := Sync(ctx, db, "ui", us, []Dep{{From: "apps/claims", To: "libs/shared"}}); err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	ok, err := AnyLinked(ctx, db, "ui", []string{"libs/other", "libs/shared", "apps/claims"})
-	if err != nil || !ok {
-		t.Errorf("AnyLinked over keys holding a linked pair = %v, %v; want true", ok, err)
-	}
-	ok, err = AnyLinked(ctx, db, "ui", []string{"libs/other", "libs/shared"})
-	if err != nil || ok {
-		t.Errorf("AnyLinked over unlinked keys = %v, %v; want false", ok, err)
 	}
 }

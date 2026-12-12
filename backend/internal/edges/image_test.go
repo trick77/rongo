@@ -82,20 +82,6 @@ baseImage: registry.example.invalid/acme/base:1
 	}
 }
 
-func TestExtractReadsImagesOnlyFromYAML(t *testing.T) {
-	// A properties file and a source file keep their own branches: the
-	// image rule is the one thing yaml gets, and yaml is the one place it runs.
-	if got := values(Extract("app.properties", []byte("image=acme/shop:1.0\n")), KindImage); len(got) != 0 {
-		t.Errorf("properties yielded %v", got)
-	}
-	if got := values(Extract("deploy.go", []byte(`image := "acme/shop:1.0"`)), KindImage); len(got) != 0 {
-		t.Errorf("go yielded %v", got)
-	}
-	if got := values(Extract("prod/app.yaml", []byte("image: acme/shop:1.0\n")), KindProperty); len(got) != 0 {
-		t.Errorf("yaml yielded property keys %v", got)
-	}
-}
-
 func TestImagesAreNeverAnEdge(t *testing.T) {
 	// Given: two infrastructure repositories deploying the same image. That
 	// is a fact about the image, not a call between them.

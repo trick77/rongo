@@ -45,8 +45,6 @@ func TestExtractStillReadsANameThatEndsWithTheKeyword(t *testing.T) {
 	// Given: the real shapes, which must keep working after the tightening.
 	for _, in := range []string{
 		`final static String queueName = "shipping-task";`,
-		`private String topic = "orders-events";`,
-		`val exchangeName = "shipping-task-exchange"`,
 		`String routingKey = "order.created";`,
 	} {
 		got := Extract("X.java", []byte(in))

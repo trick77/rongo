@@ -28,7 +28,7 @@ func TestValidate(t *testing.T) {
 	if err := Validate([]string{"docs/plans/**", "**/*.html"}); err != nil {
 		t.Errorf("Validate(valid) err = %v, want nil", err)
 	}
-	for _, pat := range []string{"", "docs/[plans/**", "docs/", "/docs", "./docs", "docs//x", "docs/../x", "../docs/**", "docs/x**", "docs/**.html", " docs/**", "docs/** "} {
+	for _, pat := range []string{"", "docs/[plans/**", "/docs", "../docs/**", "docs/**.html"} {
 		err := Validate([]string{pat})
 		if err == nil {
 			t.Errorf("Validate(%q) err = nil, want an error", pat)

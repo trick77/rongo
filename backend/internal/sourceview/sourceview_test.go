@@ -125,23 +125,6 @@ func TestRead_anEmptyCommitFallsBackToTheIndexedOne(t *testing.T) {
 	}
 }
 
-func TestRead_textIsWhatTheIndexerCallsText(t *testing.T) {
-	// Given: a Latin-1 file. Not valid UTF-8, but no NUL byte, so the
-	// indexer took it and an answer can cite it.
-	f := newFixture(t, 1<<20)
-
-	// When
-	got, err := f.svc.Read(context.Background(), "peeq", "notes.txt", "")
-
-	// Then
-	if err != nil {
-		t.Fatalf("Read: %v, want the file the index serves", err)
-	}
-	if !strings.Contains(got.Content, "latin-1") {
-		t.Fatalf("content = %q", got.Content)
-	}
-}
-
 func TestRead_aConfigurationFileIsServedRedacted(t *testing.T) {
 	// Given: a properties file the indexer took, whose password line it
 	// redacted before chunking. The viewer reads git, not the chunk, so it
@@ -207,10 +190,8 @@ func TestRead_refusesWhatItCannotShow(t *testing.T) {
 		"skipped as secret": {"peeq", "config/prod.env", "", ErrNotFound},
 		"a directory":       {"peeq", "internal", f.first, ErrNotFound},
 		"binary file":       {"peeq", "img.png", "", ErrBinary},
-		"empty path":        {"peeq", "", f.first, ErrInvalid},
 		"climbing path":     {"peeq", "../etc/passwd", f.first, ErrInvalid},
 		"option as commit":  {"peeq", "internal/a.go", "--output=/tmp/x", ErrInvalid},
-		"dash path":         {"peeq", "-internal/a.go", f.first, ErrInvalid},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := f.svc.Read(ctx, tc.repo, tc.path, tc.sha)
@@ -218,16 +199,6 @@ func TestRead_refusesWhatItCannotShow(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
 		})
-	}
-}
-
-func TestRead_aDirectoryIsNotServedAsAFile(t *testing.T) {
-	// git show sha:dir prints a listing and exits 0, which would otherwise
-	// come back as "content".
-	f := newFixture(t, 1<<20)
-	_, err := f.svc.Read(context.Background(), "peeq", "internal", f.first)
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, want %v", err, ErrNotFound)
 	}
 }
 

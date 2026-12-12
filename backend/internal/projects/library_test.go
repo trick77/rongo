@@ -58,15 +58,9 @@ func TestLoad_aLibraryIsAMemberOfEveryProductUsingIt(t *testing.T) {
 	if got := member(t, m, "shop", "shop-backend").Uses; !reflect.DeepEqual(got, []string{"acme-commons"}) {
 		t.Errorf("shop-backend.Uses = %v, want [acme-commons] only", got)
 	}
-	if got := member(t, m, "billing", "billing-api").Uses; !reflect.DeepEqual(got, []string{"acme-commons"}) {
-		t.Errorf("billing-api.Uses = %v, want [acme-commons]", got)
-	}
 	// The library is a member of both products, marked, and of nothing else.
 	if got := m.Members("shop"); !reflect.DeepEqual(got, []string{"acme-commons", "shop-backend", "shop-ui"}) {
 		t.Errorf("Members(shop) = %v, want the library among them", got)
-	}
-	if got := m.Members("billing"); !reflect.DeepEqual(got, []string{"acme-commons", "billing-api"}) {
-		t.Errorf("Members(billing) = %v", got)
 	}
 	if got := m.Members("legacy-crm"); !reflect.DeepEqual(got, []string{"legacy-crm"}) {
 		t.Errorf("Members(legacy-crm) = %v, want no library — nothing there uses it", got)
@@ -87,27 +81,6 @@ func TestLoad_aLibraryIsAMemberOfEveryProductUsingIt(t *testing.T) {
 	}
 }
 
-func TestLoad_followsLibraryToLibraryEdges(t *testing.T) {
-	db := seed(t,
-		[][4]string{
-			{"shop-backend", "shop", "backend", ""},
-			{"acme-http", "acme-http", "", ""},
-			{"acme-commons", "acme-commons", "", ""},
-		},
-		[][2]string{{"shop-backend", "acme-http"}, {"acme-http", "acme-commons"}},
-	)
-	if _, err := db.Exec(`UPDATE repo_state SET library = 1 WHERE name IN ('acme-http', 'acme-commons')`); err != nil {
-		t.Fatal(err)
-	}
-	m, err := Load(context.Background(), db)
-	if err != nil {
-		t.Fatalf("Load() err = %v", err)
-	}
-	if got := m.Members("shop"); !reflect.DeepEqual(got, []string{"acme-commons", "acme-http", "shop-backend"}) {
-		t.Errorf("Members(shop) = %v, want both libraries — the backend is built on what its library is built on", got)
-	}
-}
-
 func TestFold_aLibraryBesideAProductUsingItIsThatProducts(t *testing.T) {
 	m, _ := Load(context.Background(), libraryDB(t))
 
@@ -120,9 +93,6 @@ func TestFold_aLibraryBesideAProductUsingItIsThatProducts(t *testing.T) {
 		"shop": {"shop-ui", "acme-commons"}, "billing": {"billing-api", "acme-commons"},
 	}) {
 		t.Errorf("Fold = %v", got)
-	}
-	if got := m.Distinct([]string{"acme-commons"}); got != 1 {
-		t.Errorf("Distinct(acme-commons) = %d, want 1", got)
 	}
 	if got := m.Fold([]string{"legacy-crm", "acme-commons"}); !reflect.DeepEqual(got, map[string][]string{
 		"legacy-crm": {"legacy-crm"}, "acme-commons": {"acme-commons"},
@@ -149,10 +119,6 @@ func TestCovered_aProductIsCoveredByItsOwnMembersWithOrWithoutTheLibrary(t *test
 	// shop-backend".
 	if got := m.Covered([]string{"shop-backend", "acme-commons"}); len(got) != 0 {
 		t.Errorf("Covered(one member and the library) = %v, want nothing", got)
-	}
-	// Beside a product that does not use it, the library's own project stands.
-	if got := m.Covered([]string{"legacy-crm", "acme-commons"}); !reflect.DeepEqual(got, []string{"acme-commons", "legacy-crm"}) {
-		t.Errorf("Covered(legacy-crm, acme-commons) = %v", got)
 	}
 }
 

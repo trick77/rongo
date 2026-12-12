@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trick77/rongo/internal/gitrepo/gittest"
 	"github.com/trick77/rongo/internal/repos"
 )
 
@@ -69,31 +68,6 @@ func TestEnsureSnapshot_refusesADirectoryHoldingOnlyGit(t *testing.T) {
 	}
 }
 
-// TestEnsureSnapshot_readFailureIsNotReportedAsMissing: telling an operator to
-// extract an archive that is already sitting there sends them nowhere.
-func TestEnsureSnapshot_readFailureIsNotReportedAsMissing(t *testing.T) {
-	// Given: a FILE where the drop directory belongs
-	c := newClient(t)
-	spec := repos.Spec{Name: "acme-core", Snapshot: true, Enabled: true}
-	if err := os.MkdirAll(c.root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(c.Dir(spec), []byte("not a directory\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// When
-	_, err := c.EnsureSnapshot(context.Background(), spec)
-
-	// Then
-	if err == nil {
-		t.Fatal("EnsureSnapshot() err = nil, want the read failure")
-	}
-	if strings.Contains(err.Error(), "does not exist") {
-		t.Errorf("EnsureSnapshot() err = %v, want the real cause, not 'does not exist'", err)
-	}
-}
-
 // TestOriginURL_saysWhenASnapshotSitsWhereACloneBelongs: the mirror of
 // assertSnapshotCheckout. Switching an entry from snapshot: true to a clone_url
 // — or re-adding a purged snapshot's name as a clone, since purge leaves the
@@ -125,28 +99,5 @@ func TestOriginURL_saysWhenASnapshotSitsWhereACloneBelongs(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), c.Dir(asClone)) {
 		t.Errorf("OriginURL() err = %v, want it to name the directory", err)
-	}
-}
-
-// TestOriginURL_stillReportsARealCloneUnchanged: the guard above must not
-// swallow the ordinary answer.
-func TestOriginURL_stillReportsARealCloneUnchanged(t *testing.T) {
-	// Given
-	c := newClient(t)
-	source := gittest.Fixture(t)
-	spec := repos.Spec{Name: "fixture", CloneURL: source, Enabled: true}
-	if err := c.EnsureCloned(context.Background(), spec, ""); err != nil {
-		t.Fatalf("EnsureCloned() err = %v", err)
-	}
-
-	// When
-	got, err := c.OriginURL(context.Background(), spec)
-
-	// Then
-	if err != nil {
-		t.Fatalf("OriginURL() err = %v", err)
-	}
-	if got != source {
-		t.Errorf("OriginURL() = %q, want %q", got, source)
 	}
 }

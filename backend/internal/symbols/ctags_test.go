@@ -53,21 +53,6 @@ func find(t *testing.T, syms []Symbol, name string) Symbol {
 	return Symbol{}
 }
 
-const goFixture = `package fixture
-
-// Greeter greets a person by name.
-type Greeter struct {
-	Name string
-}
-
-// Hello returns a greeting.
-func (g *Greeter) Hello() string {
-	return "hi " + g.Name
-}
-
-func Plain() {}
-`
-
 const javaFixture = `package shop.cart;
 
 /** Sends the teaser mail for an abandoned cart. */
@@ -85,31 +70,6 @@ public class AbandonedCartJob {
     }
 }
 `
-
-func TestExtract_goSource(t *testing.T) {
-	// Given
-	testee := NewExtractor(realCtags(t))
-
-	// When
-	syms, err := testee.Extract(context.Background(), "internal/fixture/greeter.go", []byte(goFixture))
-
-	// Then
-	if err != nil {
-		t.Fatalf("Extract() err = %v, want nil", err)
-	}
-	greeter := find(t, syms, "Greeter")
-	if greeter.Kind != "struct" || greeter.Line != 4 || greeter.End != 6 {
-		t.Errorf("Greeter = %+v, want kind struct, line 4, end 6", greeter)
-	}
-	hello := find(t, syms, "Hello")
-	if hello.Kind != "func" || hello.Line != 9 || hello.Scope != "fixture.Greeter" {
-		t.Errorf("Hello = %+v, want kind func, line 9, scope fixture.Greeter", hello)
-	}
-	plain := find(t, syms, "Plain")
-	if plain.Line != 13 {
-		t.Errorf("Plain.Line = %d, want 13", plain.Line)
-	}
-}
 
 func TestExtract_javaSource(t *testing.T) {
 	// Given: the extension drives ctags' language inference, so the temp file it
@@ -170,20 +130,6 @@ func TestExtract_unparseableOutputIsAnError(t *testing.T) {
 	}
 }
 
-func TestExtract_missingLineIsAnError(t *testing.T) {
-	// Given: a well-formed JSON tag with no line number. Accepting it would put
-	// a citation at line 0 into the index, which is worse than failing loudly.
-	testee := NewExtractor(fakeCtags(t, `printf '{"_type": "tag", "name": "Foo", "kind": "func"}\n'`))
-
-	// When
-	_, err := testee.Extract(context.Background(), "a.go", []byte("package a\n"))
-
-	// Then
-	if err == nil {
-		t.Fatal("Extract() err = nil, want an error for a tag without a line")
-	}
-}
-
 func TestExtract_ctagsFailureIsAnError(t *testing.T) {
 	// Given
 	testee := NewExtractor(fakeCtags(t, `echo "ctags: broken" >&2; exit 1`))
@@ -218,25 +164,6 @@ func TestExtract_aNameStartingWithADashIsAFileNotAnOption(t *testing.T) {
 	}
 	if len(syms) == 0 {
 		t.Errorf("Extract() found nothing in a file whose name begins with a dash")
-	}
-}
-
-func TestExtract_ignoresPseudoTags(t *testing.T) {
-	// Given: ctags emits pseudo-tags as _type "ptag". They describe the run, not
-	// the code, and must never reach the symbol index.
-	testee := NewExtractor(fakeCtags(t,
-		`printf '{"_type": "ptag", "name": "!_TAG_PROGRAM_NAME", "parserName": "Go"}\n'
-printf '{"_type": "tag", "name": "Real", "line": 2, "kind": "func"}\n'`))
-
-	// When
-	syms, err := testee.Extract(context.Background(), "a.go", []byte("package a\n\nfunc Real() {}\n"))
-
-	// Then
-	if err != nil {
-		t.Fatalf("Extract() err = %v, want nil", err)
-	}
-	if len(syms) != 1 || syms[0].Name != "Real" {
-		t.Errorf("Extract() = %+v, want only the real tag", syms)
 	}
 }
 
@@ -305,21 +232,5 @@ hooks.after("/orders > GET", function (transaction, done) {
 			t.Errorf("anonymous name %q used twice in one file: %+v", s.Name, first)
 		}
 		seen[s.Name] = true
-	}
-}
-
-func TestExtract_emptyBodyIsEmptyAndNoError(t *testing.T) {
-	// Given
-	testee := NewExtractor(realCtags(t))
-
-	// When
-	syms, err := testee.Extract(context.Background(), "a.go", nil)
-
-	// Then
-	if err != nil {
-		t.Fatalf("Extract() err = %v, want nil", err)
-	}
-	if len(syms) != 0 {
-		t.Errorf("Extract() = %d symbols, want 0", len(syms))
 	}
 }

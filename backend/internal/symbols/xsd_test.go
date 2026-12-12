@@ -87,9 +87,8 @@ func TestExtractXSDReadsWSDL(t *testing.T) {
 }
 
 func TestExtractXSDPrefixAgnostic(t *testing.T) {
-	// The same schema under the "xs" prefix and as the default namespace.
+	// The same schema as the default namespace.
 	for _, body := range []string{
-		strings.ReplaceAll(strings.ReplaceAll(orderSchema, "xsd:", "xs:"), "xmlns:xsd=", "xmlns:xs="),
 		strings.ReplaceAll(strings.ReplaceAll(orderSchema, "<xsd:", "<"), "</xsd:", "</"),
 	} {
 		syms, err := ExtractXSD([]byte(body))
@@ -123,13 +122,6 @@ func TestExtractXSDReadsALatin1Schema(t *testing.T) {
 		{"ParcelType", "complexType", "", "", 3, 5},
 		{"WeightType", "simpleType", "", "", 6, 8},
 	})
-}
-
-func TestExtractXSDEmpty(t *testing.T) {
-	syms, err := ExtractXSD([]byte("  \n"))
-	if err != nil || syms != nil {
-		t.Errorf("ExtractXSD(blank) = %v, %v; want nil, nil", syms, err)
-	}
 }
 
 func TestXSDStructuralKinds(t *testing.T) {

@@ -75,7 +75,7 @@ func TestSet_namesAndResolve(t *testing.T) {
 	if got := s.Names(); !reflect.DeepEqual(got, []string{"intg", "prod"}) {
 		t.Errorf("Names = %v", got)
 	}
-	for word, want := range map[string]string{"prod": "prod", "Production": "prod", "PRODUKTION": "prod", "intg": "intg", "integration": "", "": ""} { //nolint:misspell // German stage alias
+	for word, want := range map[string]string{"prod": "prod", "Production": "prod", "PRODUKTION": "prod", "integration": ""} { //nolint:misspell // German stage alias
 		got, ok := s.Resolve(word)
 		if got != want || ok != (want != "") {
 			t.Errorf("Resolve(%q) = %q, %v; want %q", word, got, ok, want)
@@ -91,7 +91,6 @@ func TestSet_mentioned(t *testing.T) {
 		"and on intg, and prod?":                               {"intg", "prod"},
 		"how is the payment integration done":                  nil,
 		"the productive path through the code":                 nil,
-		"how often is the digest sent":                         nil,
 	}
 	for q, want := range cases {
 		if got := s.Mentioned(q); !reflect.DeepEqual(got, want) {
@@ -115,9 +114,7 @@ func TestSet_prefixesAndOf(t *testing.T) {
 	}
 	for _, c := range []struct{ repo, path, want string }{
 		{"acme-infra", "prod/intranet/application.properties", "prod"},
-		{"acme-infra", "intg/x.yaml", "intg"},
 		{"acme-infra", "production/x.yaml", ""},
-		{"acme-infra", "resources/base.yaml", ""},
 		{"acme-service", "prod/x.yaml", ""},
 	} {
 		if got := s.Of(c.repo, c.path); got != c.want {

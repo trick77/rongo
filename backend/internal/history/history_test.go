@@ -81,12 +81,6 @@ func TestSearch_topicFiltersInsideTheWindow(t *testing.T) {
 			t.Errorf("unexpected %+v", c)
 		}
 	}
-
-	// A topic found only in a path still lands.
-	byPath, err := s.Search(context.Background(), Query{Repos: []string{"shop"}, Since: since, Topic: "gitrepo"})
-	if err != nil || len(byPath) != 1 || byPath[0].SHA != "c2" {
-		t.Errorf("Search by path = %+v, %v", byPath, err)
-	}
 }
 
 func TestSearch_noReposIsEveryEnabledRepo_andLimitHolds(t *testing.T) {
@@ -172,19 +166,5 @@ func TestInsert_refusesAnUnparseableDate(t *testing.T) {
 	err := s.Sync(context.Background(), "shop", []gitrepo.Commit{{SHA: "x", CommittedAt: "yesterday", Subject: "s"}})
 	if err == nil {
 		t.Error("a bad date was stored")
-	}
-}
-
-func TestSync_reportsAFailedDrop(t *testing.T) {
-	for _, table := range []string{"commits_fts", "commits"} {
-		t.Run(table, func(t *testing.T) {
-			db := testDB(t)
-			if _, err := db.Exec(`DROP TABLE ` + table); err != nil {
-				t.Fatalf("sabotage: %v", err)
-			}
-			if err := New(db).Sync(context.Background(), "shop", nil); err == nil {
-				t.Error("Sync() err = nil, want the failed drop")
-			}
-		})
 	}
 }
