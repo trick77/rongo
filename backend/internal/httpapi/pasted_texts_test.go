@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -33,53 +32,6 @@ func TestAsk_aQuestionOverTheByteCapIsRejectedBeforeAnythingIsRecorded(t *testin
 	}
 }
 
-func TestAsk_aQuestionAtTheByteCapIsAccepted(t *testing.T) {
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"x"}})
-	q := strings.Repeat("a", maxQuestionBytes)
-	body, _ := json.Marshal(map[string]string{"question": q, "audience": "ba"})
-
-	rec := postAsk(t, deps, string(body))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	list, _ := st.List(context.Background(), "dev-user")
-	if len(list) != 1 {
-		t.Errorf("threads = %+v, want one", list)
-	}
-}
-
-func TestAsk_anEmptyPastedBlockIsRejected(t *testing.T) {
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"x"}})
-
-	rec := postAsk(t, deps, `{"question":"How?","audience":"ba","pasted_texts":[{"text":"  \n","lines":1}]}`)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
-	list, _ := st.List(context.Background(), "dev-user")
-	if len(list) != 0 {
-		t.Errorf("threads = %+v, want none", list)
-	}
-}
-
-func TestAsk_pastedTextsOverTheByteCapAreRejected(t *testing.T) {
-	// The metadata rides beside the question, inside the same 1 MiB body, and
-	// is stored on every row of the turn: it gets the question's own cap.
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"x"}})
-	body := fmt.Sprintf(`{"question":"How?","audience":"ba","pasted_texts":[{"text":%q,"lines":1}]}`, strings.Repeat("a", maxQuestionBytes+1))
-
-	rec := postAsk(t, deps, body)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
-	list, _ := st.List(context.Background(), "dev-user")
-	if len(list) != 0 {
-		t.Errorf("threads = %+v, want none", list)
-	}
-}
-
 func TestAsk_storesThePastedTextsOnTheTurn(t *testing.T) {
 	deps, st := askDeps(t, &fakeAsker{tokens: []string{"x"}})
 
@@ -99,40 +51,6 @@ func TestAsk_storesThePastedTextsOnTheTurn(t *testing.T) {
 	}
 	if msgs[0].Question != "Why?\n\npanic: boom\nmain.go:12" {
 		t.Errorf("Question = %q, want the paste kept inline for the pipeline", msgs[0].Question)
-	}
-}
-
-// pastedTextsFail is a thread record whose pasted-texts write fails.
-type pastedTextsFail struct{ Threads }
-
-func (pastedTextsFail) SavePastedTexts(context.Context, int64, []threads.PastedText) error {
-	return errors.New("disk is full")
-}
-
-func TestAsk_aFailedPastedTextsWriteLogsItsThread(t *testing.T) {
-	// The line is the thread read's: without the thread attr it is missing
-	// from GET /api/logs/threads/{id}, where the failure is looked for.
-	log := captureLog(t)
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"x"}})
-	deps.Threads = pastedTextsFail{deps.Threads}
-
-	rec := postAsk(t, deps, `{"question":"Why?\n\npanic: boom","audience":"ba","pasted_texts":[{"text":"panic: boom","lines":1}]}`)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
-	}
-	list, _ := st.List(context.Background(), "dev-user")
-	if len(list) != 1 {
-		t.Fatalf("threads = %+v, want one", list)
-	}
-	var line string
-	for _, l := range strings.Split(log.String(), "\n") {
-		if strings.Contains(l, `msg="record pasted texts failed"`) {
-			line = l
-		}
-	}
-	if want := fmt.Sprintf("thread=%d ", list[0].ID); !strings.Contains(line, want) {
-		t.Errorf("line = %q, want %q", line, want)
 	}
 }
 

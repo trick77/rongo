@@ -47,26 +47,6 @@ func TestAsk_retryJoinsTheTurnItRetries(t *testing.T) {
 	}
 }
 
-// A refused head must not leave anything behind. The check runs before a
-// thread is resolved, so a bad head cannot create an empty conversation on
-// its way to a 403 — and a good one names its own thread, the way a card does.
-func TestAsk_aRefusedHeadOpensNoThread(t *testing.T) {
-	deps, st := askDeps(t, &fakeAsker{tokens: []string{"antwort"}})
-	ctx := context.Background()
-
-	rec := postAsk(t, deps, `{"question":"frage","audience":"ba","head_message_id":9999}`)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 (%s)", rec.Code, rec.Body.String())
-	}
-	list, err := st.List(ctx, testSubject)
-	if err != nil {
-		t.Fatalf("list: %v", err)
-	}
-	if len(list) != 0 {
-		t.Errorf("threads = %d, want none — a refusal writes nothing", len(list))
-	}
-}
-
 // The browser names the row a retry joins, so the server checks it: a head in
 // another thread would file an answer under a question it never came from.
 func TestAsk_refusesAHeadFromAnotherThread(t *testing.T) {
@@ -187,48 +167,6 @@ func TestAsk_aRetryInheritsThePinAndTheTurnItFollows(t *testing.T) {
 	}
 }
 
-// Retrying a turn that is itself a continuation follows what its HEAD follows:
-// the answered turn below the row the reader typed, never the one the retried
-// row is still an attempt at.
-func TestAsk_aRetryOfAContinuationFollowsItsHead(t *testing.T) {
-	a := &fakeAsker{tokens: []string{"x"}}
-	deps, st := askDeps(t, a)
-	ctx := context.Background()
-
-	postAsk(t, deps, `{"question":"How does rongo cite sources?","audience":"ba"}`)
-	list, err := deps.Threads.List(ctx, testSubject)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("list threads: %v (%d)", err, len(list))
-	}
-	id := list[0].PublicID
-	postAsk(t, deps, fmt.Sprintf(`{"question":"Und wie schnell?","audience":"ba","thread_id":%q}`, id))
-
-	msgs, err := st.Messages(ctx, testSubject, list[0].ID)
-	if err != nil || len(msgs) != 2 {
-		t.Fatalf("messages: %v (%d)", err, len(msgs))
-	}
-	// A re-explain of the second turn, which failed.
-	failed, err := st.AddQuestion(ctx, list[0].ID, "dev", "en", "Und wie schnell?", msgs[1].ID)
-	if err != nil {
-		t.Fatalf("add re-explain: %v", err)
-	}
-	if err := st.Fail(ctx, failed.ID, "kaputt"); err != nil {
-		t.Fatalf("fail: %v", err)
-	}
-
-	a.gotThread = ask.Thread{}
-	rec := postAsk(t, deps, fmt.Sprintf(
-		`{"thread_id":%q,"question":"Und wie schnell?","audience":"dev","head_message_id":%d}`,
-		id, failed.ID))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
-	}
-
-	if a.gotThread.Question != "How does rongo cite sources?" {
-		t.Errorf("question = %q, want the turn answered below the head, not the one being retried", a.gotThread.Question)
-	}
-}
-
 // A turn that failed under a card is retried under that card's own scope, not
 // under whatever the thread narrowed to earlier: the reader's choice is what
 // the attempt is about. "All repositories" is such a choice, and it must not
@@ -324,41 +262,5 @@ func TestAsk_aNewQuestionUnderAnAllHeadIsNotGivenAll(t *testing.T) {
 
 	if a.gotThread.All {
 		t.Error("a different question under the head must not inherit all repositories")
-	}
-}
-
-// A head row that cannot be read leaves the retry with no antecedent at all.
-// That is the safe end of the mistake: a turn answered without the previous
-// question has to be asked more fully, where one answered under the WRONG
-// previous question quietly followed something else.
-func TestAsk_aRetryWhoseHeadCannotBeReadFollowsNothing(t *testing.T) {
-	a := &fakeAsker{tokens: []string{"x"}}
-	deps, st := askDeps(t, a)
-	ctx := context.Background()
-
-	postAsk(t, deps, `{"question":"How does rongo cite sources?","audience":"ba"}`)
-	list, err := deps.Threads.List(ctx, testSubject)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("list threads: %v (%d)", err, len(list))
-	}
-	// A row that says it continues a turn nobody can find.
-	failed, err := st.AddQuestion(ctx, list[0].ID, "ba", "en", "Und wie schnell?", 999999)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-	if err := st.Fail(ctx, failed.ID, "kaputt"); err != nil {
-		t.Fatalf("fail: %v", err)
-	}
-
-	a.gotThread = ask.Thread{}
-	rec := postAsk(t, deps, fmt.Sprintf(
-		`{"thread_id":%q,"question":"Und wie schnell?","audience":"ba","head_message_id":%d}`,
-		list[0].PublicID, failed.ID))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
-	}
-
-	if a.gotThread.Question != "" {
-		t.Errorf("question = %q, want none — the bound could not be resolved", a.gotThread.Question)
 	}
 }

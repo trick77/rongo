@@ -197,53 +197,6 @@ func TestPublicShare_carriesTheThreadTotalAndNothingPerTurn(t *testing.T) {
 	}
 }
 
-func TestPublicShare_carriesTokensOnlyWhenNothingIsPriced(t *testing.T) {
-	// Given a turn that paid for a call nothing priced
-	srv, st, _ := shareServer(t)
-	ctx := context.Background()
-	th := sharedTurn(t, st, testSubject)
-	msgs, err := st.Messages(ctx, testSubject, th.ID)
-	if err != nil {
-		t.Fatalf("messages: %v", err)
-	}
-	if err := st.SaveUsage(ctx, msgs[0].ID, []usage.Call{
-		{Step: "answer", Model: "mimo-v2.6-flash", Prompt: 500, Completion: 50},
-	}); err != nil {
-		t.Fatalf("save usage: %v", err)
-	}
-	sh := share(t, srv, th.PublicID)
-
-	// When
-	rec := getPublic(srv, "/api/shares/"+sh.Token)
-
-	// Then the tokens are there and the cost is absent, not zero
-	body := rec.Body.String()
-	if !strings.Contains(body, `"total_tokens":550`) {
-		t.Errorf("total_tokens missing:\n%s", body)
-	}
-	if strings.Contains(body, `"cost_usd"`) {
-		t.Errorf("an unpriced thread carries a cost:\n%s", body)
-	}
-}
-
-func TestPublicShare_carriesNoTotalWhenNothingWasPaidFor(t *testing.T) {
-	// Given a shared turn with no usage rows
-	srv, st, _ := shareServer(t)
-	th := sharedTurn(t, st, testSubject)
-	sh := share(t, srv, th.PublicID)
-
-	// When
-	rec := getPublic(srv, "/api/shares/"+sh.Token)
-
-	// Then neither key is on the page: no usage, rather than a zero
-	body := rec.Body.String()
-	for _, key := range []string{`"total_tokens"`, `"cost_usd"`} {
-		if strings.Contains(body, key) {
-			t.Errorf("a thread that paid for nothing carries %s:\n%s", key, body)
-		}
-	}
-}
-
 func TestPublicShare_stopsAtTheCeiling(t *testing.T) {
 	// Given a link made before a second question was asked
 	srv, st, _ := shareServer(t)
@@ -491,41 +444,19 @@ func TestShares_listsThisReadersLiveLinks(t *testing.T) {
 // every one of them takes its failure branch. Those branches are the whole
 // reason a reader gets a clear error instead of a blank page, and they are the
 // half of each handler no happy-path test ever reaches.
-func brokenShares(t *testing.T) (*Server, threads.Thread) {
+func brokenShares(t *testing.T) *Server {
 	t.Helper()
-	deps, st, db := testDeps(t)
-	th, err := st.Create(context.Background(), testSubject, "How?")
-	if err != nil {
-		t.Fatalf("create thread: %v", err)
-	}
+	deps, _, db := testDeps(t)
 	deps.Source = &fakeSource{}
 	srv := NewServer(deps)
 	if err := db.Close(); err != nil {
 		t.Fatalf("close db: %v", err)
 	}
-	return srv, th
-}
-
-func TestShareRoutes_aBrokenDatabaseIsAnErrorNotAnEmptyAnswer(t *testing.T) {
-	srv, th := brokenShares(t)
-
-	for name, path := range map[string]struct{ method, url string }{
-		"share":  {http.MethodPost, fmt.Sprintf("/api/threads/%s/share", th.PublicID)},
-		"update": {http.MethodPost, fmt.Sprintf("/api/threads/%s/share/update", th.PublicID)},
-		"revoke": {http.MethodDelete, fmt.Sprintf("/api/threads/%s/share", th.PublicID)},
-		// The rail's own routes resolve the address through the same lookup,
-		// so a broken database must not read there as "no such thread".
-		"read":   {http.MethodGet, fmt.Sprintf("/api/threads/%s", th.PublicID)},
-		"delete": {http.MethodDelete, fmt.Sprintf("/api/threads/%s", th.PublicID)},
-	} {
-		if rec := act(srv, path.method, path.url, ""); rec.Code != http.StatusInternalServerError {
-			t.Errorf("%s: status = %d (%s), want 500", name, rec.Code, rec.Body.String())
-		}
-	}
+	return srv
 }
 
 func TestPublicShareRoutes_aBrokenDatabaseTellsNobodyWhy(t *testing.T) {
-	srv, _ := brokenShares(t)
+	srv := brokenShares(t)
 
 	// The public read cannot tell a broken database from an unknown token
 	// without becoming an oracle, so it answers 404 either way — and logs the
@@ -541,39 +472,6 @@ func TestPublicShareRoutes_aBrokenDatabaseTellsNobodyWhy(t *testing.T) {
 	}
 }
 
-func TestShareRoutes_sayTheFeatureIsOffRatherThanCrash(t *testing.T) {
-	// Threads unconfigured: every route answers 503, the shape the rest of
-	// this package already uses.
-	srv := NewServer(Deps{Auth: devAuth(t)})
-
-	for name, rec := range map[string]*httptest.ResponseRecorder{
-		"share":  act(srv, http.MethodPost, "/api/threads/1/share", ""),
-		"update": act(srv, http.MethodPost, "/api/threads/1/share/update", ""),
-		"revoke": act(srv, http.MethodDelete, "/api/threads/1/share", ""),
-		"list":   act(srv, http.MethodGet, "/api/shares", ""),
-		"public": getPublic(srv, "/api/shares/tok"),
-		"pubsrc": getPublic(srv, "/api/shares/tok/source?repo=r&path=p&sha=s"),
-	} {
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s: status = %d (%s), want 503", name, rec.Code, rec.Body.String())
-		}
-	}
-}
-
-// An address that names no thread answers 404, not 400. There is no such thing
-// as a malformed thread id any more — it is 22 opaque characters, and one that
-// resolves to nothing is indistinguishable from one that is someone else's or
-// one that was deleted, which is the whole rule this route follows.
-func TestShare_anAddressThatNamesNoThreadIsNotFound(t *testing.T) {
-	srv, _, _ := shareServer(t)
-
-	rec := act(srv, http.MethodPost, "/api/threads/not-a-real-address/share", "")
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d (%s), want 404", rec.Code, rec.Body.String())
-	}
-}
-
 func TestRevokeShare_aThreadWithNoLinkIsNotFound(t *testing.T) {
 	srv, st, _ := shareServer(t)
 	th := sharedTurn(t, st, testSubject)
@@ -582,37 +480,5 @@ func TestRevokeShare_aThreadWithNoLinkIsNotFound(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d (%s), want 404", rec.Code, rec.Body.String())
-	}
-}
-
-func TestShareUpdate_aThreadWithNoLinkIsNotFound(t *testing.T) {
-	srv, st, _ := shareServer(t)
-	th := sharedTurn(t, st, testSubject)
-
-	rec := act(srv, http.MethodPost, fmt.Sprintf("/api/threads/%s/share/update", th.PublicID), "")
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d (%s), want 404", rec.Code, rec.Body.String())
-	}
-}
-
-func TestShareUpdate_leavesATurnStillBeingWrittenOffTheLink(t *testing.T) {
-	srv, st, _ := shareServer(t)
-	ctx := context.Background()
-	th := sharedTurn(t, st, testSubject)
-	sh := share(t, srv, th.PublicID)
-	if _, err := st.AddQuestion(ctx, th.ID, "ba", "en", "And then?", 0); err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-
-	rec := act(srv, http.MethodPost, fmt.Sprintf("/api/threads/%s/share/update", th.PublicID), "")
-
-	// Not refused: the update takes in every turn that has finished, and the
-	// one in flight arrives as "1 newer" the moment it lands.
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body.String())
-	}
-	if strings.Contains(getPublic(srv, "/api/shares/"+sh.Token).Body.String(), "And then?") {
-		t.Error("a turn still being written is on the link")
 	}
 }

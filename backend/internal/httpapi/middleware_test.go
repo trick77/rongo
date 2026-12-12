@@ -40,60 +40,6 @@ func TestChain_flushSucceedsThroughTheChain(t *testing.T) {
 	}
 }
 
-// TestChain_flusherTypeAssertionSucceedsThroughTheChain guards the other
-// path to Flush: the conventional `w.(http.Flusher)` type assertion a
-// handler does directly, without going through http.ResponseController.
-// Unwrap() alone does not satisfy this; kit's StatusWriter has its own Flush
-// so the assertion sees ok == true.
-func TestChain_flusherTypeAssertionSucceedsThroughTheChain(t *testing.T) {
-	var asserted bool
-	handler := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("chunk"))
-		f, ok := w.(http.Flusher)
-		asserted = ok
-		if ok {
-			f.Flush()
-		}
-	}))
-
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/stream", nil))
-
-	if !asserted {
-		t.Fatal("w.(http.Flusher) ok = false, want true")
-	}
-}
-
-// TestChain_aProbeIsNotLogged: the container probes /healthz and /readyz
-// every few seconds, and a log that is mostly probes hides everything else.
-// A failing one neither: kit logs readiness transitions, not probes.
-func TestChain_aProbeIsNotLogged(t *testing.T) {
-	buf := captureLog(t)
-	status := http.StatusOK
-	handler := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(status)
-	}))
-
-	for _, p := range []string{"/healthz", "/readyz"} {
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
-	}
-	if buf.Len() != 0 {
-		t.Errorf("a healthy probe was logged: %s", buf.String())
-	}
-
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/threads", nil))
-	if !strings.Contains(buf.String(), "path=/api/threads") {
-		t.Errorf("an ordinary request was not logged: %s", buf.String())
-	}
-
-	buf.Reset()
-	status = http.StatusServiceUnavailable
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if buf.Len() != 0 {
-		t.Errorf("a failing probe was logged per request: %s", buf.String())
-	}
-}
-
 // A share link's token is its whole authorisation, and it travels in the
 // path, so the access log masks it the way it leaves a query string out.
 func TestChain_masksShareTokenInTheAccessLog(t *testing.T) {

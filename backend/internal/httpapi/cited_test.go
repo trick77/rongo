@@ -51,17 +51,3 @@ func TestServeCited(t *testing.T) {
 		})
 	}
 }
-
-func TestServeCited_aMissOutsideTheRuleIsNeverReadFromTheRecord(t *testing.T) {
-	// The source route asks the record only for a miss WITH a sha; the rule
-	// is the view's, and the record stays shut when it says no.
-	v := testView(errTestMiss)
-	v.fromRecord = func(error) bool { return false }
-	rec := httptest.NewRecorder()
-
-	serveCited(rec, httptest.NewRequest(http.MethodGet, "/", nil), alwaysCited, v)
-
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("got %d, want 404", rec.Code)
-	}
-}

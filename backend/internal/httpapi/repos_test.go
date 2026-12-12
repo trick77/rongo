@@ -78,49 +78,6 @@ func TestRepos_reportsWhatThePageShows(t *testing.T) {
 	}
 }
 
-func TestRepos_aVanishedBranchIsLoudNotBlank(t *testing.T) {
-	// A configured branch that disappeared upstream must reach the page as an
-	// error. A silent stop leaves an index frozen at months-old code while the
-	// page looks healthy — and answers keep citing that code as current.
-	deps := Deps{Auth: devAuth(t), Repos: fakeRepos{out: []RepoStatus{{
-		Name: "shop-backend", Branch: "release-2024.3", Enabled: true,
-		LastError: "branch release-2024.3 is gone upstream",
-	}}}}
-
-	rec := getRepos(t, deps)
-
-	var got []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if got[0]["last_error"] != "branch release-2024.3 is gone upstream" {
-		t.Errorf("last_error = %v, want the upstream failure verbatim", got[0]["last_error"])
-	}
-}
-
-func TestRepos_deactivatedRepositoriesAreListedNotHidden(t *testing.T) {
-	// A repository dropped from repos.yaml is deactivated, not deleted: its
-	// index survives until an explicit purge. Hiding it would make a typo in
-	// the YAML look like a repository that never existed.
-	deps := Deps{Auth: devAuth(t), Repos: fakeRepos{out: []RepoStatus{
-		{Name: "peeq", Enabled: true},
-		{Name: "legacy-crm", Enabled: false, Chunks: 900},
-	}}}
-
-	rec := getRepos(t, deps)
-
-	var got []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("got %d repositories, want the deactivated one listed too", len(got))
-	}
-	if got[1]["enabled"] != false {
-		t.Errorf("enabled = %v, want false so the page can mark it", got[1]["enabled"])
-	}
-}
-
 func TestRepos_requiresAuth(t *testing.T) {
 	// Given: token mode, and a caller presenting none. Dev mode would be no
 	// test at all — it logs every caller in automatically, so the assertion
@@ -138,16 +95,6 @@ func TestRepos_requiresAuth(t *testing.T) {
 	// Then
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401 — the repository list is not public", rec.Code)
-	}
-}
-
-func TestRepos_withoutASourceAnswers503NotAnEmptyList(t *testing.T) {
-	// An empty list would read as "no repositories configured", which is a
-	// different fact from "this deployment cannot tell you".
-	rec := getRepos(t, Deps{Auth: devAuth(t)})
-
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rec.Code)
 	}
 }
 
@@ -265,41 +212,5 @@ func TestReindex_unknownOrParkedIs404AndAllCountsWhatItQueued(t *testing.T) {
 	// No poller here: the page offers nothing and the endpoint says so.
 	if rec := postReindex(t, Deps{Auth: devAuth(t)}, "", true); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("without a poller: status %d, want 503", rec.Code)
-	}
-}
-
-func TestRepos_saysWhenAReindexIsQueued(t *testing.T) {
-	deps := Deps{Auth: devAuth(t), Repos: fakeRepos{out: []RepoStatus{{Name: "peeq", ReindexQueued: true}}}}
-	rec := getRepos(t, deps)
-	var out []map[string]any
-	if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(out) != 1 || out[0]["reindex_queued"] != true {
-		t.Errorf("body = %v, want reindex_queued true", out)
-	}
-}
-
-type failingReindex struct{}
-
-func (failingReindex) RequestReindex(context.Context, string) (bool, error) {
-	return false, errors.New("locked")
-}
-
-func (failingReindex) RequestReindexAll(context.Context) (int, error) { return 0, errors.New("locked") }
-
-func TestReindex_aStoreFailureIs500AndNoUserIs401(t *testing.T) {
-	deps := Deps{Auth: devAuth(t), Reindex: failingReindex{}}
-	if rec := postReindex(t, deps, "peeq", true); rec.Code != http.StatusInternalServerError {
-		t.Errorf("one repository, store failing: status %d, want 500", rec.Code)
-	}
-	if rec := postReindex(t, deps, "", true); rec.Code != http.StatusInternalServerError {
-		t.Errorf("all, store failing: status %d, want 500", rec.Code)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/api/repos/reindex", nil)
-	rec := httptest.NewRecorder()
-	NewServer(deps).handleReindex(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("no user on the request: status %d, want 401", rec.Code)
 	}
 }

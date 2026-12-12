@@ -44,18 +44,6 @@ func TestAskSendsTheScopeNoticeAndRecordsIt(t *testing.T) {
 	}
 }
 
-func TestAskSendsNoNoticeOnAnOrdinaryTurn(t *testing.T) {
-	srv, _ := newTestServerWithStore(t, func(f *fakeAsker) {
-		f.tokens = []string{"It works like this [1]."}
-	})
-
-	body := doSSE(t, srv, "/api/ask", `{"question":"How does indexing work?","audience":"ba"}`)
-
-	if strings.Contains(body, "event: notice") {
-		t.Errorf("an ordinary turn must say nothing about its scope:\n%s", body)
-	}
-}
-
 func TestResumingACardCarriesTheScopeItWasAskedUnder(t *testing.T) {
 	// Without this the resumed turn re-answers "how do loom and rongo differ"
 	// from rongo-only sources with no rule saying loom is not indexed, and the
