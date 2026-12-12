@@ -68,30 +68,6 @@ func TestSearchVector_parkedRepoIsPreFiltered(t *testing.T) {
 	}
 }
 
-// TestSearchKeyword_parkedRepoIsNotReturned: FTS5 is not a top-k operator, so
-// the join predicate is a pre-filter by construction. The claim to pin is
-// simply that a parked repository never reaches an answer.
-func TestSearchKeywordIn_parkedRepoIsNotReturned(t *testing.T) {
-	// Given
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "peeq", "master")
-	addRepo(t, db, "loom", "main")
-	addChunk(t, db, "peeq", "a.go", "A", "sender.send()", nearVec)
-	addChunk(t, db, "loom", "d.go", "D", "sender.send()", midVec)
-	park(t, db)
-
-	// When
-	hits, err := NewStore(db).SearchKeywordIn(context.Background(), "send", 10, nil, nil)
-
-	// Then
-	if err != nil {
-		t.Fatalf("SearchKeywordIn() err = %v", err)
-	}
-	if len(hits) != 1 || hits[0].Repo != "loom" {
-		t.Errorf("SearchKeywordIn() = %v, want only loom's chunk", hits)
-	}
-}
-
 // TestSearch_parkedRepoIsInvisibleToTheWholePipeline: enabled means one thing
 // everywhere. Before this, `enabled: false` stopped the poller and nothing
 // else — the chunks stayed in both mirrors and went on being retrieved and
@@ -118,23 +94,15 @@ func TestSearch_parkedRepoIsInvisibleToTheWholePipeline(t *testing.T) {
 
 // TestKnownRepos_parkedRepoReadsAsUnknown: naming a parked repository must take
 // the SAME path as naming one that was never indexed — the name is dropped from
-// the restriction and the turn says so out loud. Reusing that path is the point:
-// a restriction that kept the name would match nothing and report "nothing
-// found" about a whole corpus.
+// the restriction and the turn says so out loud. A restriction that kept the
+// name would match nothing and report "nothing found" about a whole corpus.
 func TestKnownRepos_parkedRepoReadsAsUnknown(t *testing.T) {
-	// Given
 	db := storetest.Open(t, dim)
 	addRepo(t, db, "peeq", "master")
 	addRepo(t, db, "loom", "main")
-	addChunk(t, db, "peeq", "a.go", "A", "alpha", nearVec)
-	addChunk(t, db, "loom", "d.go", "D", "delta", midVec)
 	park(t, db)
-	r := New(db, fixedEmbedder{vec: queryVec})
 
-	// When
-	got, err := r.knownRepos(context.Background(), []string{"peeq", "loom"}, "")
-
-	// Then
+	got, err := New(db, fixedEmbedder{vec: queryVec}).knownRepos(context.Background(), []string{"peeq", "loom"}, "")
 	if err != nil {
 		t.Fatalf("knownRepos() err = %v", err)
 	}

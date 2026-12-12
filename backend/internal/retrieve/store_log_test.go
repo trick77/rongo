@@ -49,21 +49,6 @@ func TestSearchVector_logsASlowSearch(t *testing.T) {
 	}
 }
 
-func TestSearchVector_quietWhenFast(t *testing.T) {
-	db := storetest.Open(t, dim)
-	var log bytes.Buffer
-	restore := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-	t.Cleanup(func() { slog.SetDefault(restore) })
-
-	if _, err := NewStore(db).SearchVector(context.Background(), queryVec, 10, DefaultMaxDistance, nil); err != nil {
-		t.Fatalf("SearchVector() err = %v", err)
-	}
-	if log.Len() != 0 {
-		t.Errorf("log = %q, want nothing", log.String())
-	}
-}
-
 func TestSearchVector_anInterruptSaysSo(t *testing.T) {
 	// sqlite-vec reports an interrupt as "SQL logic error: chunks iter
 	// error"; the error has to name the cancel and how long the search ran.

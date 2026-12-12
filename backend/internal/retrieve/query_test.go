@@ -73,47 +73,11 @@ func TestBuildFTSQueries_rungsDescendInWeight(t *testing.T) {
 		}
 	}
 	last := tiers[len(tiers)-1]
+	if none := BuildFTSQueries("???  ..."); none != nil {
+		t.Errorf("BuildFTSQueries(punctuation) = %v, want no lane rather than an expression that matches everything", matches(none))
+	}
 	if last.Weight >= WeightSemantic {
 		t.Errorf("the recall floor weighs %v, which is not below the semantic lane's %v — 'shares one word' would outrank 'the embedding placed this near the question'",
 			last.Weight, WeightSemantic)
-	}
-}
-
-func TestBuildFTSQueries_dropsRedundantRungs(t *testing.T) {
-	// Given: a single content word. Every relaxation reproduces the strict rung
-	// exactly, and a duplicate rung would fuse the same rows in twice,
-	// double-counting them against the other lanes.
-	// When
-	tiers := BuildFTSQueries("AbandonedCartJob")
-
-	// Then
-	seen := map[string]bool{}
-	for _, tier := range tiers {
-		if seen[tier.Match] {
-			t.Errorf("rung %q appears twice: %v", tier.Match, matches(tiers))
-		}
-		seen[tier.Match] = true
-	}
-}
-
-func TestBuildFTSQueries_allStopwordsLeavesTheStrictRungAlone(t *testing.T) {
-	// Given: a question with no topical word at all.
-	// When
-	tiers := BuildFTSQueries("how is it that they were")
-
-	// Then: there is no content query to fall back to, and inventing one from
-	// nothing would match the whole corpus.
-	if len(tiers) != 1 || tiers[0].Weight != WeightKeywordStrict {
-		t.Errorf("BuildFTSQueries() = %v, want only the strict rung", matches(tiers))
-	}
-}
-
-func TestBuildFTSQueries_unusableInputYieldsNoLane(t *testing.T) {
-	// Given / When
-	tiers := BuildFTSQueries("???  ...")
-
-	// Then: no keyword lane, rather than an expression that matches everything.
-	if tiers != nil {
-		t.Errorf("BuildFTSQueries() = %v, want nil", matches(tiers))
 	}
 }

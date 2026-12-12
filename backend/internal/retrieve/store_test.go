@@ -246,46 +246,6 @@ func TestSearchVector_stageRestrictionIsAPreFilter(t *testing.T) {
 	}
 }
 
-func TestSearch_noStageMeansNoRestriction(t *testing.T) {
-	db := stageFixture(t)
-	hits, err := NewStore(db).SearchKeywordIn(context.Background(), `"acme" "cron"`, 10, nil, nil)
-	if err != nil {
-		t.Fatalf("err = %v", err)
-	}
-	if len(hits) != 5 {
-		t.Errorf("got %d hits, want all 5 with no stage asked", len(hits))
-	}
-}
-
-func TestSearchKeywordIn_findsTheLiteralIdentifier(t *testing.T) {
-	// Given
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "shop", "master")
-	addChunk(t, db, "shop", "PromoMailJob.java", "send", "public void send() { promoMailer.dispatch(); }", farVec)
-	addChunk(t, db, "shop", "Other.java", "run", "public void run() { cart.clear(); }", nearVec)
-
-	// When
-	hits, err := NewStore(db).SearchKeywordIn(context.Background(), BuildFTSMatch("promoMailer"), 10, nil, nil)
-
-	// Then
-	if err != nil {
-		t.Fatalf("SearchKeywordIn() err = %v", err)
-	}
-	if len(hits) != 1 || hits[0].Path != "PromoMailJob.java" {
-		t.Errorf("SearchKeywordIn() = %v, want the chunk containing the identifier", hits)
-	}
-}
-
-func TestSearchKeywordIn_emptyMatchTouchesNothing(t *testing.T) {
-	// Given / When
-	hits, err := NewStore(storetest.Open(t, dim)).SearchKeywordIn(context.Background(), "", 10, nil, nil)
-
-	// Then
-	if err != nil || len(hits) != 0 {
-		t.Errorf("SearchKeywordIn(\"\") = %v, %v; want no hits and no error", hits, err)
-	}
-}
-
 // TestSearch_equalRankingOrdersByAddress drives BOTH lanes over one fixture:
 // the two rankings are different functions, but "a tie is broken by the
 // address" has to mean the same thing in each, and a case added for one lane

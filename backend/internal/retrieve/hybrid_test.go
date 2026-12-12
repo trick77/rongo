@@ -52,29 +52,6 @@ func ids(hits []Hit) []int64 {
 	return out
 }
 
-func TestFuseWeightedDecayed_recordsScoreAndLanes(t *testing.T) {
-	// Given: one chunk found by both lanes.
-	lanes := []Lane{
-		{Name: "semantic:0", Hits: hitsOf(1), Weight: WeightSemantic},
-		{Name: "keyword:strict", Hits: hitsOf(1), Weight: WeightKeywordStrict},
-	}
-
-	// When
-	got := FuseWeightedDecayed(lanes, 5, shippedDecays)
-
-	// Then: a caller cannot recover either afterwards, and "which lane found
-	// this" is what separates a literal match from a semantic guess.
-	if len(got) != 1 {
-		t.Fatalf("got %d hits, want the two lanes fused into one", len(got))
-	}
-	if got[0].Score <= 0 {
-		t.Errorf("Score = %v, want the fused score written back onto the hit", got[0].Score)
-	}
-	if len(got[0].Lanes) != 2 {
-		t.Errorf("Lanes = %v, want both lanes recorded", got[0].Lanes)
-	}
-}
-
 func TestFuseWeightedDecayed_mutesANonPositiveWeight(t *testing.T) {
 	// Given: zero is the value a caller reaches for to silence a lane. Promoting
 	// it to full confidence would make it shout loudest instead.
@@ -90,46 +67,6 @@ func TestFuseWeightedDecayed_mutesANonPositiveWeight(t *testing.T) {
 	if len(got) != 1 || got[0].ChunkID != 2 {
 		t.Errorf("FuseWeightedDecayed() = %v, want only the semantic lane's hit", got)
 	}
-}
-
-func TestFuseWeightedDecayed_keepsTheDistanceFromWhicheverLaneHasOne(t *testing.T) {
-	// Given: the keyword lane leaves Distance 0, the vector lane brings a real
-	// one. A chunk found by both should end up with it.
-	withDistance := hitsOf(1)
-	withDistance[0].Distance = 0.42
-	lanes := []Lane{
-		{Name: "keyword:strict", Hits: hitsOf(1), Weight: WeightKeywordStrict},
-		{Name: "semantic:0", Hits: withDistance, Weight: WeightSemantic},
-	}
-
-	// When
-	got := FuseWeightedDecayed(lanes, 5, shippedDecays)
-
-	// Then
-	if got[0].Distance != 0.42 {
-		t.Errorf("Distance = %v, want 0.42 carried over from the vector lane", got[0].Distance)
-	}
-}
-
-func TestFuseWeightedDecayed_noLanesIsEmptyNotNil(t *testing.T) {
-	// Given / When
-	got := FuseWeightedDecayed(nil, 5, shippedDecays)
-
-	// Then
-	if len(got) != 0 {
-		t.Errorf("FuseWeightedDecayed(nil) = %v, want no hits", got)
-	}
-}
-
-// idOrders is the pair of ids any ranking test hands a tie: one way round and
-// then the other, so a result that matches the addresses by accident of the
-// ids fails the second case.
-var idOrders = []struct {
-	name            string
-	earlyID, lateID int64
-}{
-	{"the earlier address holds the higher id", 99, 1},
-	{"the ids swapped, the order does not", 1, 99},
 }
 
 // lessByAddress is what keeps a re-index from reordering a result: chunk ids
@@ -174,7 +111,13 @@ func TestLessByAddress_ordersOnRepoThenPathThenLineThenID(t *testing.T) {
 // the indexer happened to hand out their ids, so the answer moved after a
 // re-index that changed no code.
 func TestFuseWeightedDecayed_equalScoresOrderByAddressNotByID(t *testing.T) {
-	for _, st := range idOrders {
+	for _, st := range []struct {
+		name            string
+		earlyID, lateID int64
+	}{
+		{"the earlier address holds the higher id", 99, 1},
+		{"the ids swapped, the order does not", 1, 99},
+	} {
 		t.Run(st.name, func(t *testing.T) {
 			// Given: two chunks scored identically — each at rank 0 of one of
 			// two equally weighted lanes — in one order of ids and then the

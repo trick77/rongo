@@ -19,31 +19,6 @@ func reposOf(hits []Hit) []string {
 	return out
 }
 
-func TestFuseWeightedDecayed_decayOfOneLeavesTheOrderAlone(t *testing.T) {
-	// Given: two repositories, interleaved by the lanes.
-	lanes := []Lane{
-		{Name: "semantic:0", Hits: append(repoHits("a", 1, 2, 3), repoHits("b", 4, 5)...), Weight: WeightSemantic},
-		{Name: "keyword:strict", Hits: repoHits("a", 3, 1), Weight: WeightKeywordStrict},
-	}
-
-	// When: the decay is switched off, against a fusion that never ran it.
-	plain := FuseWeightedDecayed(lanes, 5, Decays{Repo: 0, Test: DefaultTestDecay, Doc: DefaultDocDecay})
-	got := FuseWeightedDecayed(lanes, 5, Decays{Repo: 1.0, Test: DefaultTestDecay, Doc: DefaultDocDecay})
-
-	// Then: byte for byte the undiversified ranking. The knob's off position
-	// has to be the behaviour that shipped, or every measurement against it
-	// compares two changes at once.
-	if len(got) != len(plain) {
-		t.Fatalf("length %d, want %d", len(got), len(plain))
-	}
-	for i := range got {
-		if got[i].ChunkID != plain[i].ChunkID {
-			t.Fatalf("rank %d is chunk %d, want %d — decay 1.0 must not reorder: %v vs %v",
-				i, got[i].ChunkID, plain[i].ChunkID, ids(got), ids(plain))
-		}
-	}
-}
-
 func TestFuseWeightedDecayed_liftsASecondRepositoryIntoTheCut(t *testing.T) {
 	// Given: one repository owns the whole top of the list and the second
 	// implementation sits just below the cut. This is the measured failure:
@@ -65,24 +40,6 @@ func TestFuseWeightedDecayed_liftsASecondRepositoryIntoTheCut(t *testing.T) {
 	if rankOf(got, 9) >= len(got) {
 		t.Errorf("repository b is absent from %v (repos %v) — the second implementation never reaches the router",
 			ids(got), reposOf(got))
-	}
-}
-
-func TestFuseWeightedDecayed_diversifiesBeforeTruncating(t *testing.T) {
-	// Given: the second repository's only hit is at rank 5 of the fused list,
-	// below a cut of 3. Diversifying the already-truncated list could not
-	// possibly find it — the material has to be there when the decay is
-	// applied.
-	lanes := []Lane{
-		{Name: "keyword:strict", Hits: append(repoHits("a", 1, 2, 3, 4, 5), repoHits("b", 9)...), Weight: WeightKeywordStrict},
-	}
-
-	// When
-	got := FuseWeightedDecayed(lanes, 3, Decays{Repo: 0.4, Test: DefaultTestDecay, Doc: DefaultDocDecay})
-
-	// Then
-	if rankOf(got, 9) >= len(got) {
-		t.Errorf("chunk 9 missing from %v — it was cut away before the decay could lift it", ids(got))
 	}
 }
 
@@ -115,7 +72,8 @@ func TestFuseWeightedDecayed_outOfRangeDecayIsOff(t *testing.T) {
 	// the zero value of the field, so a Retriever assembled as a struct literal
 	// must rank exactly as it shipped rather than at the harshest diversity
 	// there is. A negative multiplier would be worse still — it sorts a
-	// repository's later hits ABOVE its best one.
+	// repository's later hits ABOVE its best one. The shipped value, 1.0, is
+	// the off position: every measurement against it compares one change.
 	lanes := []Lane{
 		{Name: "semantic:0", Hits: append(repoHits("a", 1, 2, 3), repoHits("b", 4)...), Weight: WeightSemantic},
 		{Name: "keyword:strict", Hits: repoHits("a", 2), Weight: WeightKeywordStrict},

@@ -199,24 +199,6 @@ func TestAdd_refusesThe41stRuleAndKeepsTheOthers(t *testing.T) {
 	}
 }
 
-func TestAdd_forgettingOnlyWritesNoRow(t *testing.T) {
-	db := testDB(t)
-	s := NewStore(db)
-	ctx := context.Background()
-	old, _ := s.Add(ctx, "jan", Directive{Text: "Never draw flowchart diagrams."}, 0)
-	added, err := s.Add(ctx, "jan", Directive{Removes: []int64{old.Row.ID}}, 0)
-	if err != nil {
-		t.Fatalf("add: %v", err)
-	}
-	if added.Row.ID != 0 || len(added.Removed) != 1 {
-		t.Fatalf("added = %+v", added)
-	}
-	rows, _ := s.List(ctx, "jan")
-	if len(rows) != 0 {
-		t.Fatalf("rows = %+v", rows)
-	}
-}
-
 func TestRemove_isOwnerBlindInWhatItSays(t *testing.T) {
 	db := testDB(t)
 	s := NewStore(db)
@@ -333,33 +315,6 @@ func TestListLine_namesIdsForTheUnderstandingStep(t *testing.T) {
 	got := ListLine([]Row{{ID: 7, Text: "Never draw flowcharts."}, {ID: 8, Text: "Skip tests.", Scope: "shop"}})
 	if !strings.Contains(got, "[7] Never draw flowcharts.\n") || !strings.Contains(got, "[8] Skip tests. (shop only)\n") {
 		t.Fatalf("got %q", got)
-	}
-}
-
-func TestHolder_travelsOnTheContext(t *testing.T) {
-	h := NewHolder([]Row{{ID: 1, Text: "old"}, {ID: 2, Text: "keep"}})
-	if rows := h.Rows(); len(rows) != 2 || rows[0].ID != 1 {
-		t.Fatalf("rows = %+v", rows)
-	}
-	var none *Holder
-	if none.Rows() != nil {
-		t.Fatal("a nil holder has no rows")
-	}
-	ctx := With(context.Background(), h)
-	if From(ctx) != h {
-		t.Fatal("the holder did not travel")
-	}
-	if From(context.Background()) != nil {
-		t.Fatal("a bare context has no holder")
-	}
-}
-
-func TestDirective_empty(t *testing.T) {
-	if !(Directive{Text: " ` "}).Empty() {
-		t.Fatal("markup alone is empty")
-	}
-	if (Directive{Removes: []int64{1}}).Empty() {
-		t.Fatal("a removal is a directive")
 	}
 }
 

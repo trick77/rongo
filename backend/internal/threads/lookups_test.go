@@ -64,6 +64,9 @@ func TestCitedBy_theOwnerOpensWhatTheirTurnsCiteAndNobodyElseDoes(t *testing.T) 
 	if ok, _ := s.CommitCitedBy(ctx, "bruno", "rongo", "aaa1111"); ok {
 		t.Error("another reader opens the owner's cited commit")
 	}
+	if ok, _ := s.CitedBy(ctx, "bruno", "rongo", "a.go", "deadbeef"); ok {
+		t.Error("another reader opens the owner's cited file")
+	}
 	if ok, _ := s.CitedBy(ctx, testSubject, "rongo", "", "aaa1111"); ok {
 		t.Error("a commit citation opens as a file")
 	}

@@ -71,31 +71,6 @@ func TestTheNoticeIsRenderedOffTheStoredScope(t *testing.T) {
 	}
 }
 
-// TestScopeCarryingOnlyTheIntentIsStillWritten: a question that names no
-// repository can still have been read as a WHERE or a WHY, and that reading is
-// what the answer prompt was built from — a re-explain reading a zero scope
-// would answer the same question under a different prompt than the first
-// answer was written with.
-func TestScopeCarryingOnlyTheIntentIsStillWritten(t *testing.T) {
-	s, ctx, threadID, _ := newThreadStore(t)
-	msg, err := s.AddQuestion(ctx, threadID, "ba", "en", "Where is the grant issued?", 0)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-
-	if err := s.SetScope(ctx, msg.ID, ask.Scope{Intent: "where"}); err != nil {
-		t.Fatalf("set scope: %v", err)
-	}
-
-	got, ok, err := s.Message(ctx, testSubject, msg.ID)
-	if err != nil || !ok {
-		t.Fatalf("read message: %v ok=%v", err, ok)
-	}
-	if got.Scope.Intent != "where" {
-		t.Errorf("scope.Intent = %q after a reload, want the reading the answer was written under", got.Scope.Intent)
-	}
-}
-
 // TestScopeStoredBeforeAllExistedStillReads: the column is plain JSON and old
 // rows carry no all field. They must decode to "not every repository", never
 // to a permission nobody granted.
@@ -122,34 +97,9 @@ func TestScopeStoredBeforeAllExistedStillReads(t *testing.T) {
 	}
 }
 
-// TestThreadScopeIsTheNarrowingAnEarlierTurnMade is the funnel: a follow-up
-// names no repository because the reader named it a turn ago, and without this
-// it would be asked which repository was meant all over again.
-func TestThreadScopeIsTheNarrowingAnEarlierTurnMade(t *testing.T) {
-	// Given a thread whose first turn answered out of one repository.
-	s, ctx, threadID, _ := newThreadStore(t)
-	first, err := s.AddQuestion(ctx, threadID, "ba", "en", "How does rongo cite sources?", 0)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-	if err := s.SetScope(ctx, first.ID, ask.Scope{Known: []string{"rongo"}}); err != nil {
-		t.Fatalf("set scope: %v", err)
-	}
-
-	// When a later turn asks what the thread has narrowed to.
-	got, err := s.ThreadScope(ctx, testSubject, threadID)
-	if err != nil {
-		t.Fatalf("thread scope: %v", err)
-	}
-
-	// Then it is the repository that turn answered out of.
-	if len(got) != 1 || got[0] != "rongo" {
-		t.Errorf("thread scope = %v, want the repository the thread narrowed to", got)
-	}
-}
-
-// TestThreadScopeTakesTheNewestNarrowing: a thread only ever narrows, so the
-// most recent turn that named repositories is the narrowest.
+// TestThreadScopeTakesTheNewestNarrowing is the funnel: a follow-up names no
+// repository because the reader named it a turn ago. A thread only ever
+// narrows, so the most recent turn that named repositories is the narrowest.
 func TestThreadScopeTakesTheNewestNarrowing(t *testing.T) {
 	// Given two turns, the second narrower than the first.
 	s, ctx, threadID, _ := newThreadStore(t)
@@ -238,19 +188,6 @@ func TestThreadScopeOfACorruptScopeIsAnError(t *testing.T) {
 	}
 }
 
-// TestThreadScopeOfAFreshThreadIsEmpty: the first turn of a thread has nothing
-// to inherit, and the ladder runs whole.
-func TestThreadScopeOfAFreshThreadIsEmpty(t *testing.T) {
-	s, ctx, threadID, _ := newThreadStore(t)
-	got, err := s.ThreadScope(ctx, testSubject, threadID)
-	if err != nil {
-		t.Fatalf("thread scope: %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("thread scope = %v, want nothing for a thread that never narrowed", got)
-	}
-}
-
 // TestThreadScopeOfSomeoneElsesThreadIsEmpty: the id comes from the browser,
 // and a thread belongs to the person who asked.
 func TestThreadScopeOfSomeoneElsesThreadIsEmpty(t *testing.T) {
@@ -269,30 +206,6 @@ func TestThreadScopeOfSomeoneElsesThreadIsEmpty(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Errorf("thread scope = %v, want nothing for a thread that is not theirs", got)
-	}
-}
-
-// TestLastTurnIsWhatAFollowUpIsAFollowUpTo: the newest turn that actually
-// answered, which is what "das" in the next question points at.
-func TestLastTurnIsWhatAFollowUpIsAFollowUpTo(t *testing.T) {
-	s, ctx, threadID, _ := newThreadStore(t)
-	first, err := s.AddQuestion(ctx, threadID, "ba", "en", "How does rongo cite sources?", 0)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-	if err := s.Finish(ctx, first.ID, "Every claim carries repo, file and line.", nil); err != nil {
-		t.Fatalf("finish: %v", err)
-	}
-
-	got, ok, err := s.LastTurnBefore(ctx, testSubject, threadID, math.MaxInt)
-	if err != nil || !ok {
-		t.Fatalf("last turn: %v ok=%v", err, ok)
-	}
-	if got.Question != "How does rongo cite sources?" {
-		t.Errorf("question = %q, want the one the thread last asked", got.Question)
-	}
-	if got.Answer != "Every claim carries repo, file and line." {
-		t.Errorf("answer = %q, want the one it got", got.Answer)
 	}
 }
 

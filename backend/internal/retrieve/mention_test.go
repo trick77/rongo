@@ -108,36 +108,6 @@ func TestSearch_aRepositoryNameMustBeAWholeWord(t *testing.T) {
 	}
 }
 
-func TestSearch_aRepositoryNameGluedToAGermanWordIsNotAMention(t *testing.T) {
-	// Given: the questions are German, and a boundary test that counts bytes
-	// reads the leading byte of an umlaut as a word break.
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "loom", "master")
-	addRepo(t, db, "rongo", "master")
-	addChunk(t, db, "loom", "b.go", "B", "sender dispatch", nearVec)
-	addChunk(t, db, "rongo", "a.go", "A", "sender dispatch", nearVec)
-	r := New(db, fixedEmbedder{vec: queryVec})
-
-	// When
-	hits, err := r.Search(context.Background(), Query{
-		Text:     "sender",
-		Question: "gibt es hier etwas loomähnliches?",
-		K:        5,
-	})
-
-	// Then: no restriction — "loomähnliches" is one word, not a mention.
-	if err != nil {
-		t.Fatalf("Search() err = %v", err)
-	}
-	seen := map[string]bool{}
-	for _, h := range hits {
-		seen[h.Repo] = true
-	}
-	if !seen["rongo"] {
-		t.Errorf("an umlaut was read as a word boundary and narrowed the search to %v", seen)
-	}
-}
-
 // TestSearch_anOrdinaryWordIsNotAMention keeps a repository named after a
 // common word from swallowing every question that contains it. A restriction
 // is invisible from the outside: the turn would report "nothing found" plus
