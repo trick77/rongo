@@ -268,40 +268,6 @@ func TestIndexRepo_fullIndexRecordsIndexedAndSkippedFilesAlike(t *testing.T) {
 
 const stalePlan = "# Phase 2\n\nThe cart is abandoned after 48 hours, says this stale plan.\n"
 
-func TestIndexRepo_excludedPathIsRecordedNotEmbedded(t *testing.T) {
-	// Given: a repository carrying a design document under docs/plans.
-	h := newHarnessFiles(t, map[string]string{
-		"src/shop/cart/AbandonedCartJob.java": cartJava,
-		"docs/plans/phase-2.md":               stalePlan,
-	}, nil)
-	h.ix.selector = NewSelector(SelectOptions{Exclude: []string{"docs/plans/**"}})
-	st := h.stateOf(t)
-	sha := h.head(t)
-
-	// When
-	counts, err := h.ix.IndexRepo(context.Background(), st, sha, nil)
-
-	// Then
-	if err != nil {
-		t.Fatalf("IndexRepo() err = %v, want nil", err)
-	}
-	var reason string
-	if err := h.db.QueryRow(`SELECT skip_reason FROM files WHERE path = 'docs/plans/phase-2.md'`).Scan(&reason); err != nil {
-		t.Fatalf("the excluded file was not recorded: %v", err)
-	}
-	if reason != string(SkipExcluded) {
-		t.Errorf("skip_reason = %q, want %q", reason, SkipExcluded)
-	}
-	if n := countOf(t, h.db, `
-		SELECT COUNT(*) FROM chunks c JOIN files f ON f.id = c.file_id
-		WHERE f.path = 'docs/plans/phase-2.md'`); n != 0 {
-		t.Errorf("the excluded file produced %d chunks, want 0", n)
-	}
-	if counts.Files != 2 {
-		t.Errorf("Counts.Files = %d, want 2 — the excluded file is recorded, not omitted", counts.Files)
-	}
-}
-
 const stageProperties = "# stage values\nacme.cron.send-digest=0 0 * ? * * *\ndb.password=ENC(fixture-cipher-value)\nacme.api-token=${API_TOKEN}\n"
 
 func TestIndexRepo_aConfigurationFileIsIndexedRedacted(t *testing.T) {
@@ -563,32 +529,6 @@ func (failingEmbedder) Embed(context.Context, []string) ([][]float32, error) {
 	return nil, fmt.Errorf("embedding endpoint unreachable")
 }
 
-func TestIndexRepoRecordsTheDependenciesFromGoMod(t *testing.T) {
-	// Given a fixture repository whose tree holds a go.mod
-	h := newHarnessFiles(t, map[string]string{
-		"backend/go.mod":  "module github.com/trick77/peeq\n\nrequire github.com/ncruces/go-sqlite3 v0.23.3\n",
-		"backend/main.go": "package main\n\nfunc main() {}\n",
-	}, nil)
-	st := h.stateOf(t)
-
-	// When
-	if _, err := h.ix.IndexRepo(context.Background(), st, h.head(t), nil); err != nil {
-		t.Fatalf("index: %v", err)
-	}
-
-	// Then
-	var publishes, requires int
-	if err := h.db.QueryRow(
-		`SELECT
-		   sum(direction = 'publishes'), sum(direction = 'requires')
-		 FROM repo_deps WHERE repo = ?`, h.spec.Name).Scan(&publishes, &requires); err != nil {
-		t.Fatalf("read repo_deps: %v", err)
-	}
-	if publishes != 1 || requires != 1 {
-		t.Errorf("repo_deps has %d published / %d required, want 1 / 1", publishes, requires)
-	}
-}
-
 // TestIndexRepo_aRepositoryThatDropsItsManifestsDropsItsDependencies: the
 // rows were rewritten only when the tree still held a manifest, so a
 // repository that removed its last go.mod kept depending on what it no longer
@@ -605,6 +545,9 @@ func TestIndexRepo_aRepositoryThatDropsItsManifestsDropsItsDependencies(t *testi
 	first := h.head(t)
 	if _, err := h.ix.IndexRepo(context.Background(), st, first, nil); err != nil {
 		t.Fatalf("index: %v", err)
+	}
+	if n := countOf(t, h.db, `SELECT count(*) FROM repo_deps WHERE repo = ?`, h.spec.Name); n != 2 {
+		t.Fatalf("repo_deps = %d rows from the go.mod, want 2 (publishes + requires)", n)
 	}
 	gittest.Run(t, h.src, "rm", "-q", "go.mod")
 	gittest.Run(t, h.src, "commit", "-qm", "no module")

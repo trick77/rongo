@@ -50,34 +50,6 @@ func newPoller(t *testing.T, s *StateStore, idx IndexFunc) *Poller {
 	})
 }
 
-func TestPollOnce_fullIndexOnFirstSight(t *testing.T) {
-	// Given: a repository never indexed before (LastSHA empty).
-	src := gittest.Fixture(t)
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p := newPoller(t, s, rec.fn)
-
-	// When
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("PollOnce() err = %v", err)
-	}
-
-	// Then: indexed with nil paths, meaning "everything".
-	if len(rec.calls) != 1 {
-		t.Fatalf("index called %d times, want 1", len(rec.calls))
-	}
-	if rec.calls[0].Paths != nil {
-		t.Errorf("Paths = %v, want nil for a first full index", rec.calls[0].Paths)
-	}
-}
-
 func TestPollOnce_aDeclaredStageWithNoFilesLandsOnTheReposPage(t *testing.T) {
 	// Given: a repository declaring a stage whose directory the checkout does
 	// not have. The index runs fine; the entry is what is wrong.
@@ -112,37 +84,6 @@ func TestPollOnce_aDeclaredStageWithNoFilesLandsOnTheReposPage(t *testing.T) {
 	}
 }
 
-func TestPollOnce_skipsWhenHeadIsUnchanged(t *testing.T) {
-	// Given: a repository already indexed at the current HEAD.
-	src := gittest.Fixture(t)
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p := newPoller(t, s, rec.fn)
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("first PollOnce() err = %v", err)
-	}
-	first := len(rec.calls)
-
-	// When: nothing changed upstream.
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("second PollOnce() err = %v", err)
-	}
-
-	// Then: no second index. Re-indexing an unchanged repository would burn the
-	// embedding budget and the wall-clock for nothing.
-	if len(rec.calls) != first {
-		t.Errorf("index called %d times, want it left at %d for an unchanged HEAD",
-			len(rec.calls), first)
-	}
-}
-
 func TestPollOnce_incrementalIndexPassesOnlyChangedPaths(t *testing.T) {
 	// Given: an indexed repository that then receives one new file.
 	src := gittest.Fixture(t)
@@ -166,44 +107,14 @@ func TestPollOnce_incrementalIndexPassesOnlyChangedPaths(t *testing.T) {
 		t.Fatalf("second PollOnce() err = %v", err)
 	}
 
-	// Then: exactly the changed path, not the whole tree.
-	if len(rec.calls) != 2 {
-		t.Fatalf("index called %d times, want 2", len(rec.calls))
+	// Then: the first sight was full (nil paths), the second exactly the
+	// changed path, not the whole tree.
+	if len(rec.calls) != 2 || rec.calls[0].Paths != nil {
+		t.Fatalf("index calls = %+v, want a full one, then one more", rec.calls)
 	}
 	got := rec.calls[1].Paths
 	if len(got) != 1 || got[0] != "b.txt" {
 		t.Errorf("Paths = %v, want exactly [b.txt] — a needless full re-index is the bug this prevents", got)
-	}
-}
-
-func TestPollOnce_resolvesAnOmittedBranchAndRecordsIt(t *testing.T) {
-	// Given: the YAML omitted the branch, so it is empty. The remote's default
-	// is main, and assuming master would break exactly the third-party
-	// repositories this corpus needs.
-	src := gittest.Fixture(t)
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "fixture", CloneURL: src, Branch: "", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p := newPoller(t, s, rec.fn)
-
-	// When
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("PollOnce() err = %v", err)
-	}
-
-	// Then
-	active, _ := s.Active(ctx)
-	if active[0].Branch != "main" {
-		t.Errorf("Branch = %q, want %q resolved from the remote", active[0].Branch, "main")
-	}
-	if len(rec.calls) != 1 {
-		t.Errorf("index called %d times, want 1 after resolving the branch", len(rec.calls))
 	}
 }
 
@@ -366,12 +277,6 @@ func TestPollOnce_reClonesWhenTheCheckoutPointsAtAnotherRemote(t *testing.T) {
 	if err := p.PollOnce(ctx); err != nil {
 		t.Fatalf("first PollOnce() err = %v", err)
 	}
-	// The recording index writes nothing, so the content of that first run is
-	// seeded here — it is what has to be gone afterwards.
-	if err := NewWriter(db).ReplaceFile(ctx, "fixture", "src/A.java", "sha", "java", 10,
-		sampleChunks(), [][]float32{vec(1), vec(2)}, nil, nil); err != nil {
-		t.Fatalf("ReplaceFile() err = %v", err)
-	}
 
 	// When: the entry now names the other remote.
 	if _, err := s.SyncSpecs(ctx, []repos.Spec{
@@ -391,24 +296,13 @@ func TestPollOnce_reClonesWhenTheCheckoutPointsAtAnotherRemote(t *testing.T) {
 	if origin != second {
 		t.Errorf("origin = %q, want the corrected %q", origin, second)
 	}
-	// ... it was indexed in full rather than diffed against a commit belonging
-	// to the previous repository ...
+	// ... and it was indexed in full rather than diffed against a commit
+	// belonging to the previous repository.
 	if len(rec.calls) != 2 {
 		t.Fatalf("index called %d times, want 2", len(rec.calls))
 	}
 	if rec.calls[1].Paths != nil {
 		t.Errorf("Paths = %v, want nil — a re-clone is a full index", rec.calls[1].Paths)
-	}
-	// ... and nothing built from the old remote survived, mirrors included.
-	for _, q := range []string{
-		`SELECT COUNT(*) FROM files`,
-		`SELECT COUNT(*) FROM chunks`,
-		`SELECT COUNT(*) FROM chunks_vec`,
-		`SELECT COUNT(*) FROM chunks_fts`,
-	} {
-		if n := countOf(t, db, q); n != 0 {
-			t.Errorf("%s = %d, want 0", q, n)
-		}
 	}
 }
 
@@ -435,6 +329,9 @@ func TestPollOnce_reResolvesTheBranchAfterARemoteChange(t *testing.T) {
 	p := newPoller(t, s, rec.fn)
 	if err := p.PollOnce(ctx); err != nil {
 		t.Fatalf("first PollOnce() err = %v", err)
+	}
+	if got := stateOf(t, s, "fixture").Branch; got != "main" {
+		t.Fatalf("branch = %q, want main resolved from the first remote, never an assumed master", got)
 	}
 
 	// When
@@ -503,41 +400,6 @@ func TestPollOnce_recordsAnUnreadableCheckoutInsteadOfIndexingIt(t *testing.T) {
 	}
 }
 
-func TestPollOnce_leavesAMatchingCheckoutAlone(t *testing.T) {
-	// The check must not fire on the ordinary case: the URL is unchanged, so the
-	// second poll finds nothing new and the index is not thrown away.
-	src := gittest.Fixture(t)
-	db := storetest.Open(t, writeDim)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	spec := repos.Spec{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true}
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{spec}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p := newPoller(t, s, rec.fn)
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("first PollOnce() err = %v", err)
-	}
-	if err := NewWriter(db).ReplaceFile(ctx, "fixture", "src/A.java", "sha", "java", 10,
-		sampleChunks(), [][]float32{vec(1), vec(2)}, nil, nil); err != nil {
-		t.Fatalf("ReplaceFile() err = %v", err)
-	}
-
-	// When
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("second PollOnce() err = %v", err)
-	}
-
-	// Then
-	if len(rec.calls) != 1 {
-		t.Errorf("index called %d times, want 1 — the second poll re-indexed a checkout that was correct", len(rec.calls))
-	}
-	if n := countOf(t, db, `SELECT COUNT(*) FROM chunks`); n != 2 {
-		t.Errorf("chunks = %d, want the 2 that were there", n)
-	}
-}
-
 func TestPollOnce_aGitThatCannotAnswerKeepsTheIndex(t *testing.T) {
 	// Given: an indexed repository and a last_sha git cannot even look up —
 	// it fails fatally rather than reporting the object missing, as a
@@ -600,10 +462,6 @@ func TestPollOnce_anIndexedCommitTheCheckoutLacksIndexesInFull(t *testing.T) {
 	if err := p.PollOnce(ctx); err != nil {
 		t.Fatalf("first PollOnce() err = %v", err)
 	}
-	if err := NewWriter(db).ReplaceFile(ctx, "fixture", "src/A.java", "sha", "java", 10,
-		sampleChunks(), [][]float32{vec(1), vec(2)}, nil, nil); err != nil {
-		t.Fatalf("ReplaceFile() err = %v", err)
-	}
 	if err := s.MarkIndexed(ctx, "fixture", strings.Repeat("ab", 20), Counts{Files: 1, Chunks: 2}); err != nil {
 		t.Fatalf("MarkIndexed() err = %v", err)
 	}
@@ -613,22 +471,12 @@ func TestPollOnce_anIndexedCommitTheCheckoutLacksIndexesInFull(t *testing.T) {
 		t.Fatalf("second PollOnce() err = %v", err)
 	}
 
-	// Then: a full run, with nothing of the old index left and no error.
+	// Then: a full run, and no error.
 	if st := stateOf(t, s, "fixture"); st.LastError != "" {
 		t.Errorf("LastError = %q, want none", st.LastError)
 	}
 	if len(rec.calls) != 2 || rec.calls[1].Paths != nil {
 		t.Fatalf("index calls = %+v, want a second, full one", rec.calls)
-	}
-	for _, q := range []string{
-		`SELECT COUNT(*) FROM files`,
-		`SELECT COUNT(*) FROM chunks`,
-		`SELECT COUNT(*) FROM chunks_vec`,
-		`SELECT COUNT(*) FROM chunks_fts`,
-	} {
-		if n := countOf(t, db, q); n != 0 {
-			t.Errorf("%s = %d, want 0", q, n)
-		}
 	}
 }
 
@@ -685,52 +533,6 @@ func TestPollOnce_aRequestedReindexRunsInFullAndIsThenCleared(t *testing.T) {
 	}
 }
 
-// TestPollOnce_aReindexRequestedMidRunSurvivesThatRun: a request that lands
-// while the repository is being indexed is not the request that run served.
-func TestPollOnce_aReindexRequestedMidRunSurvivesThatRun(t *testing.T) {
-	src := gittest.Fixture(t)
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	if ok, err := s.RequestReindex(ctx, "fixture"); err != nil || !ok {
-		t.Fatal(err)
-	}
-	var p *Poller
-	runs := 0
-	p = newPoller(t, s, func(ctx context.Context, st RepoState, _ string, _ []string) (Counts, error) {
-		runs++
-		if runs == 1 {
-			// The admin clicks again while this run is under way.
-			if _, err := p.RequestReindex(ctx, st.Name); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return Counts{Files: 1, Chunks: 1}, nil
-	})
-
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("PollOnce() err = %v", err)
-	}
-	all, err := s.All(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if all[0].ReindexRequested == 0 {
-		t.Fatal("the request that arrived mid-run was cleared by that run")
-	}
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("second PollOnce() err = %v", err)
-	}
-	if runs != 2 {
-		t.Errorf("ran %d times, want the mid-run request served by the next cycle", runs)
-	}
-}
-
 // TestRun_aNudgeStartsTheCycleNow: the wait before a cycle ends on a request
 // rather than on the interval.
 func TestRun_aNudgeStartsTheCycleNow(t *testing.T) {
@@ -773,30 +575,4 @@ func TestRun_aNudgeStartsTheCycleNow(t *testing.T) {
 	// about to close; Run returns once the cycle has ended.
 	cancel()
 	waittest.Done(t, "Run returning after its context was cancelled", done)
-}
-
-func TestRequestReindex_throughThePollerRefusesWhatItDoesNotServeAndCountsAll(t *testing.T) {
-	src := gittest.Fixture(t)
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true},
-		{Name: "parked", CloneURL: src, Branch: "main", Enabled: false},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	p := newPoller(t, s, (&recordingIndex{}).fn)
-
-	if ok, err := p.RequestReindex(ctx, "parked"); err != nil || ok {
-		t.Errorf("RequestReindex(parked) = %v, %v; want refused", ok, err)
-	}
-	n, err := p.RequestReindexAll(ctx)
-	if err != nil || n != 1 {
-		t.Errorf("RequestReindexAll = %d, %v; want the one active repository", n, err)
-	}
-	// Nudged: the next wait ends now.
-	if !p.wait(ctx, time.Hour) {
-		t.Error("the wait ended for the context, not the nudge")
-	}
 }

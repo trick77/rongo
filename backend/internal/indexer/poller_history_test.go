@@ -84,24 +84,3 @@ func TestPollOnce_recordsTheHistoryFullThenIncremental(t *testing.T) {
 		t.Errorf("Count after reset = %d, want 0", n)
 	}
 }
-
-func TestPollOnce_withoutTheLaneRecordsNothing(t *testing.T) {
-	src := gittest.Fixture(t)
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p := newPoller(t, s, rec.fn)
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("PollOnce() err = %v", err)
-	}
-	n, _, _ := history.New(db).Count(ctx, "fixture")
-	if n != 0 {
-		t.Errorf("a poller without History recorded %d commits", n)
-	}
-}

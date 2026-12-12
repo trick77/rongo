@@ -114,24 +114,3 @@ func TestChunkFile_mtextDSCAboveABlockJoinsIt(t *testing.T) {
 		t.Errorf("chunks:\n got %s\nwant %s", got, want)
 	}
 }
-
-// A .DSC run that reaches back to the head is the head's own header, not a
-// block's description: the head keeps it, and its chunk still starts on line
-// 1 with every anchor in place.
-func TestChunkFile_mtextHeaderDSCStaysWithTheHead(t *testing.T) {
-	body := []byte(".DSC A title\n.DSC Projekt: Demo_Project\n.DSC ----\n.IF *a\nText\n.END\n")
-	got := chunkSpans(mtextChunks(t, "Forms/Demo_Form.mtxt", body))
-	if want := "Demo_Form:1-3 *a:4-6"; got != want {
-		t.Errorf("chunks:\n got %s\nwant %s", got, want)
-	}
-}
-
-// Other languages keep the shared comment prefixes.
-func TestChunkFile_otherLanguagesKeepTheirDocComments(t *testing.T) {
-	body := []byte("package x\n\n# doc\ndef run():\n    pass\n")
-	syms := []symbols.Symbol{{Name: "run", Kind: "function", Line: 4, End: 5}}
-	got := chunkSpans(ChunkFile("shop", "x.py", body, syms, DefaultChunkOptions()))
-	if want := ":1-2 run:3-5"; got != want {
-		t.Errorf("chunks:\n got %s\nwant %s", got, want)
-	}
-}

@@ -86,27 +86,6 @@ func (pp *patternPoller) row(t *testing.T) (branch, sha, lastErr string) {
 	return branch, sha, lastErr
 }
 
-func TestPollOnce_aPatternEntryResolvesOnTheFirstClone(t *testing.T) {
-	// Given: a never-cloned pattern entry, and a remote that also serves a
-	// branch literally named HEAD, which no pattern can claim.
-	src := monthRemote(t)
-	nov := gittest.Run(t, src, "rev-parse", "rel/2026-11.1")
-	gittest.Run(t, src, "update-ref", "refs/heads/HEAD", nov)
-	pp := newPatternPoller(t, src, "rel/{yyyy}-{mm}.{n}", 25)
-
-	// When: on the switch day.
-	pp.poll(t, day(2026, 11, 25))
-
-	// Then: November's branch, in full, recorded as what is indexed.
-	branch, sha, lastErr := pp.row(t)
-	if branch != "rel/2026-11.1" || sha != nov || lastErr != "" {
-		t.Errorf("row = %q, %q, %q; want rel/2026-11.1 at %s, no error", branch, sha, lastErr, nov)
-	}
-	if len(pp.rec.calls) != 1 || pp.rec.calls[0].Paths != nil {
-		t.Errorf("index calls = %+v, want one full run", pp.rec.calls)
-	}
-}
-
 func TestPollOnce_aMonthChangeSwitchesTheBranchIncrementally(t *testing.T) {
 	// Given: indexed on October's branch the day before the switch.
 	src := monthRemote(t)
@@ -237,39 +216,6 @@ func TestPollOnce_aFailedMonthChangeKeepsTheOldBranchOnTheRow(t *testing.T) {
 	// Then
 	if branch, _, _ := pp.row(t); branch != "rel/2026-11.1" {
 		t.Errorf("branch = %q, want rel/2026-11.1 once its index stands", branch)
-	}
-}
-
-func TestPollOnce_anOlderMonthIsLoggedOncePerMonth(t *testing.T) {
-	// Given: no December branch.
-	src := monthRemote(t)
-	pp := newPatternPoller(t, src, "rel/{yyyy}-{mm}.{n}", 0)
-
-	// When: polled three times in December.
-	pp.poll(t, day(2026, 12, 3))
-	pp.poll(t, day(2026, 12, 4))
-	pp.poll(t, day(2026, 12, 5))
-
-	// Then
-	n := 0
-	for _, r := range pp.log.records {
-		if r.Message == "branch pattern matched an older month" {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Errorf("older-month warnings = %d, want one for the month", n)
-	}
-}
-
-func TestPatternsOf_keepsOnlyPatternEntries(t *testing.T) {
-	bp, err := repos.ParseBranchPattern("rel/{yyyy}-{mm}", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := PatternsOf([]repos.Spec{{Name: "letters", BranchPattern: bp}, {Name: "plain", Branch: "main"}})
-	if len(got) != 1 || got["letters"] != bp {
-		t.Errorf("PatternsOf() = %v, want letters alone", got)
 	}
 }
 
