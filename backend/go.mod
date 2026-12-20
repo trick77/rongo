@@ -9,8 +9,8 @@ require (
 	github.com/trick77/ship/kit/auth v0.4.6
 	github.com/trick77/toolkit v0.15.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/crypto v0.60.0
-	golang.org/x/mod v0.43.0
+	golang.org/x/crypto v0.61.0
+	golang.org/x/mod v0.44.0
 )
 
 require (
