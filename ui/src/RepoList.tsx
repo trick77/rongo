@@ -315,9 +315,7 @@ function FailureNotice({
       className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-ui-lg border border-danger/50 bg-danger/10 px-4.5 py-3.5"
     >
       <div className="min-w-0 flex-1 basis-64">
-        <p className="font-medium text-ink">
-          {repo.name} could not be updated
-        </p>
+        <p className="font-medium text-ink">{repo.name} could not be updated</p>
         <p className="mt-0.5 text-sm text-ink-dim">
           {repo.last_indexed_at
             ? `Answers use the state from ${relative(repo.last_indexed_at)}.`
@@ -757,6 +755,15 @@ function ProjectPanel({
           healthy row carries no badge either; only what is off the ordinary
           gets a word. */}
       <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+        {/* Fixed widths, so the columns line up from one project's table to the
+            next. On the cols: the hidden heading row would set them otherwise.
+            Not on a phone: the stacked rows would all sit in the first one. */}
+        <colgroup className="max-sm:hidden">
+          <col className="w-[24%]" />
+          <col />
+          <col className="w-[150px]" />
+          <col className="w-[96px]" />
+        </colgroup>
         <thead className="sr-only">
           <tr>
             <th scope="col">Repository</th>
@@ -770,8 +777,7 @@ function ProjectPanel({
             <tr
               key={r.name}
               data-state={rowState(r)}
-              // Stacked on a phone, columns from sm. The columns are fixed
-              // widths so they line up from one project's table to the next.
+              // Stacked on a phone, columns from sm.
               className="align-baseline max-sm:block max-sm:border-t max-sm:border-border-soft max-sm:py-2.5 sm:[&>*]:border-t sm:[&>*]:border-border-soft sm:[&>*]:py-2.5"
             >
               <th
