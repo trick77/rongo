@@ -120,10 +120,13 @@
      rather than as the brightest text on the page. */
   --color-wordmark: #f4f0e8;
   --color-muted: #9c9a92;
-  --color-faint: #6f6d66;
+  /* Faint text still has to be read: 4.9:1 on bg. The #6f6d66 it replaced was
+     3.2:1. Same value in ../loom and ../peeq; do not darken it here alone. */
+  --color-faint: #918f87;
   --color-accent: #c6613f;
   --color-accent-strong: #d97757;
-  --color-accent-fill: #c25f34;
+  /* Under ink text, 4.8:1; #c25f34 was 4.0:1. */
+  --color-accent-fill: #b1532b;
   --color-accent-dim: #5a3527;
   --color-online: #5aa06a;
   --color-danger: #c14638;
