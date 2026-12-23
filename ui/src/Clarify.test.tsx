@@ -24,20 +24,51 @@ const candidates = [
 
 describe("Clarify", () => {
   it("names every candidate with its repo and one line", () => {
-    // The repository is the first thing on the entry and stands on a line of
-    // its own: it is what tells two candidates with the same shape apart, and
-    // trailing it after the title left it reading as a footnote.
     strict(<Clarify candidates={candidates} onChoose={() => {}} />);
 
     expect(screen.getByText("Through the login service")).toBeTruthy();
-    expect(screen.getByText("peeq")).toBeTruthy();
-    expect(screen.getByText("master")).toBeTruthy();
+    expect(screen.getByText("peeq").title).toBe("branch master");
     expect(screen.getByText(/central login service/)).toBeTruthy();
 
     expect(screen.getByText("Through the legacy adapter")).toBeTruthy();
-    expect(screen.getByText("peeq-legacy")).toBeTruthy();
-    expect(screen.getByText("release-2024.3")).toBeTruthy();
+    expect(screen.getByText("peeq-legacy").title).toBe("branch release-2024.3");
     expect(screen.getByText(/against LDAP/)).toBeTruthy();
+  });
+
+  it("counts a project's repositories and never repeats its name", () => {
+    strict(
+      <Clarify
+        candidates={[
+          {
+            idx: 0,
+            title: "Billing",
+            summary: "Invoices.",
+            repo: "billing",
+            branch: "main",
+            members: ["billing-core", "billing-ui"],
+          },
+          {
+            idx: 1,
+            title: "Ledger",
+            summary: "Bookings.",
+            repo: "ledger",
+            branch: "main",
+          },
+        ]}
+        onChoose={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("2 repositories").title).toBe(
+      "billing-core, billing-ui",
+    );
+    expect(screen.queryByText("ledger")).toBeNull();
+  });
+
+  it("does not fold while the choice is open", () => {
+    strict(<Clarify candidates={candidates} onChoose={() => {}} />);
+
+    expect(screen.getAllByRole("button")).toHaveLength(candidates.length);
   });
 
   it("reports the candidate index back on a choice", async () => {
@@ -126,7 +157,6 @@ describe("Clarify", () => {
       screen.getByText("Token cost per turn").closest("button")?.textContent ??
       "";
     expect(named).toContain("peeq");
-    expect(named).toContain("master");
 
     await user.click(screen.getByText("All repositories"));
     expect(onChoose).toHaveBeenCalledWith(2);
