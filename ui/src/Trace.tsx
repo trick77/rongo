@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useOpenUntil } from "./hooks";
 import { Chevron } from "./icons";
 import { locateSummary, type LocateFile } from "./locateTrace";
+import { roleName, type Audience } from "./turns";
 import { str, strs } from "./wire";
 
 /**
@@ -27,10 +28,26 @@ export type Step = {
   detail?: StepDetail;
 };
 
-const doneLabel = "Done";
-const waitingLabel = "Waiting for a choice";
-const decidedLabel = "Asked back, choice made";
-const failedLabel = "The turn failed";
+/** The turn in one line: what came of it, for whom. */
+function closingLabel(state: TraceState, audience: Audience): string {
+  const reader = (audience === "dev" ? "a " : "an ") + roleName(audience);
+  switch (state) {
+    case "waiting":
+      return `Searched for ${reader}`;
+    case "decided":
+      return "Asked back, choice made";
+    case "failed":
+      return "The turn failed";
+    default:
+      return `Answered for ${reader}`;
+  }
+}
+
+/** A whole turn's length, in the words of a sentence. */
+function took(ms: number): string {
+  const s = Math.max(Math.round(ms / 1000), 1);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
 
 /**
  * The backend reports a step as one word. The label is what a person reads,
@@ -595,10 +612,11 @@ function Detail({ step, detail }: { step: string; detail: StepDetail }) {
  * what it found carries that under its label.
  *
  * The closing row is the state the turn ended in, and it is also the toggle: when
- * the turn closes, the steps roll up behind it and the finished trace is one row
- * carrying its node and the total. A chevron opens it again, and once the reader
- * has opened it nothing closes it behind their back - the roll-up fires on the
- * running -> closed transition, once.
+ * the turn closes, the steps roll up under it and the finished trace is one quiet
+ * line saying who was answered and how long it took. A chevron opens it again, and
+ * once the reader has opened it nothing closes it behind their back - the roll-up
+ * fires on the running -> closed transition, once. A turn whose steps were never
+ * kept, or never sent (a shared page), has the line and nothing to open.
  *
  * `role="status"` and `aria-live="polite"` while the turn is this session's, so
  * progress is read out as it happens and the row it closes on is announced. A
@@ -612,9 +630,15 @@ export default function Trace({
   startedAt,
   endedAt = null,
   live = true,
+  audience = "ba",
+  language = "",
 }: {
   steps: Step[];
   state: TraceState;
+  /** Whom the turn was answered for. */
+  audience?: Audience;
+  /** The answer's language by name, when it is not the page's own. */
+  language?: string;
   /** When the turn was sent; the total on the closing row counts from here. */
   startedAt: number;
   /** When the turn closed, or null while it runs. */
@@ -639,27 +663,43 @@ export default function Trace({
   }, [state]);
 
   const closedAt = endedAt ?? now;
-  const closing =
-    state === "done"
-      ? { label: doneLabel, node: "node-done", text: "text-ink" }
-      : state === "waiting"
-        ? { label: waitingLabel, node: "node-ochre", text: "text-ochre" }
-        : state === "decided"
-          ? { label: decidedLabel, node: "node-decided", text: "text-muted" }
-          : state === "failed"
-            ? {
-                label: failedLabel,
-                node: "node-fail",
-                text: "text-accent-strong",
-              }
-            : null;
+  const told = steps.length > 0;
+  const label =
+    closingLabel(state, audience) +
+    // Without steps the span is not known either: the record has none. After a
+    // choice it would read as how long the reader took to make it.
+    (told && state !== "decided"
+      ? ` ${state === "failed" ? "after" : "in"} ${took(closedAt - startedAt)}`
+      : "");
 
   return (
     <div
       role={live ? "status" : undefined}
       aria-live={live ? "polite" : undefined}
-      className="trace mt-4"
+      className="trace mt-2 text-[13px] text-muted"
     >
+      {state !== "running" && (
+        <div className="flex min-h-7 flex-wrap items-center gap-x-3">
+          {told ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+              className="flex min-h-7 items-center gap-1.5 text-left hover:text-ink pointer-coarse:min-h-11"
+            >
+              {label}
+              <Chevron open={open} />
+            </button>
+          ) : (
+            <span>{label}</span>
+          )}
+          {language && <span className="text-faint">{language}</span>}
+          {/* The card under this says it to the eye. */}
+          {live && state === "waiting" && (
+            <span className="sr-only">Waiting for a choice</span>
+          )}
+        </div>
+      )}
       <div
         className={"trace-steps" + (open ? " trace-steps-open" : "")}
         aria-hidden={open ? undefined : true}
@@ -698,34 +738,6 @@ export default function Trace({
           </ol>
         </div>
       </div>
-      {closing && (
-        <ol className="steps text-sm text-muted">
-          <li>
-            <span
-              className={"node node-end " + closing.node}
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpen((v) => !v)}
-              className="flex items-center gap-1.5 text-left"
-            >
-              <span className={"leading-7 font-medium " + closing.text}>
-                {closing.label}
-              </span>
-              {/* Up, not down: the steps are above this row. And faint, the
-                  weight of the copy control - the label is what carries the row. */}
-              <span className="text-faint transition-colors">
-                <Chevron open={open} up />
-              </span>
-            </button>
-            <time className="font-mono text-[11.5px] leading-7 tabular-nums text-faint">
-              {seconds(closedAt - startedAt)}
-            </time>
-          </li>
-        </ol>
-      )}
     </div>
   );
 }

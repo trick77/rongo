@@ -270,14 +270,9 @@ describe("The thread badge", () => {
     );
 
     const button = screen.getByRole("button", { name: "Thread token stats" });
-    expect(button.textContent).toContain("25,916 tok");
     // Two places always, at the head: a third digit there was noise.
-    expect(button.textContent).toContain("$0.01");
-    expect(button.textContent).not.toContain("$0.013");
-    // Below sm the price alone: the count sits in the sm-only part.
-    expect(button.querySelector(".sm\\:inline")?.textContent).toContain(
-      "25,916 tok",
-    );
+    expect(button.textContent).toBe("$0.01");
+    expect(button.title).toBe("25,916 tok");
     expect(button.className).not.toContain("hidden");
     await user.click(button);
     expect(onOpen).toHaveBeenCalledTimes(1);

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import ThreadView, { useSourcesPane, SourcesPane } from "../ThreadView";
-import { threadRail } from "../page";
+import ThreadView from "../ThreadView";
 
 import { type SourceRef } from "../SourceView";
 import CitationViewer from "../CitationViewer";
@@ -34,17 +33,9 @@ type State =
 
 export default function SharePage({ token }: { token: string }) {
   const [state, setState] = useState<State>({ s: "loading" });
-  const [hot, setHot] = useState<number | null>(null);
   const [viewing, setViewing] = useState<SourceRef | null>(null);
   // Stable, so the viewer's keydown listener is attached once.
   const closeViewer = useCallback(() => setViewing(null), []);
-  // The same rule the answering page follows: untouched, the pane answers to
-  // the audience of the turn it would show, and the reader's own click wins
-  // from then on. A share is one thread and never changes, so nothing resets
-  // it. The audience is on the wire — handlePublicShare drops the follow-ups,
-  // the per-turn usage and the timeline, and nothing else.
-  // Nothing resets it: a share never gains a turn.
-  const pane = useSourcesPane(state.s === "ready" ? state.turns : []);
 
   // Belt and braces with the X-Robots-Tag the two public endpoints set: a
   // crawler that reaches the page rather than the API sees this one. Removed
@@ -141,12 +132,17 @@ export default function SharePage({ token }: { token: string }) {
     );
   }
 
-  const { showSources, listedTurn, toggleSources, closeSources } = pane;
+  // The share's own endpoints, never /api/source: that one takes any
+  // repo/path/sha and would be a reader for the whole indexed corpus.
+  const endpoints = {
+    source: `/api/shares/${encodeURIComponent(token)}/source`,
+    commit: `/api/shares/${encodeURIComponent(token)}/commit`,
+  };
 
   return (
-    // The app's own shell: a 56px header over the thread, and the Sources
-    // column where there is room for it. The chrome stays English — the
-    // answers keep the language they were written in, as everywhere else.
+    // The app's own shell: a 56px header over the thread. The chrome stays
+    // English — the answers keep the language they were written in, as
+    // everywhere else.
     <div className="grid h-dvh grid-rows-[56px_1fr] [@media(max-height:500px)]:grid-rows-[44px_1fr]">
       <header className="grid grid-cols-[auto_1fr_auto] items-center border-b border-border bg-panel">
         <div className="flex h-full items-center gap-2.5 px-2 lg:px-5">
@@ -170,14 +166,7 @@ export default function SharePage({ token }: { token: string }) {
         </div>
       </header>
 
-      <div
-        className={
-          "grid min-h-0 grid-cols-1" +
-          (showSources
-            ? " xl:grid-cols-[1fr_300px] 2xl:grid-cols-[1fr_340px]"
-            : "")
-        }
-      >
+      <div className="grid min-h-0 grid-cols-1">
         {/* The same edges the answering column has, and both of them here:
             there is no composer under a share, so the foot runs into the
             window rather than into a gradient someone else already paints.
@@ -186,18 +175,13 @@ export default function SharePage({ token }: { token: string }) {
         <div className="relative min-h-0 min-w-0">
           <div className="h-full overflow-auto">
             <div className="px-4 pt-5 pb-8 sm:px-6 lg:px-10 lg:pt-8 lg:pb-10">
-              <div className={threadRail}>
-                <ThreadView
-                  turns={state.turns}
-                  actions={null}
-                  onOpenSource={setViewing}
-                  onHot={setHot}
-                  sourceTurn={listedTurn}
-                  sourcesOpen={showSources}
-                  onToggleSources={toggleSources}
-                  threadKey={token}
-                />
-              </div>
+              <ThreadView
+                turns={state.turns}
+                actions={null}
+                onOpenSource={setViewing}
+                sourceEndpoint={endpoints.source}
+                threadKey={token}
+              />
             </div>
           </div>
           {/* Both strips AFTER the scroller: at z-10 they tie with the diagram
@@ -211,26 +195,12 @@ export default function SharePage({ token }: { token: string }) {
             className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-8 bg-gradient-to-t from-bg to-transparent lg:h-10"
           />
         </div>
-        {showSources && (
-          <SourcesPane
-            turns={state.turns}
-            sourceTurn={listedTurn}
-            hot={hot}
-            onOpen={setViewing}
-            onClose={closeSources}
-          />
-        )}
       </div>
 
-      {/* The share's own endpoint, never /api/source: that one takes any
-          repo/path/sha and would be a reader for the whole indexed corpus. */}
       <CitationViewer
         viewing={viewing}
         onClose={closeViewer}
-        endpoints={{
-          source: `/api/shares/${encodeURIComponent(token)}/source`,
-          commit: `/api/shares/${encodeURIComponent(token)}/commit`,
-        }}
+        endpoints={endpoints}
       />
     </div>
   );

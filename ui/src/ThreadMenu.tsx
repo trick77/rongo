@@ -1,6 +1,7 @@
 import { Icon, type IconName } from "./Icon";
 import type { Thread } from "./Threads";
 import { useMenuPlacement } from "./menuPlacement";
+import { usageFigure, type ThreadTotal } from "./turns";
 
 /**
  * The row actions menu, ../loom's: an inset entry whose hover ground floats
@@ -56,11 +57,17 @@ export function ThreadMenuFor({
   actions,
   onPick,
   className,
+  usage = null,
+  onUsage,
 }: {
   thread: Thread;
   actions: ThreadActions;
   onPick: () => void;
   className?: string;
+  /** What the thread cost, and the way into its stats. Only the header's menu
+   * has them, and only below sm, where the header has no room of its own. */
+  usage?: ThreadTotal | null;
+  onUsage?: () => void;
 }) {
   const pick = (start: (t: Thread) => void) => () => {
     onPick();
@@ -74,6 +81,11 @@ export function ThreadMenuFor({
       onShare={pick(actions.startShare)}
       onRename={pick(actions.startRename)}
       onDelete={pick(actions.startDelete)}
+      usage={usage}
+      onUsage={() => {
+        onPick();
+        onUsage?.();
+      }}
     />
   );
 }
@@ -85,7 +97,11 @@ export default function ThreadMenu({
   onRename,
   onDelete,
   className = "right-1 left-auto",
+  usage = null,
+  onUsage,
 }: {
+  usage?: ThreadTotal | null;
+  onUsage?: () => void;
   /** Whether the first entry reads Unstar rather than Star. */
   starred?: boolean;
   onStar: () => void;
@@ -140,6 +156,22 @@ export default function ThreadMenu({
         <MenuIcon name="edit" />
         Rename
       </button>
+      {usage && (
+        <button
+          type="button"
+          role="menuitem"
+          className={plainEntry + " sm:hidden"}
+          onClick={onUsage}
+        >
+          <span
+            aria-hidden="true"
+            className="grid h-[21px] w-[21px] shrink-0 place-items-center text-[15px]"
+          >
+            $
+          </span>
+          Usage, {usageFigure(usage)}
+        </button>
+      )}
       {/* The separator is the whole point of the order: Delete must not sit
           one slip of the finger away from Rename. */}
       <div

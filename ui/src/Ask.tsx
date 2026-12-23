@@ -1,16 +1,13 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useCallback,
 } from "react";
-import ThreadView, {
-  threadGrid,
-  useSourcesPane,
-  SourcesPane,
-} from "./ThreadView";
+import ThreadView from "./ThreadView";
 import CitationViewer from "./CitationViewer";
 import { threadRail } from "./page";
 import { copyText, serverMessage } from "./http";
@@ -49,56 +46,176 @@ import { acceptMemory, declineMemory } from "./memory/api";
  * set to: the two pieces of chrome a reader meets before any answer, so they
  * follow the answer language too. The rest of the chrome stays English.
  *
- * The placeholder belongs here rather than beside the textarea because it is
- * the same invitation as the title, in the place the answer is asked for.
+ * The placeholder is an example of a question, in the place one is typed.
  * Once the thread has a turn it reads `followUp`: the box no longer takes a
- * first question but the next turn of the same discussion.
+ * first question but the next turn of the same discussion. While a card waits
+ * for a choice it reads `precise`, the other way past the card.
+ *
+ * A role is chosen by what its answer reads like: one line on what it is, and
+ * the same fact told that way.
  *
  * The role names are NOT translated: they are the labels on the controls
- * next to this text, and a body naming "un Analyste" beside a button
- * reading "Analyst" points at something that is not on the page. */
+ * in the composer of a running thread too, and one control has one name. */
 const welcome: Record<
   string,
-  { title: string; body: string; placeholder: string; followUp: string }
+  {
+    title: string;
+    placeholder: string;
+    followUp: string;
+    precise: string;
+    who: string;
+    roles: Record<Audience, { what: string; sample: string }>;
+  }
 > = {
   en: {
     title: "Ask about the code.",
-    placeholder: "Ask about the code…",
+    placeholder: "When is an order cancelled automatically?",
     followUp: "Continue the discussion…",
-    body:
-      "Rongo searches the indexed repositories, asks back when a question fits more than one " +
-      "mechanism, and answers with sources for every claim. Pick a role: an Analyst gets the " +
-      "mechanism in domain terms, a Developer gets types, functions and files.",
+    precise: "Or ask it more precisely…",
+    who: "Who is the answer for?",
+    roles: {
+      ba: {
+        what: "How it works, in the words of the business.",
+        sample:
+          "“The nightly run skips invoices that belong to a running payment plan.”",
+      },
+      dev: {
+        what: "Types, functions and files, with sources beside them.",
+        sample:
+          "“`DunningScheduler.run()` skips invoices whose plan is active.”",
+      },
+    },
   },
   de: {
     title: "Frag den Code.",
-    placeholder: "Frag den Code …",
+    placeholder: "Wann wird eine Bestellung automatisch storniert?",
     followUp: "Diskussion weiterführen …",
-    body:
-      "Rongo durchsucht die indexierten Repositories, fragt nach, wenn eine Frage auf mehr als einen " +
-      "Mechanismus passt, und antwortet mit Quellen für jede Aussage. Wähl eine Rolle: Ein Analyst " +
-      "bekommt den Mechanismus in Fachbegriffen, ein Developer Typen, Funktionen und Dateien.",
+    precise: "Oder frag genauer …",
+    who: "Für wen ist die Antwort?",
+    roles: {
+      ba: {
+        what: "Wie es funktioniert, in den Worten des Geschäfts.",
+        sample:
+          "«Der nächtliche Lauf überspringt Rechnungen mit einer laufenden Ratenzahlung.»",
+      },
+      dev: {
+        what: "Typen, Funktionen und Dateien, mit den Quellen daneben.",
+        sample:
+          "«`DunningScheduler.run()` überspringt Rechnungen mit aktivem Plan.»",
+      },
+    },
   },
   fr: {
     title: "Interrogez le code.",
-    placeholder: "Interrogez le code …",
+    placeholder: "Quand une commande est-elle annulée automatiquement ?",
     followUp: "Poursuivez la discussion …",
-    body:
-      "Rongo parcourt les dépôts indexés, pose une question en retour quand la vôtre correspond à " +
-      "plus d'un mécanisme, et répond avec des sources pour chaque affirmation. Choisissez un rôle : " +
-      "un Analyst reçoit le mécanisme dans les termes du métier, un Developer les types, les " +
-      "fonctions et les fichiers.",
+    precise: "Ou posez une question plus précise …",
+    who: "À qui s'adresse la réponse ?",
+    roles: {
+      ba: {
+        what: "Comment ça marche, dans les mots du métier.",
+        sample:
+          "« Le traitement de nuit ignore les factures liées à un échéancier en cours. »",
+      },
+      dev: {
+        what: "Types, fonctions et fichiers, avec les sources à côté.",
+        sample:
+          "« `DunningScheduler.run()` ignore les factures dont le plan est actif. »",
+      },
+    },
   },
   it: {
     title: "Chiedi al codice.",
-    placeholder: "Chiedi al codice …",
+    placeholder: "Quando viene annullato automaticamente un ordine?",
     followUp: "Continua la discussione …",
-    body:
-      "Rongo cerca nei repository indicizzati, chiede chiarimenti quando una domanda corrisponde a " +
-      "più di un meccanismo e risponde con fonti per ogni affermazione. Scegli un ruolo: un Analyst " +
-      "riceve il meccanismo nei termini del dominio, un Developer tipi, funzioni e file.",
+    precise: "Oppure fai una domanda più precisa …",
+    who: "Per chi è la risposta?",
+    roles: {
+      ba: {
+        what: "Come funziona, con le parole del business.",
+        sample:
+          "«L'elaborazione notturna salta le fatture con un piano rateale in corso.»",
+      },
+      dev: {
+        what: "Tipi, funzioni e file, con le fonti accanto.",
+        sample:
+          "«`DunningScheduler.run()` salta le fatture con un piano attivo.»",
+      },
+    },
   },
 };
+
+const roles = ["ba", "dev"] as const;
+
+/** The two roles on the unasked question, each as what its answer reads like.
+ * Under a thread the same choice is two words in the composer. */
+function RoleCards({
+  words,
+  audience,
+  onPick,
+}: {
+  words: (typeof welcome)[string];
+  audience: Audience;
+  onPick: (a: Audience) => void;
+}) {
+  const id = useId();
+  return (
+    <fieldset className="mt-9">
+      <legend className="mb-3 text-sm text-muted">{words.who}</legend>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {roles.map((role) => {
+          const { what, sample } = words.roles[role];
+          return (
+            <button
+              key={role}
+              type="button"
+              aria-label={roleName(role)}
+              aria-describedby={`${id}-${role}`}
+              aria-pressed={audience === role}
+              onClick={() => onPick(role)}
+              className={
+                // A column, so the shorter card starts at the top too: a
+                // button centres its content.
+                "flex flex-col justify-start rounded-ui-lg border px-4 py-3.5 text-left " +
+                (audience === role
+                  ? "border-[#8b877c] bg-elevated"
+                  : "border-border hover:border-elevated-border hover:bg-panel")
+              }
+            >
+              <span className="block text-[15px] font-medium text-ink">
+                {roleName(role)}
+              </span>
+              <span id={`${id}-${role}`} className="text-sm text-muted">
+                <span className="mt-0.5 block">{what}</span>
+                <span className="mt-2.5 block font-serif text-[15px] leading-[1.45] text-ink-prose">
+                  {sample.split("`").map((part, i) =>
+                    i % 2 ? (
+                      <code key={i} className="font-mono text-[13px]">
+                        {part}
+                      </code>
+                    ) : (
+                      part
+                    ),
+                  )}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** What is indexed, as a sentence: the first few projects by name. */
+function knownProjects(names: string[]): string {
+  const said = names.length > 4 ? names.slice(0, 3) : names;
+  const rest = names.length - said.length;
+  const parts = rest > 0 ? [...said, `${rest} more`] : said;
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`
+    : parts[0];
+}
 
 /**
  * Parses an SSE body incrementally. The whole point of streaming is that the
@@ -162,7 +279,13 @@ export default function Ask({
   threadStatsOpen = false,
   onCloseThreadStats = () => {},
   version = "",
+  index = null,
+  onOpenProjects = () => {},
 }: {
+  /** What the index holds, for the line under the unasked question; null
+   * while it is not known. */
+  index?: { projects: string[]; when: string } | null;
+  onOpenProjects?: () => void;
   /** The thread to show, or null for a fresh one. */
   threadId?: string | null;
   /** Reports the thread this view is on; null means the id led nowhere. */
@@ -182,8 +305,7 @@ export default function Ask({
   onUsage?: (total: ThreadTotal | null) => void;
   /** The build answering, from /api/me. Empty or "dev" when the binary was
    * built without a version stamped into it, and then the footer under a
-   * thread says only that Rongo can make mistakes. The new question has no
-   * footer at all. */
+   * thread does not name one. */
   version?: string;
 }) {
   const [question, setQuestion] = useState("");
@@ -209,22 +331,9 @@ export default function Ask({
   // reader their link worked.
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
-  // The marker under the pointer, reported up by ThreadView so the pane in
-  // the column beside it can point back. Everything else the reading half
-  // remembers — the open usage block, the unfolded failure, which turn has
-  // just been copied — lives inside ThreadView, where it belongs.
-  const [hot, setHot] = useState<number | null>(null);
   // The source open in the viewer, or null while it is closed. Page-level:
-  // the overlay covers the whole app, and both the text and the pane beside
-  // it open one.
+  // the overlay covers the whole app.
   const [viewing, setViewing] = useState<Citation | null>(null);
-  // Whether the reader has said anything about the sources pane, and what.
-  // null is "has not said", and only then does the audience of the turn the
-  // pane is showing decide: a Developer wants the files beside the answer,
-  // an Analyst was given an explanation with no paths in it on purpose and
-  // the list is noise. A click on the × or on the chip settles it for the
-  // rest of the thread; opening another thread asks the question again.
-  const pane = useSourcesPane(turns);
   const threadId = useRef<string | null>(openThread);
   // shown is the thread whose turns are already on screen. Without it the
   // stream's own thread event — which travels up to the parent and back down as
@@ -283,9 +392,8 @@ export default function Ask({
   function wheelLeaves(e: React.WheelEvent) {
     if (e.deltaY < 0) stopFollowing();
   }
-  // A source opens from the pane beside the thread as well as from the text,
-  // and the pane is outside the scrolling column, so its click reaches none of
-  // the column's own handlers.
+  // A source can be opened from the keyboard too, which reaches none of the
+  // column's own handlers.
   function showSource(c: Citation) {
     stopFollowing();
     setViewing(c);
@@ -396,10 +504,6 @@ export default function Ask({
     // left — the open breakdown, the unfolded failure — is ThreadView's, and
     // it drops with the turns it belonged to.
     onUsage(null);
-    // And the pane goes back to answering to the audience rather than to the
-    // last thread's reader: a × pressed on one conversation is not a standing
-    // instruction about the next one.
-    pane.reset();
     // The thread being written comes back from the parked copy, never from the
     // server: the record has no answer on it yet — the row is only finished
     // when the turn is — so a fetch would replace a half-written answer with
@@ -541,13 +645,6 @@ export default function Ask({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs per token; loading only gates it
   }, [turns]);
 
-  // A turn added or a thread swapped in: the reader's pick of a turn for the
-  // pane is an index into what was there before, and means nothing now.
-  useEffect(() => {
-    pane.clearSourceTurn();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the count is the trigger, pane is a fresh object per render
-  }, [turns.length]);
-
   // The running total follows the turns: it grows when a usage event lands
   // and resets when another thread is opened.
   useEffect(() => {
@@ -559,6 +656,10 @@ export default function Ask({
   // composer under it.
   const fresh = turns.length === 0 && !loading && !gone;
   const hasPastes = pastes.length > 0;
+  // On a phone an idle composer under a thread is one line, and opens to its
+  // full shape with the role choice once the reader is writing.
+  const [writing, setWriting] = useState(false);
+  const slim = !fresh && !writing && question === "" && !hasPastes;
 
   // The composer grows with the question up to a few lines, so a multi-line
   // question can be read back before it is sent.
@@ -581,7 +682,7 @@ export default function Ask({
     // the words: the empty composer is 76px on the unasked question and 56px
     // under a thread (a thread opened from the welcome kept 76px), and a paste
     // chip shrinks the textarea's top padding from pt-5 to pt-2.
-  }, [question, fresh, hasPastes]);
+  }, [question, fresh, hasPastes, slim]);
 
   /**
    * Streams one turn's SSE response into the LAST entry of `turns`. Shared by
@@ -726,7 +827,17 @@ export default function Ask({
   // What the next question will actually be answered in.
   const asking = threadLanguage ?? language;
   const words = welcome[asking] ?? welcome.en;
-  const invite = words[turns.length > 0 ? "followUp" : "placeholder"];
+  const last = turns[turns.length - 1];
+  const asksBack =
+    !!last?.done &&
+    !!last.clarification &&
+    last.chosenIdx == null &&
+    !last.narrowedTo;
+  const invite = !last
+    ? words.placeholder
+    : asksBack
+      ? words.precise
+      : words.followUp;
 
   /**
    * A paste past the threshold is a chip, not text. Native insertion is
@@ -1089,7 +1200,6 @@ export default function Ask({
   // Stable, so the overlays' keydown listeners are attached once rather
   // than on every streamed token.
   const closeViewer = useCallback(() => setViewing(null), []);
-  const { showSources, listedTurn, toggleSources, closeSources } = pane;
   // Through a ref, because the parent's handler is a fresh arrow and the
   // pane's Escape listener hangs on this.
   const closeThreadStats = useRef(onCloseThreadStats);
@@ -1147,9 +1257,7 @@ export default function Ask({
   );
 
   return (
-    // A re-explain opens or closes the pane by itself when the new answer
-    // arrives — which is still the reader's own click, one step removed.
-    <div className={threadGrid(showSources)}>
+    <div className="grid h-full min-h-0 grid-cols-1">
       <div className="relative flex min-h-0 min-w-0 flex-col">
         <div
           ref={view}
@@ -1212,12 +1320,12 @@ export default function Ask({
               heading at the top and the form at the foot. The gap above is
               tied to the screen, never to the content, so the composer does
               not jump while a long question grows: half of what is left over
-              ~300px of welcome and composer, at least 2rem, at most 22.7svh,
-              loom's numbers. */}
+              ~500px of welcome, composer and roles, at least 2rem, at most
+              18svh. */}
           {fresh && (
             <div
               aria-hidden="true"
-              className="min-h-8 w-full shrink basis-[clamp(2rem,calc((100svh_-_300px)/2),22.7svh)]"
+              className="min-h-8 w-full shrink basis-[clamp(2rem,calc((100svh_-_500px)/2),18svh)]"
             />
           )}
           {/* ../loom's transcript rail: 720px, centred, the padding outside
@@ -1248,17 +1356,14 @@ export default function Ask({
               )}
 
               {fresh && (
-                <div className="mx-auto max-w-[52ch] text-center">
-                  {/* loom's greeting: 32px serif at weight 300, centred. */}
-                  <h2 className="font-serif text-[26px] leading-[1.2] font-light text-ink-dim sm:text-[32px]">
-                    {words.title}
-                  </h2>
-                  <p className="mt-3 text-muted">{words.body}</p>
-                </div>
+                // On the composer's left edge and its width.
+                <h2 className="mx-auto max-w-[674px] font-serif text-[28px] leading-[1.2] font-light text-ink sm:text-[34px]">
+                  {words.title}
+                </h2>
               )}
 
-              {/* The thread that is being fetched, in outline: the eyebrow, the
-                question and a few lines of answer, in the places they will
+              {/* The thread that is being fetched, in outline: the question,
+                its line and a few lines of answer, in the places they will
                 land in. It is the shape of a turn, not a spinner — the column
                 does not move again when the text replaces it. */}
               {loading && (
@@ -1270,12 +1375,8 @@ export default function Ask({
                   aria-busy="true"
                   aria-label="Opening the thread"
                 >
-                  <div className="skeleton h-3 w-[7ch] rounded-ui-sm" />
-                  <div className="skeleton mt-2.5 h-7 w-[24ch] rounded-ui-sm" />
-                  <div className="mt-4 flex gap-1.5">
-                    <div className="skeleton h-5 w-[8ch] rounded-full" />
-                    <div className="skeleton h-5 w-[6ch] rounded-full" />
-                  </div>
+                  <div className="skeleton h-8 w-[min(34ch,100%)] rounded-ui-sm" />
+                  <div className="skeleton mt-3.5 h-3.5 w-[26ch] rounded-ui-sm" />
                   <div className="mt-6 space-y-2.5">
                     <div className="skeleton h-3.5 w-full rounded-ui-sm" />
                     <div className="skeleton h-3.5 w-full rounded-ui-sm" />
@@ -1285,17 +1386,6 @@ export default function Ask({
                 </div>
               )}
 
-              <ThreadView
-                turns={turns}
-                busy={busy}
-                actions={actions}
-                onOpenSource={showSource}
-                onHot={setHot}
-                sourceTurn={listedTurn}
-                sourcesOpen={showSources}
-                onToggleSources={toggleSources}
-                threadKey={openThread}
-              />
               {threadStatsOpen && (
                 <StatsPane
                   // A fresh pane per thread: a turn it was drilled into is
@@ -1306,6 +1396,14 @@ export default function Ask({
                 />
               )}
             </div>
+            {/* Lays out its own rail: wider with notes in the margin. */}
+            <ThreadView
+              turns={turns}
+              busy={busy}
+              actions={actions}
+              onOpenSource={showSource}
+              threadKey={openThread}
+            />
           </div>
           {/* The composer lives INSIDE the scroller, stuck to its foot: the
               scrollbar then runs the full height of the column instead of
@@ -1334,7 +1432,15 @@ export default function Ask({
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
             onTouchMove={(e) => e.stopPropagation()}
-            className="sticky bottom-0 z-10 w-full bg-bg px-4 pt-4 pb-3 sm:px-6 lg:px-10 [@media(max-height:500px)]:pt-1.5 [@media(max-height:500px)]:pb-2"
+            className={
+              // In flow on the unasked question: with the roles under it the
+              // form can be taller than a small screen, and stuck it would
+              // hold its own head out of reach.
+              (fresh
+                ? "relative pt-0 pb-8 "
+                : "sticky bottom-0 z-10 pt-4 pb-3 ") +
+              "w-full bg-bg px-4 sm:px-6 lg:px-10 [@media(max-height:500px)]:pt-1.5 [@media(max-height:500px)]:pb-2"
+            }
           >
             {/* The foot of the column, ../loom's way round: the composer is
                 opaque and the fade is a strip immediately above it, so prose
@@ -1384,106 +1490,132 @@ export default function Ask({
                   ))}
                 </div>
               )}
-              <textarea
-                value={question}
-                onChange={(e) => {
-                  setQuestion(e.target.value);
-                  setTooLong(false);
-                }}
-                onPaste={onPaste}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    void submit();
+              <div
+                className={slim ? "max-sm:flex max-sm:items-center" : undefined}
+              >
+                <textarea
+                  onFocus={() => setWriting(true)}
+                  onBlur={() => setWriting(false)}
+                  value={question}
+                  onChange={(e) => {
+                    setQuestion(e.target.value);
+                    setTooLong(false);
+                  }}
+                  onPaste={onPaste}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing
+                    ) {
+                      e.preventDefault();
+                      void submit();
+                    }
+                  }}
+                  ref={box}
+                  rows={1}
+                  aria-label="Question"
+                  placeholder={invite}
+                  // Never under 16px, and the language select below holds the
+                  // same on a touch screen: iOS Safari zooms the page in when a
+                  // focused field renders smaller and never zooms back out,
+                  // leaving the app wider than the viewport. Never an inline
+                  // fontSize.
+                  // loom's composer text, 16/22.4, and its empty heights: 76px
+                  // on the unasked question, 56px under a thread.
+                  className={
+                    "block w-full resize-none bg-transparent px-4 sm:px-6 pb-3 text-base/[1.4rem] text-elevated-ink outline-none placeholder:text-[#aaa79e] " +
+                    (hasPastes ? "pt-2 " : "pt-5 ") +
+                    (fresh ? "min-h-[76px]" : "min-h-[56px]") +
+                    (slim
+                      ? // h-auto over the measured inline height: one row,
+                        // whatever the placeholder wrapped to when it was
+                        // measured.
+                        " max-sm:h-auto! max-sm:min-h-0 max-sm:min-w-0 max-sm:flex-1 max-sm:overflow-hidden max-sm:py-3.5 max-sm:placeholder:whitespace-nowrap"
+                      : "")
                   }
-                }}
-                ref={box}
-                rows={1}
-                aria-label="Question"
-                placeholder={invite}
-                // Never under 16px, and the language select below holds the
-                // same on a touch screen: iOS Safari zooms the page in when a
-                // focused field renders smaller and never zooms back out,
-                // leaving the app wider than the viewport. Never an inline
-                // fontSize.
-                // loom's composer text, 16/22.4, and its empty heights: 76px
-                // on the unasked question, 56px under a thread.
-                className={
-                  "block w-full resize-none bg-transparent px-4 sm:px-6 pb-3 text-base/[1.4rem] text-elevated-ink outline-none placeholder:text-[#aaa79e] " +
-                  (hasPastes ? "pt-2 " : "pt-5 ") +
-                  (fresh ? "min-h-[76px]" : "min-h-[56px]")
-                }
-              />
-              {/* min-h, not h: on a touch screen the controls grow to 16px
+                />
+                {/* min-h, not h: on a touch screen the controls grow to 16px
                   text and 38px pills, and a row that wraps on a
                   narrow one must not clip its second line. py-1 keeps that
                   line off the border; on one line at a desktop it sits inside
                   the 44px. */}
-              <div className="flex min-h-11 flex-wrap items-center gap-1.5 px-4 py-1 sm:gap-2 sm:px-6">
-                <fieldset
-                  className="inline-flex gap-0.5 rounded-full border border-border bg-bg p-0.5"
-                  aria-label="Role"
+                <div
+                  className={
+                    "flex min-h-11 flex-wrap items-center gap-1.5 px-4 py-1 sm:gap-2 sm:px-6" +
+                    (slim ? " max-sm:pr-2 max-sm:pl-0" : "")
+                  }
                 >
-                  {(["ba", "dev"] as const).map((role) => (
-                    <button
-                      key={role}
-                      type="button"
-                      aria-pressed={audience === role}
-                      onClick={() => setAudience(role)}
+                  {/* On the unasked question the role is chosen below, where
+                    there is room to say what it means. */}
+                  {!fresh && (
+                    <fieldset
                       className={
-                        // pointer-coarse:text-base for the same reason the select
-                        // beside it carries one — not to stop a zoom, a button
-                        // never triggers that, but so the two pills stay the same
-                        // control on a touch screen instead of matching only on a
-                        // desktop.
-                        "rounded-full px-2.5 py-1 sm:px-3 text-xs font-medium pointer-coarse:text-base " +
-                        (audience === role
-                          ? "bg-accent-fill text-ink"
-                          : "text-muted hover:text-ink")
+                        "inline-flex gap-0.5 rounded-full border border-border bg-bg p-0.5" +
+                        (slim ? " max-sm:hidden" : "")
                       }
+                      aria-label="Role"
                     >
-                      {roleName(role)}
-                    </button>
-                  ))}
-                </fieldset>
-                {/* Only while the choice is still open. A thread answers in the
+                      {roles.map((role) => (
+                        <button
+                          key={role}
+                          type="button"
+                          aria-pressed={audience === role}
+                          // Keeps the focus in the question: losing it folds the
+                          // composer on a phone, and this row with it, before the
+                          // tap has landed.
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => setAudience(role)}
+                          className={
+                            // pointer-coarse:text-base for the same reason the select
+                            // beside it carries one — not to stop a zoom, a button
+                            // never triggers that, but so the two pills stay the same
+                            // control on a touch screen instead of matching only on a
+                            // desktop.
+                            "rounded-full px-2.5 py-1 sm:px-3 text-xs font-medium pointer-coarse:text-base " +
+                            (audience === role
+                              ? // Raised, not orange: the one orange thing in the
+                                // composer is Ask.
+                                "bg-[#454540] text-ink"
+                              : "text-muted hover:text-ink")
+                          }
+                        >
+                          {roleName(role)}
+                        </button>
+                      ))}
+                    </fieldset>
+                  )}
+                  {/* Only while the choice is still open. A thread answers in the
                     language of its first question, so from the second turn on
                     this offered nothing: it stood there pinned and dimmed, a
-                    control that refused every hand laid on it. The turn's own
-                    pill above the answer already says which language the thread
-                    is in, and it says it where the answer is. */}
-                {!threadLanguage && (
-                  <LanguageSelect
-                    value={asking}
-                    onChange={(code) => {
-                      setLanguage(code);
-                      rememberLanguage(code);
-                    }}
-                  />
-                )}
-                {/* ml-auto belongs to the pair, not to the hint: the hint is not
-                    rendered below sm, and with the push on it the Ask button
-                    lost its right edge on exactly the width that needs it. */}
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="hidden text-xs text-faint sm:inline">
-                    Shift+Enter for a new line
-                  </span>
-                  {/* On a touch screen the role pills and the language select
+                    control that refused every hand laid on it. The line above
+                    each answer says which language the thread is in, and it
+                    says it where the answer is. */}
+                  {!threadLanguage && (
+                    <div className={slim ? "max-sm:hidden" : undefined}>
+                      <LanguageSelect
+                        value={asking}
+                        onChange={(code) => {
+                          setLanguage(code);
+                          rememberLanguage(code);
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className="ml-auto flex items-center">
+                    {/* On a touch screen the role pills and the language select
                       go to text-base at 38px; the button follows, else it
                       stands taller with smaller type than the controls it
                       lines up with. 24px line + 2x7px = 38px. An invisible
                       inset 3px above and below keeps the tap area at 44px. */}
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="relative rounded-full bg-accent-fill px-4 py-1.5 sm:px-4.5 text-sm font-medium text-ink hover:bg-accent-strong disabled:opacity-50 pointer-coarse:py-1.75 pointer-coarse:text-base pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-0.75"
-                  >
-                    Ask
-                  </button>
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="relative rounded-full bg-accent-fill px-4 py-1.5 sm:px-4.5 text-sm font-medium text-ink hover:bg-accent-strong disabled:opacity-50 pointer-coarse:py-1.75 pointer-coarse:text-base pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-0.75"
+                    >
+                      Ask
+                    </button>
+                  </div>
                 </div>
               </div>
               {/* The Ask button is dead here and the reason is somewhere else
@@ -1518,30 +1650,44 @@ export default function Ask({
                 line sits centred between the composer and the foot of the
                 window. Dropped where the window is short: the form already
                 halves its padding there, and this is the first thing that can
-                go. The version says which build answered, and it is omitted
-                rather than shown as "dev" when the binary was not stamped —
-                see App's Me. */}
+                go. Which build answered is on hover, and omitted rather than
+                shown as "dev" when the binary was not stamped — see App's
+                Me. */}
             {!fresh && (
-              <p className="mt-3 text-center text-xs text-faint [@media(max-height:500px)]:hidden">
-                Rongo can make mistakes. Please double-check responses.
-                {version !== "" &&
-                  version !== "dev" &&
-                  ` You're talking to Rongo v${version}.`}
+              <p
+                title={
+                  version !== "" && version !== "dev"
+                    ? `Rongo v${version}`
+                    : undefined
+                }
+                className="mt-3 text-center text-xs text-faint [@media(max-height:500px)]:hidden"
+              >
+                Rongo can make mistakes. Check the sources before you rely on an
+                answer.
               </p>
+            )}
+            {fresh && (
+              <div className="mx-auto max-w-[674px]">
+                <RoleCards
+                  words={words}
+                  audience={audience}
+                  onPick={setAudience}
+                />
+                {index && index.projects.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenProjects}
+                    className="mt-7 text-left text-[13px] text-faint hover:text-ink pointer-coarse:min-h-11"
+                  >
+                    Rongo knows {knownProjects(index.projects)}. Last checked{" "}
+                    {index.when}.
+                  </button>
+                )}
+              </div>
             )}
           </form>
         </div>
       </div>
-
-      {showSources && (
-        <SourcesPane
-          turns={turns}
-          sourceTurn={listedTurn}
-          hot={hot}
-          onOpen={showSource}
-          onClose={closeSources}
-        />
-      )}
 
       <CitationViewer
         viewing={viewing}

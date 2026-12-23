@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type Dispatch,
@@ -96,6 +97,31 @@ export function useFlash<T>(ms = 1500): [T | null, (v: T) => void, () => void] {
     setValue(null);
   }, []);
   return [value, flash, clear];
+}
+
+/**
+ * useRoom says whether an element has at least `width` pixels to itself. The
+ * element, not the window: the rail beside a thread is dragged to any width,
+ * so a breakpoint would promise room the reader has given away. Without a
+ * ResizeObserver (jsdom) there is never room, which is the narrow layout.
+ */
+export function useRoom(
+  width: number,
+): [(el: HTMLElement | null) => void, boolean] {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [room, setRoom] = useState(false);
+  useLayoutEffect(() => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      // Zero is a view that is not on screen, not a narrow one.
+      if (el.clientWidth > 0) setRoom(el.clientWidth >= width);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, width]);
+  return [setEl, room];
 }
 
 /**

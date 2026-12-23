@@ -41,11 +41,11 @@ describe("Question", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     // The text is in the DOM the whole time — the fold is a clamp, not a
     // truncation — so copy, export and find-in-page never lose it.
-    expect(document.querySelector(".max-h-\\[4\\.5em\\]")).toBeTruthy();
+    expect(document.querySelector(".max-h-\\[3\\.9em\\]")).toBeTruthy();
 
     await userEvent.setup().click(toggle);
 
-    expect(document.querySelector(".max-h-\\[4\\.5em\\]")).toBeNull();
+    expect(document.querySelector(".max-h-\\[3\\.9em\\]")).toBeNull();
     expect(
       screen
         .getByRole("button", { name: "Show less" })

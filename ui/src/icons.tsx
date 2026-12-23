@@ -138,6 +138,24 @@ export function CheckIcon() {
   );
 }
 
+/** Down and to the right: a question that follows from the answer above it. */
+export function FollowUpIcon() {
+  return (
+    <svg
+      className="h-[14px] w-[14px] shrink-0"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 2.5V7a3 3 0 0 0 3 3h7M10 7l3 3-3 3" />
+    </svg>
+  );
+}
+
 /**
  * Thumbs for the thread's verdict, drawn as outlines. Pressed, the button
  * behind them lights up, not the glyph: the colour of a pressed thumb is the

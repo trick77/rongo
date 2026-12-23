@@ -249,6 +249,15 @@ export function money(usd: number): string {
 /** A whole thread's figure: tokens always, cost only when something was priced. */
 export type ThreadTotal = { tokens: number; cost: number | null };
 
+/** The one figure a header has room for: the price, or the token count when
+ * no call was priced. Two places, never money()'s third below a dollar: a
+ * running total is read at a glance; the stats keep the finer figure. */
+export function usageFigure(total: ThreadTotal): string {
+  return total.cost == null
+    ? tokens(total.tokens)
+    : `$${total.cost.toFixed(2)}`;
+}
+
 /** threadUsage sums every turn that has usage. Cost is a number only when
  * some turn carried one, so a thread on an unpriced server shows no money. */
 export function threadUsage(turns: Turn[]): ThreadTotal | null {

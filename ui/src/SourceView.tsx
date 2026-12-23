@@ -31,6 +31,31 @@ export function isCommit(c: SourceRef): boolean {
   return c.kind === "commit";
 }
 
+/** Reads a cited file at the commit the answer was written from. The share
+ * page passes its own endpoint, which serves a repo/path/sha only when the
+ * link actually cites it — /api/source takes any of them and is a reader for
+ * the whole corpus. */
+export async function readSource(
+  source: SourceRef,
+  endpoint = "/api/source",
+): Promise<{ sha: string; branch: string; lines: string[] }> {
+  const q = new URLSearchParams({
+    repo: source.repo,
+    path: source.path,
+    sha: source.sha ?? "",
+  });
+  const file = await fetchJSON(`${endpoint}?${q}`);
+  const content: string = file.content ?? "";
+  const lines = content.split("\n");
+  // A file ending in a newline has no empty last line to show.
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  return {
+    sha: (file.sha ?? "") as string,
+    branch: (file.branch ?? source.branch) as string,
+    lines,
+  };
+}
+
 /** How many lines of context sit above the cited range when the viewer opens.
  * Enough to see the enclosing declaration, not enough to lose the range. */
 const contextAbove = 3;
@@ -44,15 +69,11 @@ const contextAbove = 3;
 export default function SourceView({
   source,
   onClose,
-  endpoint = "/api/source",
+  endpoint,
 }: {
   source: SourceRef;
   onClose: () => void;
-  /**
-   * Where the file is read from. The share page passes its own endpoint,
-   * which serves a repo/path/sha only when the link actually cites it —
-   * /api/source takes any of them and is a reader for the whole corpus.
-   */
+  /** Where the file is read from; see readSource. */
   endpoint?: string;
 }) {
   const anchor = useRef<HTMLDivElement>(null);
@@ -64,23 +85,10 @@ export default function SourceView({
     drawable ? "diagram" : "source",
   );
 
-  const [loaded] = useLoaded(async () => {
-    const q = new URLSearchParams({
-      repo: source.repo,
-      path: source.path,
-      sha: source.sha ?? "",
-    });
-    const file = await fetchJSON(`${endpoint}?${q}`);
-    const content: string = file.content ?? "";
-    const lines = content.split("\n");
-    // A file ending in a newline has no empty last line to show.
-    if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-    return {
-      sha: (file.sha ?? "") as string,
-      branch: (file.branch ?? source.branch) as string,
-      lines,
-    };
-  }, [source, endpoint]);
+  const [loaded] = useLoaded(
+    () => readSource(source, endpoint),
+    [source, endpoint],
+  );
 
   // Once the file is there, the cited range comes into view with a little
   // context above it. inline "start" is not the default: "nearest" leaves a

@@ -164,7 +164,7 @@ describe("memory in the thread", () => {
     });
     expect(screen.queryByText("Remember this rule?")).toBeNull();
     // The answer is the turn's answer, not a re-explain of the card.
-    expect(screen.getByText(/^Answer/)).toBeTruthy();
+    expect(screen.getByText(/^Answer ·/)).toBeTruthy();
     expect(screen.getByText("Instruction")).toBeTruthy();
     expect(screen.queryByText(/Re-explained/)).toBeNull();
   });
