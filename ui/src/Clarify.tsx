@@ -17,20 +17,26 @@ export type ClarifyCandidate = {
 };
 
 /**
- * What stands behind a candidate, at the end of its row: how many repositories
- * a project searches, or the one repository when its name says something the
- * title does not. A project of one named after itself says nothing twice, and
- * the "all of them" entry has no repository to name.
+ * What stands behind a candidate, at the end of its row: the project, or the
+ * one repository, when its name says something the title does not, and how many
+ * repositories a project searches. The title is domain wording, so without the
+ * name two rows can read alike. The "all of them" entry has none to name.
  */
 function Where({ candidate: c }: { candidate: ClarifyCandidate }) {
-  if (c.members && c.members.length > 1)
-    return (
-      <span title={c.members.join(", ")}>{c.members.length} repositories</span>
-    );
-  if (!c.repo || c.repo.toLowerCase() === c.title.toLowerCase()) return null;
+  const many = c.members && c.members.length > 1 ? c.members : null;
+  const named = !!c.repo && c.repo.toLowerCase() !== c.title.toLowerCase();
+  if (!many && !named) return null;
   return (
-    <span className="font-mono" title={`branch ${c.branch}`}>
-      {c.repo}
+    <span className="flex flex-wrap gap-x-2">
+      {named && (
+        <span
+          className="font-mono"
+          title={many ? undefined : `branch ${c.branch}`}
+        >
+          {c.repo}
+        </span>
+      )}
+      {many && <span title={many.join(", ")}>{many.length} repositories</span>}
     </span>
   );
 }
@@ -122,11 +128,10 @@ export default function Clarify({
                       {c.summary}
                     </span>
                   </span>
-                  <span className="text-[13px] text-faint">
-                    {c.idx === chosenIdx ? (
+                  <span className="flex flex-wrap items-baseline gap-x-3 text-[13px] text-faint">
+                    <Where candidate={c} />
+                    {c.idx === chosenIdx && (
                       <span className="font-medium text-ink">Chosen</span>
-                    ) : (
-                      <Where candidate={c} />
                     )}
                   </span>
                 </button>

@@ -764,8 +764,19 @@ export default function App() {
                     )}
                 </span>
               </div>
-              {/* Below sm the title has the row, and both are in its menu. */}
-              <div className="flex shrink-0 items-center gap-4 max-sm:hidden">
+              {/* Below sm the title has the row, and both are in its menu. While
+                  the menu is withheld the figure stays: it is the only way to
+                  the stats then. */}
+              <div
+                className={
+                  "flex shrink-0 items-center gap-4" +
+                  (openThread &&
+                  openTitle !== null &&
+                  !(busy && busyThread === threadId)
+                    ? " max-sm:hidden"
+                    : "")
+                }
+              >
                 {total && (
                   <ThreadUsageBadge
                     total={total}

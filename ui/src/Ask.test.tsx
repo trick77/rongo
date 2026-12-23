@@ -1719,6 +1719,14 @@ describe("Ask, the composer on a phone", () => {
     expect(ask.className).toContain("pointer-coarse:before:-inset-y-0.75");
   });
 
+  // The record also holds a turn another window is still being answered in.
+  it("does not call a stored turn answered while it has no answer", async () => {
+    routedFetch([{ ...storedTurn, answer: "", citations: [] }]);
+    render(<Ask threadId="7" />);
+    await screen.findByRole("article");
+    expect(screen.queryByText(/^Answered for/)).toBeNull();
+  });
+
   it("is one line on a phone until the reader writes, then offers the role", async () => {
     routedFetch([storedTurn]);
     render(<Ask threadId="7" />);
@@ -1734,6 +1742,13 @@ describe("Ask, the composer on a phone", () => {
     // the row away under the finger.
     await user.click(screen.getByRole("button", { name: "Developer" }));
     expect(document.activeElement).toBe(box);
+
+    // Nor may the keyboard lose the row on its way there.
+    await user.tab();
+    expect(role().contains(document.activeElement)).toBe(true);
+    expect(role().className).not.toContain("max-sm:hidden");
+    await act(async () => (document.activeElement as HTMLElement).blur());
+    expect(role().className).toContain("max-sm:hidden");
 
     await user.type(box, "And then?");
     fireEvent.blur(box);

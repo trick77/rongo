@@ -173,7 +173,10 @@ export default function SharePage({ token }: { token: string }) {
             Each strip is the padding on its own side, so text clears the fade
             at rest. */}
         <div className="relative min-h-0 min-w-0">
-          <div className="h-full overflow-auto">
+          {/* The gutter stays: the margin for the sources comes and goes with
+              the column's width, and a scrollbar that took some of it would
+              switch the two layouts back and forth. */}
+          <div className="h-full overflow-auto [scrollbar-gutter:stable]">
             <div className="px-4 pt-5 pb-8 sm:px-6 lg:px-10 lg:pt-8 lg:pb-10">
               <ThreadView
                 turns={state.turns}
