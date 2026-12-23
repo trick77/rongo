@@ -6,6 +6,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
+import { iconButton } from "./chip";
 import { ThumbDownIcon, ThumbUpIcon } from "./icons";
 import { cancelButton, saveButton } from "./ThreadModals";
 import { groupByQuestion, type Turn } from "./turns";
@@ -61,13 +62,11 @@ function firstUncovered(turns: Turn[], upTo: number): number | null {
   return at < 0 ? null : at + 1;
 }
 
-// The same face as the buttons beside them (Explain as…, Copy as Markdown,
-// the follow-up chips): ink-dim at 13.5px on the panel, active on hover.
-const thumb =
-  "inline-flex h-7 w-6.5 items-center justify-center rounded-full text-ink-dim hover:bg-active hover:text-ink aria-pressed:bg-elevated aria-pressed:text-ink";
+// The same face as the glyphs beside them.
+const thumb = iconButton + " aria-pressed:bg-elevated aria-pressed:text-ink";
 // A thumbs down waiting for its text: the reader's move, so ochre.
 const waitingThumb =
-  "inline-flex h-7 w-6.5 items-center justify-center rounded-full bg-ochre-wash text-ochre";
+  "grid h-8 w-8 shrink-0 place-items-center rounded-ui-sm bg-ochre-wash text-ochre pointer-coarse:h-11 pointer-coarse:w-11";
 
 /** What a write sends, and the answer it was pinned to. */
 type Want = { verdict: 1 | -1; expected: string; at: number };
@@ -324,8 +323,8 @@ export default function ThreadFeedback({
 
   return (
     <>
-      <span className="inline-flex items-center rounded-full border border-border bg-panel py-0.5 pr-0.5 pl-3.5">
-        <span className="pr-1 text-[13.5px] text-ink-dim">{label}</span>
+      <span className="inline-flex items-center gap-1">
+        <span className="sr-only">{label}</span>
         <button
           type="button"
           aria-label="Helpful"

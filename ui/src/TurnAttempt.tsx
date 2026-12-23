@@ -1,12 +1,20 @@
-import { memo, useState, type ReactNode } from "react";
-import { chip } from "./chip";
+import { memo, useId, useRef, useState, type ReactNode } from "react";
+import { chip, iconButton, quietButton } from "./chip";
+import { CheckIcon, Chevron, CopyIcon, FollowUpIcon } from "./icons";
+import { SourceList, SourceNotes } from "./SourceNotes";
 import Markdown from "./markdown";
 import Clarify from "./Clarify";
 import Narrow from "./Narrow";
 import Trace from "./Trace";
 import MemoryChip from "./memory/MemoryChip";
 import MemoryProposal from "./memory/MemoryProposal";
-import { clock, traceState, type Turn } from "./turns";
+import {
+  clock,
+  languages,
+  traceState,
+  type Citation,
+  type Turn,
+} from "./turns";
 import type { ThreadActions } from "./ThreadView";
 
 /**
@@ -40,13 +48,18 @@ type TurnAttemptProps = {
   actions: ThreadActions | null;
   /** The newest turn of the thread: the only one that offers what to ask next. */
   isLast: boolean;
-  /** Set on the turn the sources pane lists, whose markers light its rows. */
-  onMarkerHover?: (marker: number | null) => void;
   onMarkerOpen: (marker: number) => void;
   backed?: Set<number>;
-  /** The pane is open on this very turn. */
-  sourcesExpanded: boolean;
-  onToggleSources?: (i: number) => void;
+  /** This answer's sources are on screen, and whether they are notes in the
+   * margin (there is room) or a list under the answer. */
+  sourcesOpen: boolean;
+  notes: boolean;
+  /** The text draws its citation markers. */
+  showMarkers: boolean;
+  /** Where a note reads its lines from; see readSource. */
+  sourceEndpoint?: string;
+  onOpenSource: (c: Citation) => void;
+  onToggleSources: (i: number) => void;
   /** This turn's answer has just been copied. */
   copied: boolean;
   onCopy: (i: number) => void;
@@ -55,6 +68,25 @@ type TurnAttemptProps = {
    * to the newest answer only, and holds the element steady across renders. */
   feedback?: ReactNode;
 };
+
+/** "4 sources in billing-core and billing-ui": what the answer rests on, before
+ * anything is opened. Where, only as long as it is a phrase, and not on a
+ * phone, where the row has to hold the glyphs too. */
+function SourcesLabel({ citations }: { citations: Citation[] }) {
+  const n = citations.length;
+  const repos = [...new Set(citations.map((c) => c.repo))];
+  return (
+    <span>
+      {n} {n === 1 ? "source" : "sources"}{" "}
+      <span className="max-sm:hidden">
+        in{" "}
+        {repos.length <= 2
+          ? repos.join(" and ")
+          : `${repos.length} repositories`}
+      </span>
+    </span>
+  );
+}
 
 function TurnAttempt({
   turn,
@@ -65,36 +97,38 @@ function TurnAttempt({
   busy,
   actions,
   isLast,
-  onMarkerHover,
   onMarkerOpen,
   backed,
-  sourcesExpanded,
+  sourcesOpen,
+  showMarkers,
+  notes,
+  sourceEndpoint,
+  onOpenSource,
   onToggleSources,
   copied,
   onCopy,
   onToggleFailure,
   feedback = null,
 }: TurnAttemptProps) {
-  // Whether this answer draws its markers: hidden for an Analyst, who got an
-  // explanation with no paths on purpose, shown for a Developer. The reader's
-  // click flips it for this answer alone and is never stored; a shared page
-  // has no footer, so it stays with the role.
-  //
-  // Held against the answer's id, not this component: turns are keyed by
-  // their place and the thread view is not remounted between threads, so a
-  // bare flag would hand the click on to the answer that next sits here.
-  const [flipped, setFlipped] = useState<number | null>(null);
-  const role = turn.audience === "dev";
-  const showMarkers =
-    flipped !== null && flipped === turn.messageId ? !role : role;
+  // The marker under the pointer, whose note in the margin lights up.
+  const [hot, setHot] = useState<number | null>(null);
+  const prose = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const cites = turn.done && turn.citations.length > 0;
+  const acts =
+    actions !== null &&
+    turn.done &&
+    !!turn.messageId &&
+    !turn.error &&
+    !turn.clarification;
   return (
     <div>
       {label !== null && (
-        <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[.09em] text-faint">
+        <div className="flex items-center gap-2 text-[13px] font-medium text-ink-dim">
           <span className="-ml-[21px] h-1.5 w-1.5 rounded-full bg-muted outline-3 outline-bg" />
           {label}
           {turn.askedAt && (
-            <time className="font-mono text-[11px] font-normal normal-case tracking-normal">
+            <time className="font-normal text-faint">
               {clock(turn.askedAt)}
             </time>
           )}
@@ -102,7 +136,7 @@ function TurnAttempt({
             <button
               type="button"
               onClick={() => onToggleFailure(i)}
-              className="font-sans text-[11px] font-normal normal-case tracking-normal text-muted underline decoration-border underline-offset-2 hover:text-ink"
+              className="font-normal text-muted underline decoration-border underline-offset-2 hover:text-ink"
             >
               {folded ? "Show" : "Hide"}
             </button>
@@ -111,22 +145,23 @@ function TurnAttempt({
       )}
       {!folded && (
         <>
-          {/* Not on `live` alone: a turn read back out of the record has
-                    a timeline too, and it is the same timeline. A live turn
-                    still draws one before its first step arrives — that empty
-                    frame is the turn starting — while a stored turn with no
-                    steps, which is every turn older than the column, draws
-                    nothing. `live` keeps its own meaning below, where it
+          {/* A turn read back out of the record has the same timeline a live
+                    one drew. `live` keeps its own meaning below, where it
                     decides whether the answer fades in as it arrives. */}
-          {(turn.live || turn.steps.length > 0) && (
-            <Trace
-              steps={turn.steps}
-              state={traceState(turn)}
-              startedAt={turn.startedAt}
-              endedAt={turn.endedAt}
-              live={turn.live}
-            />
-          )}
+          <Trace
+            steps={turn.steps}
+            state={traceState(turn)}
+            startedAt={turn.startedAt}
+            endedAt={turn.endedAt}
+            live={turn.live}
+            audience={turn.audience}
+            language={
+              turn.language === "en"
+                ? ""
+                : (languages.find((l) => l.code === turn.language)?.name ??
+                  turn.language)
+            }
+          />
 
           {/* Above the answer, and not ochre: ochre means "your move",
                     and there is no move to make here - the turn already did
@@ -160,191 +195,204 @@ function TurnAttempt({
               />
             ))}
 
-          {/* ui-markdown carries the prose typography (index.css), the
-                    same block ../loom uses. The measure stays capped here:
-                    rongo's answer column is wider than loom's rail.
+          {/* One grid cell for the answer and everything under it, shared
+                    with the notes in the margin: see SourceNotes. */}
+          <div className="relative mt-4 grid grid-cols-[minmax(0,1fr)]">
+            <div ref={prose} className="self-start [grid-area:1/1]">
+              {/* ui-markdown carries the prose typography (index.css), the
+                    same block ../loom uses; ui-answer sets the first
+                    paragraph as the lead.
 
                     streaming marks an answer still arriving, and comes off
                     with the done event; nothing styles it any more. The text
                     fade is Markdown's fade prop, and the caret it once drew is
                     gone. */}
-          {turn.text && (
-            <div className={`ui-markdown mt-4${turn.done ? "" : " streaming"}`}>
-              <Markdown
-                text={turn.text}
-                onMarkerHover={onMarkerHover}
-                // Every turn, from its own list: the pane shows only
-                // the newest, and a tablet has no pane at all.
-                onMarkerOpen={onMarkerOpen}
-                // Known once the turn is done: the citations event is
-                // the last thing before done, so a finished turn with
-                // none has none.
-                backed={backed}
-                // Only a turn of THIS session fades its text in: it is
-                // the one whose words are arriving. A stored thread is
-                // mounted whole, and fading it would replay a
-                // conversation that was written long ago.
-                //
-                // Kept on for the rest of the turn's life rather than
-                // dropped at `done`: turning it off unwraps the
-                // segments, and the last ones - younger than the fade
-                // itself - would snap to full brightness at the moment
-                // the answer ends. Nothing re-fades, because the
-                // segments keep their keys and never remount.
-                fade={turn.live}
-                // The markers stay in the text either way; see showMarkers.
-                hideMarkers={!showMarkers}
-              />
-            </div>
-          )}
+              {turn.text && (
+                <div
+                  className={`ui-markdown ui-answer${turn.done ? "" : " streaming"}`}
+                >
+                  <Markdown
+                    text={turn.text}
+                    onMarkerHover={notes ? setHot : undefined}
+                    onMarkerOpen={onMarkerOpen}
+                    // Known once the turn is done: the citations event is
+                    // the last thing before done, so a finished turn with
+                    // none has none.
+                    backed={backed}
+                    // Only a turn of THIS session fades its text in: it is
+                    // the one whose words are arriving. A stored thread is
+                    // mounted whole, and fading it would replay a
+                    // conversation that was written long ago.
+                    //
+                    // Kept on for the rest of the turn's life rather than
+                    // dropped at `done`: turning it off unwraps the
+                    // segments, and the last ones - younger than the fade
+                    // itself - would snap to full brightness at the moment
+                    // the answer ends. Nothing re-fades, because the
+                    // segments keep their keys and never remount.
+                    fade={turn.live}
+                    // The markers stay in the text either way; see showMarkers.
+                    hideMarkers={!showMarkers}
+                  />
+                </div>
+              )}
 
-          {/* The retry sits beside the error, not in the footer below:
+              {/* The retry sits beside the error, not in the footer below:
                     the footer only renders for a turn that has usage, and a
                     turn whose first call never reached the upstream has none.
                     It stays for the life of the turn — a second click is a
                     third turn, which is honest, and a "already retried" flag
                     would not survive a reload anyway. */}
-          {turn.error && (
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <p role="alert" className="m-0 text-accent-strong">
-                {turn.error}
-              </p>
-              {turn.retry && actions && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => actions.onRetry(i)}
-                  className={chip + " disabled:opacity-50"}
-                >
-                  Retry
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* What this turn did to the reader's memory, under the
-                    answer it applies to. Undo only where there are actions:
-                    a shared page never carries it anyway. */}
-          {turn.memory && (
-            <MemoryChip memory={turn.memory} readOnly={!actions} />
-          )}
-
-          {/* The rule this turn offers to keep, where the chip lands once
-                    the reader says Remember. Only on a finished turn: No may
-                    ask the words again, which waits on the stream. Never on a
-                    page without actions: nobody there can decide it. */}
-          {turn.proposal && actions && turn.done && !turn.error && (
-            <MemoryProposal
-              proposal={turn.proposal}
-              busy={busy}
-              onRemember={() => actions.onRemember(i)}
-              onDecline={() => actions.onDeclineRule(i)}
-            />
-          )}
-
-          {/* The way into the pane, under every answer that cites. The
-                    pane lists one turn at a time, and this chip is what points
-                    it at THIS one: the reader clicks "6 sources" under an older
-                    answer and gets that answer's six, not the newest turn's.
-                    Expanded means the pane is open on this turn, not merely
-                    open.
-
-                    Only from `xl`, where the pane exists at all. Narrower than
-                    that the markers in the text are the way to a source. No
-                    aria-controls: the pane is unmounted while shut, and the
-                    attribute would name an element that is not there. */}
-          {onToggleSources && turn.citations.length > 0 && (
-            <div className="mt-4 hidden xl:block">
-              <button
-                type="button"
-                aria-expanded={sourcesExpanded}
-                onClick={() => onToggleSources(i)}
-                className={"inline-flex items-center gap-2 " + chip}
-              >
-                <span className="font-mono text-xs text-accent-strong">
-                  {turn.citations.length}
-                </span>
-                Sources
-              </button>
-            </div>
-          )}
-
-          {/* What to ask next, under the answer that prompted it and
-                    above the actions on it. Only on the newest turn: an older
-                    answer's offers are spent, and a card or a failed turn
-                    below means the reader's move is there, not here.
-
-                    Never ochre — ochre is "your move", and nothing here is
-                    waiting on the reader. */}
-          {actions && isLast && turn.done && turn.followups.length > 0 && (
-            <nav
-              aria-label="Follow-up questions"
-              className="mt-4 flex flex-wrap gap-2"
-            >
-              {turn.followups.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => actions.onFollowup(i, q)}
-                  className={chip + " text-left disabled:opacity-50"}
-                >
-                  {q}
-                </button>
-              ))}
-            </nav>
-          )}
-
-          {/* The footer's actions need a stored answer to build from — never
-                    on a turn that failed or ended by asking.
-
-                    Re-explain needs sources besides: a turn answered by a
-                    template (nothing found, no commits, a rule kept) has none,
-                    and offering it would answer "the sources are no longer
-                    indexed" about sources that never were. Copy stays. */}
-          {actions &&
-            turn.done &&
-            turn.messageId &&
-            !turn.error &&
-            !turn.clarification && (
-              <div className="mt-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  {!turn.sourceless && (
+              {turn.error && (
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <p role="alert" className="m-0 text-accent-strong">
+                    {turn.error}
+                  </p>
+                  {turn.retry && actions && (
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => actions.onReexplain(i)}
+                      onClick={() => actions.onRetry(i)}
                       className={chip + " disabled:opacity-50"}
                     >
-                      {turn.audience === "dev"
-                        ? "Explain as Analyst"
-                        : "Explain as Developer"}
+                      Retry
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => onCopy(i)}
-                    className={chip}
-                  >
-                    {copied ? "Copied" : "Copy as Markdown"}
-                  </button>
-                  {turn.citations.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFlipped(
-                          flipped === turn.messageId ? null : turn.messageId,
-                        )
-                      }
-                      className={chip}
-                    >
-                      {showMarkers ? "Hide citations" : "Show citations"}
-                    </button>
-                  )}
-                  {feedback}
                 </div>
-              </div>
+              )}
+
+              {/* What this turn did to the reader's memory, under the
+                    answer it applies to. Undo only where there are actions:
+                    a shared page never carries it anyway. */}
+              {turn.memory && (
+                <MemoryChip memory={turn.memory} readOnly={!actions} />
+              )}
+
+              {/* The rule this turn offers to keep, where the chip lands once
+                    the reader says Remember. Only on a finished turn: No may
+                    ask the words again, which waits on the stream. Never on a
+                    page without actions: nobody there can decide it. */}
+              {turn.proposal && actions && turn.done && !turn.error && (
+                <MemoryProposal
+                  proposal={turn.proposal}
+                  busy={busy}
+                  onRemember={() => actions.onRemember(i)}
+                  onDecline={() => actions.onDeclineRule(i)}
+                />
+              )}
+
+              {/* One row under the answer: what it rests on at the left, what to
+                    do with it at the right. The sources are on a shared page
+                    too; the rest is the owner's.
+
+                    The actions need a stored answer to build from — never on a
+                    turn that failed or ended by asking. Re-explain needs
+                    sources besides: a turn answered by a template (nothing
+                    found, no commits, a rule kept) has none, and offering it
+                    would answer "the sources are no longer indexed" about
+                    sources that never were. Copy stays. */}
+              {(cites || acts) && (
+                <div className="mt-6 border-y border-border-soft">
+                  <div className="flex flex-wrap items-center gap-x-1 py-1.5">
+                    {cites && (
+                      <button
+                        type="button"
+                        aria-expanded={sourcesOpen}
+                        aria-controls={
+                          sourcesOpen && !notes ? listId : undefined
+                        }
+                        onClick={() => onToggleSources(i)}
+                        className={quietButton + " -ml-2"}
+                      >
+                        {notes ? (
+                          "Hide sources"
+                        ) : (
+                          <>
+                            <SourcesLabel citations={turn.citations} />
+                            <Chevron open={sourcesOpen} />
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <span className="ml-auto" />
+                    {acts && !turn.sourceless && (
+                      // On a phone a row of its own under the glyphs: beside them
+                      // the words wrap.
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => actions.onReexplain(i)}
+                        className={
+                          quietButton +
+                          " max-sm:order-last max-sm:-ml-2 max-sm:basis-full"
+                        }
+                      >
+                        {turn.audience === "dev"
+                          ? "Explain as Analyst"
+                          : "Explain as Developer"}
+                      </button>
+                    )}
+                    {acts && (
+                      <button
+                        type="button"
+                        aria-label={copied ? "Copied" : "Copy as Markdown"}
+                        title={copied ? "Copied" : "Copy as Markdown"}
+                        onClick={() => onCopy(i)}
+                        className={iconButton}
+                      >
+                        {copied ? <CheckIcon /> : <CopyIcon />}
+                      </button>
+                    )}
+                    {acts && feedback}
+                  </div>
+                  {cites && sourcesOpen && !notes && (
+                    <div className="border-t border-border-soft">
+                      <SourceList
+                        id={listId}
+                        citations={turn.citations}
+                        onOpen={onOpenSource}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* What to ask next, last, where the reader is once the answer is
+                    read. Only on the newest turn: an older answer's offers are
+                    spent, and a card or a failed turn below means the reader's
+                    move is there, not here.
+
+                    Never ochre — ochre is "your move", and nothing here is
+                    waiting on the reader. */}
+              {actions && isLast && turn.done && turn.followups.length > 0 && (
+                <nav aria-label="Follow-up questions" className="mt-3">
+                  {turn.followups.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => actions.onFollowup(i, q)}
+                      className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-ui-sm px-2 py-2.5 text-left text-[15px] leading-6 text-ink-dim hover:bg-active hover:text-ink disabled:opacity-50"
+                    >
+                      <span className="grid h-6 place-items-center text-faint">
+                        <FollowUpIcon />
+                      </span>
+                      {q}
+                    </button>
+                  ))}
+                </nav>
+              )}
+            </div>
+            {notes && (
+              <SourceNotes
+                citations={turn.citations}
+                prose={prose}
+                hot={hot}
+                endpoint={sourceEndpoint}
+                onOpen={onOpenSource}
+              />
             )}
+          </div>
         </>
       )}
     </div>

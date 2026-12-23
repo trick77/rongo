@@ -24,12 +24,14 @@ afterEach(() => {
 // mounts the real app: StrictMode runs each effect twice, and a component
 // that only tolerates a single run passes here while coming back empty on a
 // real reload.
-// The pane is shut on an Analyst turn, and `ask` asks as an Analyst — that is
-// the default the composer opens with. A test that wants the pane says so, by
-// pressing the same chip the reader presses.
+// An Analyst's sources are shut, and `ask` asks as an Analyst — that is the
+// default the composer opens with. jsdom has no layout, so there is no margin
+// and the sources open as the list under the answer; the margin has its own
+// tests in SourceNotes.test.tsx.
+const sourcesButton = { name: /\d sources?\b/ };
 async function openSources(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: /Sources/ }));
-  return screen.getByRole("complementary", { name: "Sources" });
+  await user.click(await screen.findByRole("button", sourcesButton));
+  return screen.getByRole("list", { name: "Sources" });
 }
 
 describe("Ask", () => {
@@ -49,6 +51,52 @@ describe("Ask", () => {
     expect(
       screen.getByRole("heading", { name: "Ask about the code." }),
     ).toBeTruthy();
+  });
+
+  it("says what each role's answer reads like, in the answer language", async () => {
+    render(<Ask />);
+    const user = userEvent.setup();
+    const analyst = screen.getByRole("button", { name: "Analyst" });
+    const developer = screen.getByRole("button", { name: "Developer" });
+    expect(analyst.getAttribute("aria-pressed")).toBe("true");
+    expect(analyst.textContent).toContain("in the words of the business");
+    expect(developer.querySelector("code")?.textContent).toBe(
+      "DunningScheduler.run()",
+    );
+
+    await user.click(developer);
+    expect(developer.getAttribute("aria-pressed")).toBe("true");
+    expect(analyst.getAttribute("aria-pressed")).toBe("false");
+
+    await pickLanguage(user, "de");
+    expect(screen.getByText("Für wen ist die Antwort?")).toBeTruthy();
+    // The names stay: a running thread's composer calls them the same.
+    expect(screen.getByRole("button", { name: "Developer" })).toBeTruthy();
+  });
+
+  it("says what it knows and leads to the projects", async () => {
+    const open = vi.fn();
+    const { rerender } = render(
+      <Ask
+        index={{ projects: ["billing", "ledger", "shop"], when: "3 min ago" }}
+        onOpenProjects={open}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Rongo knows billing, ledger and shop. Last checked 3 min ago.",
+      }),
+    );
+    expect(open).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Ask index={{ projects: ["a", "b", "c", "d", "e", "f"], when: "now" }} />,
+    );
+    expect(screen.getByText(/knows a, b, c and 3 more\./)).toBeTruthy();
+    rerender(<Ask index={{ projects: ["a"], when: "now" }} />);
+    expect(screen.getByText(/knows a\./)).toBeTruthy();
+    rerender(<Ask index={{ projects: [], when: "never" }} />);
+    expect(screen.queryByText(/Rongo knows/)).toBeNull();
   });
 
   it("shows the answer as it arrives, not only at the end", async () => {
@@ -139,12 +187,14 @@ describe("Ask", () => {
 
     const user = await ask("How?");
 
-    // The chip under the answer counts them; the pane is where they are read.
-    const chip = await screen.findByRole("button", { name: /Sources/ });
-    expect(chip.textContent).toContain("1");
-    const pane = await openSources(user);
-    expect(pane.textContent).toContain("release-2024.3");
-    expect(pane.textContent).toContain("store.go:3-40");
+    const chip = await screen.findByRole("button", sourcesButton);
+    expect(chip.textContent).toBe("1 source in peeq");
+    const row = within(await openSources(user)).getByRole("button");
+    expect(row.title).toBe(
+      "backend/internal/playbackgrant/store.go (release-2024.3)",
+    );
+    expect(row.textContent).toContain("store.go");
+    expect(row.textContent).toContain("peeq, lines 3–40");
   });
 
   it("opens the cited file, at the cited commit, when a source is clicked", async () => {
@@ -165,7 +215,7 @@ describe("Ask", () => {
       ev("done", {}),
     ]);
     const user = await ask("How?");
-    await screen.findByRole("button", { name: /Sources/ });
+    await screen.findByRole("button", sourcesButton);
 
     // From here on fetch serves the file, not the stream.
     const fetchMock = vi.fn(async () => ({
@@ -183,7 +233,6 @@ describe("Ask", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const pane = await openSources(user);
-    // By name, not the first button in the pane — that one is the close ×.
     await user.click(within(pane).getByRole("button", { name: /a\.go/ }));
 
     const dialog = await screen.findByRole("dialog");
@@ -268,9 +317,9 @@ describe("Ask", () => {
   });
 });
 
-describe("Ask, the Sources pane", () => {
+describe("Ask, the sources of an answer", () => {
   // One citation is all any of these need: what is under test is whether the
-  // pane is on screen, never what it holds.
+  // list is on screen, never what it holds.
   const cited = [
     {
       marker: 1,
@@ -289,13 +338,13 @@ describe("Ask, the Sources pane", () => {
     ev("done", {}),
   ];
 
-  const pane = () => screen.queryByRole("complementary", { name: "Sources" });
-  const chip = () => screen.queryByRole("button", { name: /Sources/ });
+  const pane = () => screen.queryByRole("list", { name: "Sources" });
+  const chip = () => screen.queryByRole("button", sourcesButton);
 
-  it("stays shut on an Analyst answer, and the chip says how many there are", async () => {
+  it("stay shut on an Analyst answer, and the row says how many there are", async () => {
     streamFrames(answered());
     await ask("How?");
-    await screen.findByRole("button", { name: /Sources/ });
+    await screen.findByRole("button", sourcesButton);
 
     // The Analyst was given an explanation with no paths in it on purpose;
     // the file list is not what that reader came for.
@@ -304,7 +353,7 @@ describe("Ask, the Sources pane", () => {
     expect(chip()!.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("opens on a Developer answer, unasked", async () => {
+  it("stay shut on a Developer answer without a margin, whose markers lead to them", async () => {
     streamFrames(answered());
     const user = userEvent.setup();
     render(
@@ -316,15 +365,15 @@ describe("Ask, the Sources pane", () => {
     await user.type(screen.getByLabelText("Question"), "How?");
     await user.click(screen.getByRole("button", { name: "Ask" }));
 
-    await screen.findByRole("button", { name: /Sources/ });
-    expect(pane()).toBeTruthy();
-    expect(chip()!.getAttribute("aria-expanded")).toBe("true");
+    await screen.findByRole("button", sourcesButton);
+    expect(pane()).toBeNull();
+    expect(document.querySelector('[data-marker="1"] button')).toBeTruthy();
   });
 
-  it("every citing turn has a chip, and each points the pane at its own turn", async () => {
+  it("open under their own answer, each on its own", async () => {
     streamFrames(answered());
     const user = await ask("How?");
-    await screen.findByRole("button", { name: /Sources/ });
+    await screen.findByRole("button", sourcesButton);
 
     const later = [
       {
@@ -347,24 +396,22 @@ describe("Ask, the Sources pane", () => {
     await user.click(screen.getByRole("button", { name: "Ask" }));
     await screen.findByText(/And so/);
 
-    const chips = screen.getAllByRole("button", { name: /Sources/ });
+    const chips = await screen.findAllByRole("button", sourcesButton);
     expect(chips).toHaveLength(2);
 
-    // The older chip lists the older answer's file, not the newest turn's.
     await user.click(chips[0]);
     expect(pane()!.textContent).toContain("a.go");
     expect(pane()!.textContent).not.toContain("b.go");
     expect(chips[0].getAttribute("aria-expanded")).toBe("true");
     expect(chips[1].getAttribute("aria-expanded")).toBe("false");
 
-    // The newer chip moves the pane rather than shutting it.
+    // The other answer's do not take its place.
     await user.click(chips[1]);
-    expect(pane()!.textContent).toContain("b.go");
-    expect(chips[1].getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("list", { name: "Sources" })).toHaveLength(2);
 
-    // The same chip again shuts it.
-    await user.click(chips[1]);
-    expect(pane()).toBeNull();
+    // The same button again shuts its own.
+    await user.click(chips[0]);
+    expect(pane()!.textContent).toContain("b.go");
   });
 });
 
@@ -457,13 +504,8 @@ describe("Ask, a stored thread", () => {
     expect(
       screen.getByText(/How does an Apple TV get at the file/),
     ).toBeTruthy();
-    // A Developer's turn: the pane is open with it, and lists the file.
-    expect(
-      screen.getByRole("button", { name: /Sources/ }).textContent,
-    ).toContain("1");
-    expect(
-      screen.getByRole("complementary", { name: "Sources" }).textContent,
-    ).toContain("store.go:3-40");
+    const list = await openSources(userEvent.setup());
+    expect(list.textContent).toContain("store.go");
     // A turn written before timelines were stored has none, and draws none:
     // an empty frame under an old answer would be a claim about a turn nobody
     // watched.
@@ -495,7 +537,7 @@ describe("Ask, a stored thread", () => {
     expect(trace.getAttribute("role")).toBeNull();
     expect(trace.textContent).toContain("Understanding the question");
     // The turn's own span, not the gap between its first and last step.
-    expect(trace.textContent).toContain("3.4s");
+    expect(trace.textContent).toContain("Answered for a Developer in 3 s");
     // Finished when it mounts, so it comes back closed rather than expanded.
     expect(trace.querySelector(".trace-steps-open")).toBeNull();
   });
@@ -523,8 +565,10 @@ describe("Ask, a stored thread", () => {
     ]);
     strict(<Ask threadId="7" />);
 
-    fireEvent.click(await screen.findByText("Copy as Markdown"));
-    await screen.findByText("Copied");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Copy as Markdown" }),
+    );
+    await screen.findByRole("button", { name: "Copied" });
     expect(written[0]).toContain("```mermaid");
     expect(written[0]).toContain("ui->>ui: render\n");
     expect(written[0]).not.toContain("```diagram");
@@ -942,11 +986,11 @@ describe("Ask, the clarification and re-explaining", () => {
     expect(await screen.findByText("Which one do you mean?")).toBeTruthy();
     expect(screen.getByText("Through the login service")).toBeTruthy();
     expect(screen.getByText("Through the legacy adapter")).toBeTruthy();
-    // The waiting node, not the check: a person is being waited on.
+    // Not answered: a person is being waited on.
     expect(screen.getByRole("status").textContent).toContain(
       "Waiting for a choice",
     );
-    expect(screen.getByRole("status").textContent).not.toContain("Done");
+    expect(screen.getByRole("status").textContent).not.toContain("Answered");
   });
 
   it("sends the choice when a candidate is picked and streams the answer into a new turn", async () => {
@@ -1156,10 +1200,9 @@ describe("Ask, the clarification and re-explaining", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("brings a stored card's ochre waiting row back with the card", async () => {
-    // The card survived a reload and the row that said "your move" did not, so
-    // the record contradicted itself: a question still open, with nothing
-    // saying anyone was being waited on.
+  it("brings a stored card back open and ochre, over a turn that only searched", async () => {
+    // The record must not contradict itself: a question still open, under a
+    // line claiming it was answered.
     routedFetch([
       {
         ...clarifyingMessage,
@@ -1172,10 +1215,12 @@ describe("Ask, the clarification and re-explaining", () => {
     ]);
     strict(<Ask threadId="7" />);
 
-    expect(await screen.findByText("Which one do you mean?")).toBeTruthy();
-    const trace = document.querySelector(".trace")!;
-    expect(trace.textContent).toContain("Waiting for a choice");
-    expect(trace.querySelector(".node-ochre")).toBeTruthy();
+    const heading = await screen.findByText("Which one do you mean?");
+    expect(heading.closest(".border-ochre")).toBeTruthy();
+    expect(screen.getByLabelText("Question").getAttribute("placeholder")).toBe(
+      "Or ask it more precisely…",
+    );
+    expect(screen.getByText("Searched for an Analyst in 2 s")).toBeTruthy();
   });
 
   it("marks the right card with two clarifications open, even when the OLDER one is resolved last", async () => {
@@ -1358,13 +1403,14 @@ describe("Ask, the edges of the reading column", () => {
     // strip belongs to the composer and sits immediately above it.
     const form = container.querySelector("form") as HTMLElement;
     expect(scroll.contains(form)).toBe(true);
-    expect(form.className).toContain("sticky");
-    expect(form.className).toContain("bottom-0");
-    // On the unasked question nothing passes under the composer, and the
-    // strip would dim the centred welcome right above it.
+    // On the unasked question the form is in flow: with the roles under it, it
+    // can be taller than a phone. Nothing passes under it, so no strip either.
+    expect(form.className).not.toContain("sticky");
     expect(container.querySelector(".bg-gradient-to-t")).toBeNull();
     pushableStream();
     await askInto(container);
+    expect(form.className).toContain("sticky");
+    expect(form.className).toContain("bottom-0");
     const foot = container.querySelector(".bg-gradient-to-t") as HTMLElement;
     expect(foot.getAttribute("aria-hidden")).toBe("true");
     expect(foot.className).toContain("bottom-full");
@@ -1645,21 +1691,27 @@ describe("Ask, the composer on a phone", () => {
     expect(ask.className).toContain("pointer-coarse:text-base");
     expect(ask.className).toContain("pointer-coarse:py-1.75");
     expect(ask.className).toContain("pointer-coarse:before:-inset-y-0.75");
-    const role = screen.getByRole("button", { name: "Analyst" });
-    expect(role.className).toContain("pointer-coarse:text-base");
   });
 
-  // ml-auto used to sit on the hint itself, which is hidden below sm — so on a
-  // phone the hint was display:none and the Ask button lost its push to the
-  // right edge and sat against the language pill.
-  it("keeps Ask on the right edge where the hint is not rendered", () => {
-    render(<Ask />);
-    const hint = screen.getByText("Shift+Enter for a new line");
-    expect(hint.className).not.toContain("ml-auto");
-    expect(hint.parentElement?.className).toContain("ml-auto");
-    expect(
-      hint.parentElement?.contains(screen.getByRole("button", { name: "Ask" })),
-    ).toBe(true);
+  it("is one line on a phone until the reader writes, then offers the role", async () => {
+    routedFetch([storedTurn]);
+    render(<Ask threadId="7" />);
+    await screen.findByText(/Through a grant/);
+    const user = userEvent.setup();
+    const role = () => screen.getByRole("group", { name: "Role" });
+    const box = screen.getByLabelText("Question");
+    expect(role().className).toContain("max-sm:hidden");
+
+    await user.click(box);
+    expect(role().className).not.toContain("max-sm:hidden");
+    // Picking a role must not cost the question its focus: that would fold
+    // the row away under the finger.
+    await user.click(screen.getByRole("button", { name: "Developer" }));
+    expect(document.activeElement).toBe(box);
+
+    await user.type(box, "And then?");
+    fireEvent.blur(box);
+    expect(role().className).not.toContain("max-sm:hidden");
   });
 });
 
@@ -1993,8 +2045,7 @@ describe("Ask, one question and its attempts", () => {
     expect(screen.getAllByText(question).length).toBe(1);
     expect(screen.getAllByRole("article").length).toBe(1);
     // Turns count questions, not rows: three rows, one question, Turn 1.
-    expect(screen.getByText("Turn 1")).toBeTruthy();
-    expect(screen.queryByText("Turn 2")).toBeNull();
+    expect(screen.getByRole("article", { name: "Turn 1" })).toBeTruthy();
   });
 
   it("keeps every attempt on the page, each saying what it is", async () => {
@@ -2078,25 +2129,22 @@ describe("the composer's own box", () => {
     strict(<Ask threadId="7" version="0.0.77" />);
     await screen.findByText(/Through a grant/);
 
-    expect(
-      screen.getByText(
-        /Rongo can make mistakes\. Please double-check responses\. You're talking to Rongo v0\.0\.77\./,
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(/Rongo can make mistakes\./).title).toBe(
+      "Rongo v0.0.77",
+    );
   });
 
   // An unstamped binary, and the session App fabricates when /api/me cannot be
   // reached: the caveat still stands, the version does not.
-  it.each(["", "dev"])("drops the version sentence for %o", async (version) => {
+  it.each(["", "dev"])("names no version for %o", async (version) => {
     routedFetch([storedTurn]);
     strict(<Ask threadId="7" version={version} />);
     await screen.findByText(/Through a grant/);
 
     expect(
       screen.getByText(
-        "Rongo can make mistakes. Please double-check responses.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(/You're talking to/)).toBeNull();
+        "Rongo can make mistakes. Check the sources before you rely on an answer.",
+      ).title,
+    ).toBe("");
   });
 });

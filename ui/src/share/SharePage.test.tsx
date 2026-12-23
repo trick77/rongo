@@ -98,7 +98,7 @@ describe("SharePage", () => {
     expect(screen.queryByText(/\$0\.004/)).toBeNull();
   });
 
-  it("shows the thread's total tokens and cost in the header", async () => {
+  it("shows what the thread cost in the header", async () => {
     // The one figure the server does send: the whole thread, priced once.
     shared({
       title: "How routing decides",
@@ -110,9 +110,8 @@ describe("SharePage", () => {
     await screen.findByText(/It is a ladder/);
 
     const badge = screen.getByLabelText("Thread usage");
-    expect(badge.textContent).toContain("3,410 tok");
-    expect(badge.textContent).toContain("$0.00");
-    expect(badge.textContent).not.toContain("$0.004");
+    expect(badge.textContent).toBe("$0.00");
+    expect(badge.title).toBe("3,410 tok");
   });
 
   it("opens a citation through the share's own endpoint, never /api/source", async () => {
@@ -120,9 +119,9 @@ describe("SharePage", () => {
     render(<SharePage token="tok" />);
     await screen.findByText(/It is a ladder/);
 
-    // The fixture is an Analyst turn, so the pane starts shut on a share
-    // exactly as it does in the app. The chip under the answer is the way in.
-    fireEvent.click(await screen.findByRole("button", { name: /Sources/ }));
+    // The fixture is an Analyst turn, so its sources start shut on a share
+    // exactly as they do in the app. The row under the answer is the way in.
+    fireEvent.click(await screen.findByRole("button", { name: /\d source/ }));
     fireEvent.click(await screen.findByText("route.go"));
 
     await waitFor(() =>

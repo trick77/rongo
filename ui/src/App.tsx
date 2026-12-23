@@ -6,7 +6,12 @@ import ThreadUsageBadge from "./ThreadUsageBadge";
 import type { ThreadTotal } from "./turns";
 import { Icon } from "./Icon";
 import { RailResizer } from "./RailResizer";
-import RepoList, { lastRunAt, relative, type Repo } from "./RepoList";
+import RepoList, {
+  byProject,
+  lastRunAt,
+  relative,
+  type Repo,
+} from "./RepoList";
 import Threads, { type Thread } from "./Threads";
 import { ThreadMenuFor } from "./ThreadMenu";
 import { PageShell } from "./page";
@@ -263,10 +268,11 @@ function LoginForm() {
 function useIndexStatus(
   enabled: boolean,
   version: number,
-): { ok: boolean; when: string } | null {
+): { ok: boolean; when: string; projects: string[] } | null {
   const [status, setStatus] = useState<{
     ok: boolean;
     last: string | null;
+    projects: string[];
   } | null>(null);
   useEffect(() => {
     // Nothing is fetched before the session gate has let the app through:
@@ -287,6 +293,10 @@ function useIndexStatus(
         setStatus({
           ok: live.every((r) => !r.last_error),
           last: lastRunAt(live),
+          // A library is not something a reader asks about by name.
+          projects: byProject(live.filter((r) => !r.library)).map(
+            (p) => p.name,
+          ),
         });
       } catch {
         // See above.
@@ -297,7 +307,13 @@ function useIndexStatus(
     };
   }, [enabled, version]);
   // "N min ago" is computed at render, not stored, so it ages with the page.
-  return status && { ok: status.ok, when: relative(status.last) };
+  return (
+    status && {
+      ok: status.ok,
+      when: relative(status.last),
+      projects: status.projects,
+    }
+  );
 }
 
 export default function App() {
@@ -716,7 +732,9 @@ export default function App() {
                           aria-expanded={headerMenu}
                           aria-label={"Actions for " + openTitle}
                           onClick={() => setHeaderMenu((open) => !open)}
-                          className="ml-1 grid h-5 w-5 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-active hover:text-ink"
+                          // The inset is the finger's: 44px of tap area around
+                          // a 20px glyph.
+                          className="relative ml-1 grid h-5 w-5 shrink-0 place-items-center rounded-md text-muted transition-colors before:absolute hover:bg-active hover:text-ink pointer-coarse:before:-inset-3"
                         >
                           {/* One glyph, turned towards what it opened: down
                               onto the menu below it. Never a swap. */}
@@ -738,13 +756,16 @@ export default function App() {
                             thread={openThread}
                             actions={headerActions}
                             onPick={() => setHeaderMenu(false)}
+                            usage={total}
+                            onUsage={() => setThreadStats(true)}
                           />
                         )}
                       </>
                     )}
                 </span>
               </div>
-              <div className="flex shrink-0 items-center gap-4">
+              {/* Below sm the title has the row, and both are in its menu. */}
+              <div className="flex shrink-0 items-center gap-4 max-sm:hidden">
                 {total && (
                   <ThreadUsageBadge
                     total={total}
@@ -777,6 +798,8 @@ export default function App() {
               <Ask
                 threadId={threadId}
                 version={session.me.version}
+                index={index}
+                onOpenProjects={() => go({ view: "projects" })}
                 // Null from Ask is never a reader's choice: it is the thread
                 // turning out to be deleted or not theirs. Correct the address
                 // rather than push a second entry over the dead one.

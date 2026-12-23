@@ -34,17 +34,19 @@ Checks:
 
 1. Ask a question that several independent modules could answer. A card
    titled "Which one do you mean?" appears with an ochre border and one row per
-   candidate (title, repo · branch, summary) — the turn does not answer on
-   its own.
+   candidate (title, summary, what it covers) — the turn does not answer on
+   its own. The composer reads "Or ask it more precisely…".
 2. Click a candidate. The card collapses to "Chosen: {title}" with a
    hairline border, the chosen row carries a "Chosen" badge, and the answer
    streams below it.
-3. Click the "N Sources" pill under the answer once it is done. The Sources
-   pane opens on that turn and lists one `repo branch path:start-end` row per
-   source. Click a row (or a marker in the text): an overlay opens
-   the file out of rongo's own checkout, at the commit the answer was written
-   from, with the cited lines marked and scrolled into view. Confirm the
-   marked lines say what the answer claims; Escape closes it.
+3. Click "N sources in …" under the answer once it is done. In a wide window
+   each source stands in the margin beside its claim, in a narrow one they are
+   a list under the answer; a Developer answer shows the margin unasked. Click
+   a source in the margin: the cited lines unfold under it. "Open the whole
+   file" (or a marker in the text): an overlay opens the file out of rongo's
+   own checkout, at the commit the answer was written from, with the cited
+   lines marked and scrolled into view. Confirm the marked lines say what the
+   answer claims; Escape closes it.
 4. Reload the page. The thread reloads with the same clarification card
    already collapsed on "Chosen: {title}" — no re-asking, no flash of the
    open card.
@@ -62,25 +64,26 @@ repository in it.
 Checks:
 
 1. Ask a question that answers. After the citations, the trace shows
-   "Suggesting follow-ups" and then Done; two or three pills appear between the
-   "N Sources" pill and the "Explain as ..." row. They are
-   never ochre.
-2. Open the usage pill: its call table lists a `followups` row on the
-   short-gate model, and the turn's total includes it.
-3. Click a pill. The question is asked as a new turn in the same thread, with
-   the same role and language as the answer it came from - even if the composer
-   has been switched to another role in the meantime. The language cannot be
-   switched at all once the thread has a turn: the select is dim, carries no
-   chevron and reads the thread's language. The answer it
-   came from is unchanged, and the pills are now under the new answer only.
-4. Reload the thread. The pills are back under the last answer and nowhere
-   else.
-5. Ask in German (Deutsch). The pills are German, spelled the Swiss way (ss,
-   never ß), while the Analyst/Developer buttons stay English.
+   "Suggesting follow-ups" and then closes on "Answered for an Analyst in
+   N s"; two or three questions appear as rows under the sources row. They
+   are never ochre.
+2. Click the price in the header (on a phone: Usage in the thread's menu):
+   the call table lists a `followups` row on the short-gate model, and the
+   turn's total includes it.
+3. Click a follow-up. The question is asked as a new turn in the same thread,
+   with the same role and language as the answer it came from - even if the
+   composer has been switched to another role in the meantime. The language
+   cannot be switched at all once the thread has a turn: the select is gone.
+   The answer it came from is unchanged, and the follow-ups are now under the
+   new answer only.
+4. Reload the thread. The follow-ups are back under the last answer and
+   nowhere else.
+5. Ask in German (Deutsch). The follow-ups are German, spelled the Swiss way
+   (ss, never ß), while the Analyst/Developer buttons stay English.
 6. Ask something the index has nothing on. The nothing-found answer gets no
-   pills, and no `followups` row appears in the usage table.
-7. End a turn with a clarification card. No pills beside it, and the previous
-   answer's pills are gone while the card is the newest turn.
+   follow-ups, and no `followups` row appears in the usage table.
+7. End a turn with a clarification card. No follow-ups beside it, and the
+   previous answer's are gone while the card is the newest turn.
 
 ## Pasted text
 

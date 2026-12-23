@@ -3,12 +3,10 @@ import { useLayoutEffect, useRef, useState } from "react";
 /**
  * The question a turn was asked, as it was typed.
  *
- * Not a headline: nothing caps a question's length — the composer takes
- * Shift+Enter and the server only trims — so a question can run to several
- * paragraphs, and setting those in the 26px accent serif the turn used to
- * wear filled a screen before the answer started. It reads as prose at the
- * answer's own measure instead, against a quiet rule, with the eyebrow
- * above saying whose words they are.
+ * The heading of its turn, in the page's own ink. Nothing caps a question's
+ * length — the composer takes Shift+Enter and the server only trims — so one
+ * can run to several paragraphs, and it is the fold below that keeps those
+ * from filling a screen before the answer starts.
  *
  * whitespace-pre-wrap because the breaks are the reader's: the text is stored
  * and exported with its paragraphs, and a plain <p> collapsed them into one
@@ -20,7 +18,7 @@ import { useLayoutEffect, useRef, useState } from "react";
  * the DOM either way, so copy, export and find-in-page never see the fold.
  */
 export default function Question({ text }: { text: string }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLHeadingElement>(null);
   // Whether the clamp is actually cutting anything. Measured rather than
   // guessed from the length: a question wraps differently at every width, and
   // the toggle must appear exactly when there is something behind it.
@@ -57,20 +55,20 @@ export default function Question({ text }: { text: string }) {
   }, [open, text]);
 
   return (
-    <div className="mt-2 border-l-2 border-elevated pl-4">
+    <div>
       <div className="relative">
-        <div
+        <h2
           ref={box}
-          // 4.5em is three lines of this leading. A max-height rather than
+          // 3.9em is three lines of this leading. A max-height rather than
           // line-clamp: the text is one node with its own newlines in it, and
           // line-clamp counts boxes, not wrapped lines of pre-wrap text.
           className={
-            "font-serif text-[19px] leading-[1.5] whitespace-pre-wrap text-ink-prose " +
-            (open ? "" : "max-h-[4.5em] overflow-hidden")
+            "font-serif text-[21px] leading-[1.3] font-[480] tracking-tight break-words whitespace-pre-wrap text-ink sm:text-[25px] " +
+            (open ? "" : "max-h-[3.9em] overflow-hidden")
           }
         >
           {text}
-        </div>
+        </h2>
         {/* The last visible line runs out under the page's own ground rather
             than stopping at a hard edge, the way a rail row's title does. */}
         {!open && clipped && (

@@ -84,9 +84,6 @@ describe("ThreadView, while an answer streams", () => {
         busy
         actions={actions}
         onOpenSource={() => {}}
-        onHot={() => {}}
-        sourcesOpen
-        onToggleSources={() => {}}
         threadKey="t"
       />
     );
@@ -119,12 +116,11 @@ describe("ThreadView, citation markers by audience", () => {
         turns={[turn]}
         actions={actions}
         onOpenSource={() => {}}
-        onToggleSources={() => {}}
         threadKey="t"
       />,
     );
 
-  it("draws no markers in an Analyst answer and keeps its Sources chip", () => {
+  it("draws no markers in an Analyst answer and still counts its sources", () => {
     const { container, getByRole } = view({
       ...finished("How is sign-in done?", 1000),
       audience: "ba",
@@ -132,7 +128,7 @@ describe("ThreadView, citation markers by audience", () => {
     const answer = container.querySelector(".ui-markdown");
     expect(answer?.querySelector("sup")).toBeNull();
     expect(answer?.textContent).toBe("The answer to How is sign-in done?.");
-    expect(getByRole("button", { name: /1\s*Sources/ })).toBeTruthy();
+    expect(getByRole("button", { name: "1 source in peeq" })).toBeTruthy();
   });
 
   it("draws the markers in a Developer answer", () => {
@@ -155,14 +151,11 @@ describe("ThreadView, citation markers by audience", () => {
       />,
     );
     const answers = container.querySelectorAll(".ui-markdown");
-    await userEvent.click(
-      getAllByRole("button", { name: "Show citations" })[0],
-    );
+    const first = getAllByRole("button", { name: "1 source in peeq" })[0];
+    await userEvent.click(first);
     expect(answers[0].querySelector("sup")?.textContent).toBe("[1]");
     expect(answers[1].querySelector("sup")).toBeNull();
-    await userEvent.click(
-      getAllByRole("button", { name: "Hide citations" })[0],
-    );
+    await userEvent.click(first);
     expect(answers[0].querySelector("sup")).toBeNull();
   });
 
@@ -180,9 +173,11 @@ describe("ThreadView, citation markers by audience", () => {
     const a = { ...finished("How is sign-in done?", 1000), audience: "ba" };
     const b = { ...finished("And on logout?", 2000), audience: "ba" };
     const { container, getByRole, rerender } = render(thread(a as Turn));
-    await userEvent.click(getByRole("button", { name: "Show citations" }));
+    const sources = () => getByRole("button", { name: "1 source in peeq" });
+    await userEvent.click(sources());
+    expect(container.querySelector(".ui-markdown sup")).toBeTruthy();
     rerender(thread(b as Turn));
     expect(container.querySelector(".ui-markdown sup")).toBeNull();
-    expect(getByRole("button", { name: "Show citations" })).toBeTruthy();
+    expect(sources().getAttribute("aria-expanded")).toBe("false");
   });
 });

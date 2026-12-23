@@ -253,6 +253,8 @@ function text(
       out.push(
         <sup
           key={`${key}-m${n++}`}
+          // What SourceNotes finds the claim's height by.
+          data-marker={marker}
           className="mx-px whitespace-nowrap rounded bg-accent-dim px-1 font-mono text-[10px] font-semibold text-accent-strong"
           onMouseEnter={() => known && hooks.onHover?.(marker)}
           onMouseLeave={() => known && hooks.onHover?.(null)}

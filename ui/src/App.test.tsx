@@ -49,6 +49,41 @@ async function renderSignedIn() {
 }
 
 describe("App, the index status", () => {
+  it("names the projects under the unasked question, libraries left out", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () =>
+          String(url) === "/api/repos"
+            ? [
+                { name: "shop-ui", project: "shop", enabled: true },
+                { name: "ledger", project: "ledger", enabled: true },
+                { name: "commons", enabled: true, library: true },
+              ].map((r) => ({
+                ...r,
+                files: 1,
+                chunks: 1,
+                modules: 1,
+                commits: 1,
+                uses: [],
+                last_sha: "8f3c1d2aa0b1",
+                last_error: "",
+                last_run_at: "2026-12-10T09:00:00Z",
+              }))
+            : [],
+      })),
+    );
+    render(<App />);
+    const line = await screen.findByRole("button", { name: /^Rongo knows/ });
+    expect(line.textContent).toContain("ledger");
+    expect(line.textContent).toContain("shop");
+    expect(line.textContent).not.toContain("commons");
+    await userEvent.setup().click(line);
+    expect(window.location.pathname).toBe("/projects");
+  });
+
   // Out of the rail, into the account menu: only an index with errors shows
   // without opening anything.
   it("puts the status in the account menu and flags errors on the row", async () => {
@@ -662,6 +697,35 @@ describe("App, the header's thread menu", () => {
     expect(
       title.compareDocumentPosition(chevron) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  // On a phone the header has no room for the price, so the menu carries it.
+  it("holds the thread's price and opens the usage from it", async () => {
+    atPath("/thread/" + addr);
+    apiFetch(oneThread, [
+      {
+        ...oneTurn[0],
+        usage: {
+          total_tokens: 48210,
+          prompt_tokens: 46000,
+          completion_tokens: 2210,
+          cost_usd: 0.31,
+          calls: [],
+        },
+      },
+    ]);
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText(/Through a job/);
+    const banner = screen.getByRole("banner");
+    await user.click(
+      within(banner).getByRole("button", { name: /^Actions for/ }),
+    );
+    await user.click(
+      within(banner).getByRole("menuitem", { name: "Usage, $0.31" }),
+    );
+    expect(within(banner).queryByRole("menu")).toBeNull();
+    expect(await screen.findByText("tokens over 1 turn")).toBeTruthy();
   });
 
   it("opens the same menu, Star first, and turns the chevron towards it", async () => {

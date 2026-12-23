@@ -40,7 +40,7 @@ describe("Trace", () => {
 
     // The closing row stays: it is the row the reader is looking at, and the
     // toggle. The steps behind it are collapsed, not unmounted.
-    expect(screen.getByText("Done")).toBeTruthy();
+    expect(screen.getByText("Answered for an Analyst in 2 s")).toBeTruthy();
     expect(container.querySelector(".trace-steps-open")).toBeNull();
     expect(
       container.querySelector(".trace-steps")?.getAttribute("aria-hidden"),
@@ -79,7 +79,7 @@ describe("Trace", () => {
     );
 
     expect(container.querySelector(".trace-steps-open")).toBeNull();
-    expect(screen.getByText("The turn failed")).toBeTruthy();
+    expect(screen.getByText("The turn failed after 2 s")).toBeTruthy();
   });
 
   it("does not shut a trace the reader opened, on a later state change", () => {
@@ -123,12 +123,45 @@ describe("Trace", () => {
 
     expect(screen.getByText("0.8s")).toBeTruthy(); // understanding → gathering
     expect(screen.getByText("1.5s")).toBeTruthy(); // gathering → closed
-    expect(screen.getByText("2.3s")).toBeTruthy(); // the whole turn
+    expect(screen.getByText(/ in 2 s$/)).toBeTruthy(); // the whole turn
   });
 
-  it("ends a clarification on the ochre waiting node, not the check", () => {
-    // loom has no third state: complete = !active && !streaming would claim
-    // "done" while a person is still being waited on.
+  it("says whom a Developer's turn was for, and a long one in minutes", () => {
+    strict(
+      <Trace
+        steps={steps}
+        state="done"
+        startedAt={t0}
+        endedAt={t0 + 72_000}
+        audience="dev"
+        language="Deutsch"
+      />,
+    );
+
+    expect(
+      screen.getByText("Answered for a Developer in 1 min 12 s"),
+    ).toBeTruthy();
+    expect(screen.getByText("Deutsch")).toBeTruthy();
+  });
+
+  it("offers nothing to open where no steps are known", () => {
+    // A shared page is sent none, and turns older than the column have none:
+    // no toggle, and no length either, which would be made up.
+    strict(
+      <Trace
+        steps={[]}
+        state="done"
+        startedAt={t0}
+        endedAt={t0}
+        live={false}
+      />,
+    );
+
+    expect(screen.getByText("Answered for an Analyst")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("never says a turn waiting for a choice was answered", () => {
     strict(
       <Trace
         steps={steps}
@@ -138,15 +171,13 @@ describe("Trace", () => {
       />,
     );
 
-    const waiting = screen.getByText("Waiting for a choice");
-    expect(waiting).toBeTruthy();
-    expect(screen.queryByText("Done")).toBeNull();
-    const marker = waiting.closest("li")?.querySelector("span[aria-hidden]");
-    expect(marker?.getAttribute("class")).toContain("ochre");
+    // Announced, for the reader who does not see the card under it.
+    expect(screen.getByText("Waiting for a choice")).toBeTruthy();
+    expect(screen.getByText("Searched for an Analyst in 2 s")).toBeTruthy();
+    expect(screen.queryByText(/Answered/)).toBeNull();
   });
 
-  it("loses the ochre once the choice has been made", () => {
-    // Ochre means "your move". After the move it is a record, not a prompt.
+  it("stops saying it waits once the choice has been made", () => {
     strict(
       <Trace
         steps={steps}
@@ -156,10 +187,7 @@ describe("Trace", () => {
       />,
     );
 
-    const row = screen.getByText("Asked back, choice made").closest("li");
-    expect(
-      row?.querySelector("span[aria-hidden]")?.getAttribute("class"),
-    ).not.toContain("ochre");
+    expect(screen.getByText("Asked back, choice made")).toBeTruthy();
     expect(screen.queryByText("Waiting for a choice")).toBeNull();
   });
 
@@ -181,6 +209,6 @@ describe("Trace", () => {
       container.querySelector(".trace")?.getAttribute("aria-live"),
     ).toBeNull();
     // Still there to read, still rolled up on its closing row.
-    expect(screen.getByText("Done")).toBeTruthy();
+    expect(screen.getByText("Answered for an Analyst in 2 s")).toBeTruthy();
   });
 });

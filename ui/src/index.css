@@ -333,6 +333,20 @@ body {
   margin-bottom: 0;
 }
 
+/* An answer opens with its conclusion (the prompt asks for it), so its first
+   paragraph is set as the lead. Only a paragraph: an answer that opens on a
+   heading or a list has no lead. */
+.ui-answer > p:first-child {
+  font-size: 1.15rem;
+  line-height: 1.45;
+  color: var(--color-ink);
+}
+@media (min-width: 640px) {
+  .ui-answer > p:first-child {
+    font-size: 1.25rem;
+  }
+}
+
 .ui-markdown :where(h1, h2, h3, h4) {
   margin: 1.1rem 0 0.45rem;
   color: var(--color-ink);
@@ -421,18 +435,16 @@ body {
 }
 
 /* ---- the activity timeline (Trace.tsx) ----
-   One grid per block, so the node column, the label and the duration line up
-   across rows; the connecting line runs behind the nodes, on the wrapper rather
-   than on either grid, so it reaches from the first node to the closing one and
-   collapses to nothing when only the closing row is left.
+   One grid, so the node column, the label and the duration line up across rows;
+   the connecting line runs behind the nodes and folds away with them.
 
    Expanded while the turn runs - that is how progress is seen, and it grows as
-   the steps arrive - then the steps roll up behind the closing row, which is the
-   toggle. */
-.trace {
+   the steps arrive - then the steps roll up under the line that closes the turn,
+   which is the toggle. */
+.trace-steps-inner {
   position: relative;
 }
-.trace::before {
+.trace-steps-inner::before {
   content: "";
   position: absolute;
   left: 10px;
@@ -473,8 +485,6 @@ body {
 .steps > li {
   display: contents;
 }
-/* Right-aligned, so the steps grid and the closing row's own grid - which size
-   their duration columns independently - still end on the same edge. */
 .steps > li > time {
   justify-self: end;
 }
@@ -503,25 +513,6 @@ body {
   border: 2px solid var(--color-accent-dim);
   border-top-color: var(--color-accent-strong);
   animation: spin 0.9s linear infinite;
-}
-.node-end::before {
-  width: 12px;
-  height: 12px;
-}
-.node-done::before {
-  background: var(--color-online);
-}
-.node-ochre::before {
-  background: var(--color-ochre);
-  box-shadow:
-    0 0 0 3px var(--color-bg),
-    0 0 0 6px var(--color-ochre-wash);
-}
-.node-fail::before {
-  background: var(--color-danger);
-}
-.node-decided::before {
-  background: var(--color-muted);
 }
 
 /* A streaming answer carries the `streaming` class, which nothing here styles:
