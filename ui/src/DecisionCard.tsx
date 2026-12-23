@@ -9,12 +9,16 @@ import { Chevron } from "./icons";
  */
 export default function DecisionCard({
   ochre,
+  pinned = false,
   open,
   onToggle,
   title,
   children,
 }: {
   ochre: boolean;
+  /** Open with nothing to fold it by: the turn waits on this card, and there
+   * is nothing to do with it but answer it. */
+  pinned?: boolean;
   open: boolean;
   onToggle: () => void;
   /** The one line that stays when the card is folded. */
@@ -26,21 +30,25 @@ export default function DecisionCard({
   return (
     <div
       className={
-        "mt-4 rounded-ui border bg-panel " +
+        "mt-5 overflow-hidden rounded-ui-lg border bg-panel " +
         (ochre ? "border-ochre" : "border-border")
       }
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left text-[14.5px]"
-      >
-        <Chevron open={open} />
-        {title}
-      </button>
+      {pinned ? (
+        <div className="px-5 pt-4 text-[17px]/6">{title}</div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex w-full items-center gap-3 px-5 py-3 text-left text-[14.5px]"
+        >
+          {title}
+          <Chevron open={open} />
+        </button>
+      )}
 
-      {open && children()}
+      {(pinned || open) && children()}
     </div>
   );
 }

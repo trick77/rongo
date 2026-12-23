@@ -17,6 +17,25 @@ export type ClarifyCandidate = {
 };
 
 /**
+ * What stands behind a candidate, at the end of its row: how many repositories
+ * a project searches, or the one repository when its name says something the
+ * title does not. A project of one named after itself says nothing twice, and
+ * the "all of them" entry has no repository to name.
+ */
+function Where({ candidate: c }: { candidate: ClarifyCandidate }) {
+  if (c.members && c.members.length > 1)
+    return (
+      <span title={c.members.join(", ")}>{c.members.length} repositories</span>
+    );
+  if (!c.repo || c.repo.toLowerCase() === c.title.toLowerCase()) return null;
+  return (
+    <span className="font-mono" title={`branch ${c.branch}`}>
+      {c.repo}
+    </span>
+  );
+}
+
+/**
  * The clarification card: the turn ended by asking which mechanism was
  * meant. Ochre while open — that colour means "your move" — and lost for
  * good the moment a choice is made, even if the card is reopened later.
@@ -55,6 +74,7 @@ export default function Clarify({
   return (
     <DecisionCard
       ochre={chosenIdx == null && !readOnly}
+      pinned={chosenIdx == null && !readOnly}
       open={open}
       onToggle={() => setOpen((o) => !o)}
       title={
@@ -72,82 +92,48 @@ export default function Clarify({
               </span>
             )
           ) : (
-            <>
-              {chosen?.repo && (
-                <span className="font-mono text-[12.5px] font-medium text-ochre">
-                  {chosen.repo}
-                </span>
-              )}
-              <span>Chosen: {chosen?.title}</span>
-              {chosen?.branch && (
-                <span className="ml-auto font-mono text-[11.5px] text-faint">
-                  {chosen.branch}
-                </span>
-              )}
-            </>
+            <span>Chosen: {chosen?.title}</span>
           )}
         </>
       }
     >
       {() => (
-        <ul className="grid gap-2 px-4 pb-4">
-          {candidates.map((c) => (
-            <li
-              key={c.idx}
-              className={
-                c.repo ? undefined : "mt-1 border-t border-border pt-3"
-              }
-            >
-              <button
-                type="button"
-                onClick={() => onChoose(c.idx)}
-                disabled={chosenIdx != null || readOnly}
-                aria-pressed={c.idx === chosenIdx}
-                className={
-                  "w-full rounded-ui-sm border border-l-[3px] bg-bg py-3 pr-3.5 pl-3 text-left " +
-                  (chosenIdx == null && !readOnly
-                    ? "hover:border-accent "
-                    : "") +
-                  (c.idx === chosenIdx
-                    ? "border-accent ring-1 ring-accent"
-                    : "border-border " + (c.repo ? "border-l-accent-dim" : ""))
-                }
-              >
-                {/* The repository leads, on a line of its own. It is what
-                    tells two candidates of the same shape apart, and after
-                    the title it read as a footnote to it rather than as the
-                    thing being chosen between.
-
-                    An entry with no repository is the card's "all
-                    repositories" choice: it stands for every one of them, so
-                    the line is left out entirely rather than printed empty. */}
-                {c.repo && (
-                  <div className="mb-1.5 flex items-center gap-2">
-                    <span className="font-mono text-[12.5px] font-medium text-ochre">
-                      {c.repo}
+        <>
+          {chosenIdx == null && !readOnly && (
+            <p className="px-5 pt-0.5 pb-4 text-sm text-muted">
+              Your question fits more than one. Pick one and the answer starts.
+            </p>
+          )}
+          <ul>
+            {candidates.map((c) => (
+              <li key={c.idx} className="border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => onChoose(c.idx)}
+                  disabled={chosenIdx != null || readOnly}
+                  aria-pressed={c.idx === chosenIdx}
+                  className="flex w-full flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 py-3.5 text-left enabled:hover:bg-active"
+                >
+                  <span className="min-w-0 flex-1 basis-64">
+                    <span className="block text-base font-medium text-ink">
+                      {c.title}
                     </span>
-                    <span className="font-mono text-[11.5px] text-faint">
-                      {c.branch}
+                    <span className="mt-0.5 block text-sm text-muted">
+                      {c.summary}
                     </span>
-                    <span
-                      aria-hidden="true"
-                      className="h-px flex-1 bg-border-soft"
-                    />
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-ink">{c.title}</span>
-                  {c.idx === chosenIdx && (
-                    <span className="ml-auto text-xs font-medium text-accent-strong">
-                      Chosen
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-sm text-muted">{c.summary}</p>
-              </button>
-            </li>
-          ))}
-        </ul>
+                  </span>
+                  <span className="text-[13px] text-faint">
+                    {c.idx === chosenIdx ? (
+                      <span className="font-medium text-ink">Chosen</span>
+                    ) : (
+                      <Where candidate={c} />
+                    )}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </DecisionCard>
   );

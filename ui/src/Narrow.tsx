@@ -68,6 +68,7 @@ export default function Narrow({
   return (
     <DecisionCard
       ochre={!(decided || readOnly)}
+      pinned={!(decided || readOnly)}
       open={open}
       onToggle={() => setOpen((o) => !o)}
       title={
@@ -75,7 +76,7 @@ export default function Narrow({
           {decided ? (
             <>
               <span>Narrowed to</span>
-              <span className="font-mono text-[12.5px] font-medium text-ochre">
+              <span className="font-mono text-[12.5px] font-medium text-ink">
                 {narrowedTo!.join(", ")}
               </span>
             </>
@@ -90,7 +91,7 @@ export default function Narrow({
       }
     >
       {() => (
-        <div className="px-4 pb-4">
+        <div className="px-5 pt-0.5 pb-4">
           <p className="m-0 mb-3 max-w-[70ch] text-sm text-muted">
             <span className="font-medium text-ink-dim">
               {repos.length} projects
