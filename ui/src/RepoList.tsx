@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { Chevron } from "./icons";
 import { shortSha } from "./paths";
 import { DiagramSvg } from "@trick77/diagram/react";
 import { useDrawn, type FlowNode, type FlowSpec } from "./diagram";
@@ -295,50 +296,48 @@ function rowState(r: Repo): string {
   return "ok";
 }
 
-const th =
-  "px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[.12em] text-faint";
-
-function Stat({
-  label,
-  value,
-  note,
-  title,
-  wide,
+/**
+ * What stopped working, above everything that did not. A repository whose
+ * fetch fails keeps answering from its last index, so nothing else on the page
+ * looks wrong; and it sorted by name like any other row, which on a long list
+ * put the one fact worth acting on below the fold.
+ */
+function FailureNotice({
+  repo,
+  ask,
 }: {
-  label: string;
-  value: string | number;
-  note?: string;
-  title?: string;
-  /** The last stat of an odd count: it takes two columns so the row it
-   * closes is full rather than half ruled and half blank. */
-  wide?: boolean;
+  repo: Repo;
+  ask?: (scope: ReindexScope) => void;
 }) {
   return (
-    // Every cell draws its own right and bottom rule. The grid around them
-    // is pulled a pixel past the wrapper on those two sides, so the rules on
-    // the outer edge fall under the wrapper's border instead of doubling it.
-    // That holds for any column count and any number of stats, which the
-    // even:/last: rules this replaced did not: with eight stats the eighth,
-    // spanning two columns as "the odd last one", fell onto a row of its own.
-    <div
-      className={
-        "border-r border-b border-border px-4 py-3 sm:px-5 sm:py-3.5 " +
-        (wide ? "col-span-2" : "")
-      }
-      title={title}
+    <section
+      aria-label={`${repo.name} could not be updated`}
+      className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-ui-lg border border-danger/50 bg-danger/10 px-4.5 py-3.5"
     >
-      <div className="text-[11px] font-medium uppercase tracking-[.12em] text-faint">
-        {label}
+      <div className="min-w-0 flex-1 basis-64">
+        <p className="font-medium text-ink">
+          {repo.name} could not be updated
+        </p>
+        <p className="mt-0.5 text-sm text-ink-dim">
+          {repo.last_indexed_at
+            ? `Answers use the state from ${relative(repo.last_indexed_at)}.`
+            : "It has no index yet, so no answer uses it."}
+        </p>
+        <p className="mt-0.5 font-mono text-[12.5px] break-words text-muted">
+          {repo.last_error}
+        </p>
       </div>
-      <div className="mt-0.5 font-serif text-[21px] leading-tight tabular-nums text-ink sm:text-[26px]">
-        {value}
-        {note && (
-          <small className="ml-1.5 font-sans text-[12.5px] text-muted">
-            {note}
-          </small>
-        )}
-      </div>
-    </div>
+      {ask && (
+        <button
+          type="button"
+          className={actionButton}
+          disabled={repo.reindex_queued}
+          onClick={() => ask({ kind: "repo", name: repo.name })}
+        >
+          {repo.reindex_queued ? "Re-index queued" : "Try again"}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -596,66 +595,22 @@ export default function RepoList({ admin = false }: { admin?: boolean }) {
   const grouped = byProject(shown);
   const projects = grouped.filter((p) => !libraries.has(p.name));
   const shared = grouped.filter((p) => libraries.has(p.name));
-  const sum = (pick: (r: Repo) => number) =>
-    shown.reduce((n, r) => n + pick(r), 0);
-  const lastRun = lastRunAt(shown);
+  const failed = shown.filter((r) => r.last_error);
 
   return (
     <>
-      {/* Two-up on a phone, four-up from sm. Never one row: seven or eight
-          stats in the 900px column is 112px each, and the Repositories label
-          alone needs 145 with its padding, so a single row clipped the last
-          stat at the wrapper's edge ("neve|"). Projects leads Repositories:
-          the project is what a reader is asked to choose between, and the
-          repository count is how that product is built. Libraries is the one
-          optional stat, so the count is seven or eight, and only seven leaves
-          a row to fill. */}
-      <div className="mb-5 overflow-hidden rounded-ui border border-border bg-panel">
-        <div className="-mr-px -mb-px grid grid-cols-2 sm:grid-cols-4">
-          <Stat label="Projects" value={projects.length} />
-          {shared.length > 0 && (
-            <Stat
-              label="Libraries"
-              value={shared.length}
-              title="Shared libraries: declared once, used by repositories in any project."
-            />
-          )}
-          {/* No "n active" note any more: with parked rows out of the count there
-            is no second number left to give, and the line below says what is
-            missing in words the note never had room for. */}
-          <Stat label="Repositories" value={shown.length} />
-          <Stat label="Files" value={sum((r) => r.files)} />
-          <Stat label="Chunks" value={sum((r) => r.chunks)} />
-          <Stat label="Modules" value={sum((r) => r.modules)} />
-          {/* The commit lane: what "what changed" can look back over. */}
-          <Stat
-            label="Commits"
-            value={sum((r) => r.commits ?? 0)}
-            title="Commits recorded for the indexed branches, for questions about what changed."
-          />
-          {/* The poll, not the index: one health signal for the whole corpus.
-            Each row says when its own index was last written. */}
-          <Stat
-            label="Last poll"
-            value={relative(lastRun)}
-            title="The last time every repository was fetched and compared with its indexed commit."
-            wide={shared.length === 0}
-          />
-        </div>
-      </div>
-      {/* Directly under the numbers it explains, and drawn only when there is
-          something to explain. Faint, because an absence is not news. */}
-      {parked && (
-        <p className="mb-5 -mt-2 px-0.5 text-[12.5px] text-faint">
-          <span className="text-muted">{parked.count}</span> {parked.note}
-        </p>
-      )}
-      {/* The page's one action, for an administrator: a full re-index, of
-          every active repository from here, of one panel (project or
-          library) from its header. Never per row: a project is what a
-          reader chooses between. Each asks first and says what it costs. */}
-      {ask && (
-        <p className="mb-5 -mt-2 flex items-center gap-3 px-0.5 text-[12.5px] text-faint">
+      {/* The poll, not the index: one health signal for the whole corpus.
+          Each row says when its own index was last written. Beside it the
+          page's one action, for an administrator: a full re-index, of every
+          active repository from here, of one project or library from its
+          heading. Never per row: a project is what a reader chooses between.
+          The one exception is a failing repository's own notice. Each asks
+          first and says what it costs. */}
+      <div className="-mt-2 mb-5 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
+        <span title="The last time every repository was fetched and compared with its indexed commit.">
+          Last checked {relative(lastRunAt(shown))}.
+        </span>
+        {ask && (
           <button
             type="button"
             className={actionButton}
@@ -663,9 +618,11 @@ export default function RepoList({ admin = false }: { admin?: boolean }) {
           >
             <ReindexLabel text="Re-index all" />
           </button>
-          <span>Re-reads every repository; embeds only what changed.</span>
-        </p>
-      )}
+        )}
+      </div>
+      {failed.map((r) => (
+        <FailureNotice key={r.name} repo={r} ask={ask} />
+      ))}
       {projects.map((p) => (
         <ProjectPanel
           key={p.name}
@@ -683,6 +640,12 @@ export default function RepoList({ admin = false }: { admin?: boolean }) {
           ask={ask}
         />
       ))}
+      {/* Faint and last, because an absence is not news. */}
+      {parked && (
+        <p className="mt-8 text-[13px] text-faint">
+          {parked.count} {parked.note}
+        </p>
+      )}
       {modal}
     </>
   );
@@ -719,59 +682,56 @@ function ProjectPanel({
 }) {
   const spec = wiringSpec(project, libraries);
   const loose = unconnected(project, libraries);
-  const sum = (pick: (r: Repo) => number) =>
-    project.repos.reduce((n, r) => n + pick(r), 0);
+  // Folded: the picture is config anybody can read once, and drawn open it
+  // pushed the next project's rows off the screen.
+  const [wiring, setWiring] = useState(false);
+  const wiringId = useId();
+  const quiet =
+    "inline-flex h-8 items-center gap-1.5 text-[13.5px] text-muted hover:text-ink disabled:opacity-50 disabled:hover:text-muted";
 
-  // The header is the lid of the panel: painted bg-active, the one ground on
-  // the page lighter than the panel, so a frame visibly begins where the
-  // previous one ended. Before it was bg-bg, the page colour, and the header
-  // fused with the gutter above it; with the column headings on bg-bg too the
-  // panel opened on two like bands a hairline apart, and the panels stacked
-  // as one grey column. The name is serif, the page-title face, so it stops
-  // reading as the first mono row. The gap is 28px for the same reason: 20
-  // was the gap between two rows of stats, not two products.
   return (
-    <section className="mb-7 overflow-hidden rounded-ui border border-border bg-panel">
-      <header className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-b border-border bg-active px-3.5 py-2.5">
-        <h3 className="font-serif text-[18px] font-medium leading-tight tracking-tight text-ink">
+    <section className="mt-7">
+      <header className="mb-1.5 flex flex-wrap items-center gap-x-4">
+        <h3 className="font-serif text-[19px] font-medium leading-tight tracking-tight text-ink">
           {project.name}
         </h3>
-        <span className="text-[12.5px] text-muted">
-          {project.repos.length}{" "}
-          {project.repos.length === 1 ? "repository" : "repositories"} ·{" "}
-          {sum((r) => r.files)} files · {sum((r) => r.chunks)} chunks
-        </span>
         {usedBy && (
-          <span className="text-[12.5px] text-muted">
-            library
-            {usedBy.length > 0 && (
-              <>
-                {" "}
-                · used by{" "}
-                <span className="font-mono text-ink-dim">
-                  {usedBy.join(", ")}
-                </span>
-              </>
-            )}
+          <span className="text-[13px] text-muted">
+            Library
+            {usedBy.length > 0 && `, used by ${usedBy.join(", ")}`}
           </span>
         )}
-        {ask && (
-          <button
-            type="button"
-            aria-label={`Re-index ${project.name}`}
-            className={actionButton + " ml-auto self-center"}
-            // Rests while every member waits for the poller: asking again
-            // queues nothing new, and the rows say so.
-            disabled={project.repos.every((r) => r.reindex_queued)}
-            onClick={() => ask(reindexScope(project))}
-          >
-            <ReindexLabel text="Re-index" />
-          </button>
-        )}
+        <span className="ml-auto flex items-center gap-4">
+          {spec && (
+            <button
+              type="button"
+              aria-expanded={wiring}
+              aria-controls={wiring ? wiringId : undefined}
+              className={quiet}
+              onClick={() => setWiring((v) => !v)}
+            >
+              How they connect
+              <Chevron open={wiring} />
+            </button>
+          )}
+          {ask && (
+            <button
+              type="button"
+              aria-label={`Re-index ${project.name}`}
+              className={quiet}
+              // Rests while every member waits for the poller: asking again
+              // queues nothing new, and the rows say so.
+              disabled={project.repos.every((r) => r.reindex_queued)}
+              onClick={() => ask(reindexScope(project))}
+            >
+              Re-index
+            </button>
+          )}
+        </span>
       </header>
 
-      {spec && (
-        <div className="border-b border-border px-3.5 pt-3.5 pb-2">
+      {spec && wiring && (
+        <div id={wiringId} className="mb-3">
           <Wiring spec={spec} />
           <p className="mt-1.5 text-[12px] text-faint">
             Arrows are <code className="font-mono">uses:</code> entries from{" "}
@@ -791,190 +751,83 @@ function ProjectPanel({
         </div>
       )}
 
-      {/* Six columns, and only the first one flexes: every other cell is
-          sized to its content (w-px + nowrap), so the numbers on the right
-          are always inside the panel and a long repository name wraps
-          instead of pushing them out. Below sm the panel still scrolls,
-          which is where a 360px phone needs it. */}
-      <div className="overflow-x-auto overscroll-x-contain">
-        <table className="w-full border-separate border-spacing-0 text-sm">
-          <thead>
-            <tr className="bg-panel">
-              {["Repository", "State", "Indexed"].map((h) => (
-                <th key={h} className={th + " border-b border-border"}>
-                  {h}
-                </th>
-              ))}
-              {["Files", "Chunks", "Modules"].map((h) => (
-                <th
-                  key={h}
-                  className={th + " border-b border-border text-right"}
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {project.repos.map((r) => {
-              const st = rowState(r);
-              return (
-                <Fragment key={r.name}>
-                  <tr
-                    data-state={st}
-                    className={
-                      // The bottom border moves to the description row when there
-                      // is one, so a repository and its sentence close as a single
-                      // box rather than reading as two entries.
-                      "align-top [&>td]:border-border-soft " +
-                      (r.description
-                        ? ""
-                        : "[&>td]:border-b last:[&>td]:border-b-0 ") +
-                      (r.enabled ? "" : "text-faint")
-                    }
+      {/* No column headings on screen: every cell says what it is ("indexed
+          3 h ago", "412 files"), and a heading row per project would outweigh
+          the one or two rows under it. They are there for a screen reader. A
+          healthy row carries no badge either; only what is off the ordinary
+          gets a word. */}
+      <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">Repository</th>
+            <th scope="col">What it does</th>
+            <th scope="col">Indexed</th>
+            <th scope="col">Files</th>
+          </tr>
+        </thead>
+        <tbody>
+          {project.repos.map((r) => (
+            <tr
+              key={r.name}
+              data-state={rowState(r)}
+              // Stacked on a phone, columns from sm. The columns are fixed
+              // widths so they line up from one project's table to the next.
+              className="align-baseline max-sm:block max-sm:border-t max-sm:border-border-soft max-sm:py-2.5 sm:[&>*]:border-t sm:[&>*]:border-border-soft sm:[&>*]:py-2.5"
+            >
+              <th
+                scope="row"
+                title={[r.part, r.snapshot ? "" : `branch ${r.branch}`, r.image]
+                  .filter(Boolean)
+                  .join(", ")}
+                className="text-left font-mono text-[13.5px] font-normal break-words text-ink-dim max-sm:block sm:w-[24%] sm:pr-4"
+              >
+                {r.name}
+              </th>
+              <td className="text-muted max-sm:block sm:pr-4">
+                {r.description}
+              </td>
+              {/* When the index was last written, never the poll: that moved
+                  every half hour whether or not anything was indexed, and
+                  read as "indexed just now". The commit is in the tooltip,
+                  for comparing against the forge. */}
+              <td
+                className={
+                  "max-sm:inline-block max-sm:pr-4 sm:w-[150px] sm:pr-4 " +
+                  (r.last_error ? "text-danger-ink" : "text-muted")
+                }
+                title={`Indexed ${ago(r.last_indexed_at)} at ${shortSha(r.last_sha)}. Last poll ${ago(r.last_run_at)}. ${historyLine(r)}`}
+              >
+                {r.last_indexed_at
+                  ? `indexed ${relative(r.last_indexed_at)}`
+                  : "not indexed yet"}
+                {/* A snapshot's commit never moves on its own, so without the
+                    word a correct one-off index reads like a stopped poller. */}
+                {r.snapshot && (
+                  <span
+                    className="block"
+                    title="Extracted by hand into the repository root. There is no remote, so this commit only changes when the archive is extracted again."
                   >
-                    {/* Name, then part and branch under it: two facts nobody
-                      compares down a column, so they cost no column. The name
-                      is muted and mono and the project header is ink and
-                      serif, which is what makes the header read as the
-                      heading. */}
-                    <td
-                      className={
-                        "px-3.5 py-3 " +
-                        (r.last_error
-                          ? "shadow-[inset_3px_0_0_var(--color-danger)]"
-                          : "")
-                      }
-                    >
-                      <span className="font-mono text-muted">{r.name}</span>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[12px] text-faint">
-                        {r.part && (
-                          <span className="rounded-full bg-active px-2.5 py-0.5 text-[11px] text-ink-dim">
-                            {r.part}
-                          </span>
-                        )}
-                        {/* The declared image, beside the part: the two are
-                          the entry's own words about what it is, and a
-                          release turn reads this one. */}
-                        {r.image && (
-                          <span className="text-faint">{r.image}</span>
-                        )}
-                        {/* A snapshot has no branch anyone chose: rongo made
-                          one up to have something to commit to. Where the
-                          branch would stand, the line says how the code got
-                          here instead, which is the question a branch answers
-                          for a clone. It is not under State because a snapshot
-                          is not an outcome of the last run. */}
-                        {r.snapshot ? (
-                          <span
-                            className="rounded-full bg-active px-2.5 py-0.5 text-[11px] text-ink-dim"
-                            title="Extracted by hand into the repository root. There is no remote, so this commit only changes when the archive is extracted again."
-                          >
-                            Snapshot
-                          </span>
-                        ) : (
-                          <span>{r.branch}</span>
-                        )}
-                      </div>
-                      {r.last_error && (
-                        <div className="mt-1 text-[13px] text-accent-strong">
-                          {r.last_error}
-                        </div>
-                      )}
-                    </td>
-                    <td className="w-px whitespace-nowrap px-3.5 py-3">
-                      {/* Disabled and error are independent facts: a repo the YAML
-                        disabled keeps its last error, and both are said. */}
-                      <span className="flex flex-wrap gap-1">
-                        {st === "ok" && (
-                          <span className="rounded-full bg-accent-dim px-2.5 py-0.5 text-xs font-medium text-accent-strong">
-                            Indexed
-                          </span>
-                        )}
-                        {r.last_error && (
-                          <span className="rounded-full bg-ochre-wash px-2.5 py-0.5 text-xs font-medium text-ochre">
-                            Error
-                          </span>
-                        )}
-                        {/* Muted, not ochre: ochre is "your move", and a
-                          request standing until the next cycle asks nothing
-                          of the reader. From the record, so a reload shows
-                          it too. */}
-                        {r.reindex_queued && (
-                          <span
-                            className="rounded-full bg-active px-2.5 py-0.5 text-xs font-medium text-muted"
-                            title="A full re-index was requested and runs with the next poll cycle."
-                          >
-                            Re-index queued
-                          </span>
-                        )}
-                        {/* Unreachable from this page since parked repositories
-                          stopped being drawn at all — the line under the stats
-                          says how many instead. Kept because rowState still
-                          reports "disabled" into data-state, and because the
-                          page is one `enabled` filter away from showing them
-                          again. */}
-                        {!r.enabled && (
-                          <span className="rounded-full bg-active px-2.5 py-0.5 text-xs font-medium text-muted">
-                            Disabled
-                          </span>
-                        )}
-                      </span>
-                    </td>
-                    {/* When the index was last written, and at which commit.
-                      Not the poll: that moved every half hour whether or not
-                      anything was indexed, and read as "indexed just now". */}
-                    <td
-                      className="w-px whitespace-nowrap px-3.5 py-3"
-                      title={`Indexed ${ago(r.last_indexed_at)}. Last poll ${ago(r.last_run_at)}. ${historyLine(r)}`}
-                    >
-                      {relative(r.last_indexed_at)}
-                      {/* Its own line: beside the time it cost the column 70px,
-                        which at 1024px with the sidebar open was the 25px
-                        that pushed Modules out of the panel. */}
-                      <code className="block font-mono text-xs text-faint">
-                        {shortSha(r.last_sha)}
-                      </code>
-                    </td>
-                    {[r.files, r.chunks, r.modules].map((n, i) => (
-                      <td
-                        key={i}
-                        className="w-px whitespace-nowrap px-3.5 py-3 text-right font-mono tabular-nums"
-                      >
-                        {n}
-                      </td>
-                    ))}
-                  </tr>
-                  {/* The description gets the whole table width instead of the
-                    name column, where 180 characters wrapped to six lines and
-                    grew the row while every other cell stayed one line tall.
-                    No description, no row: absence takes no marker. */}
-                  {r.description && (
-                    <tr
-                      data-state={st}
-                      className={
-                        "[&>td]:border-b [&>td]:border-border-soft last:[&>td]:border-b-0 " +
-                        (r.enabled ? "" : "text-faint")
-                      }
-                    >
-                      {/* Capped: the row has the whole table to spend, and a
-                        sentence run across a wide monitor is one long measure
-                        nobody reads to the end of. The cell still spans every
-                        column so the text starts at the repository name. */}
-                      <td
-                        colSpan={6}
-                        className="px-3.5 pt-0 pb-3 text-[12.5px] text-muted"
-                      >
-                        <div className="max-w-[64rem]">{r.description}</div>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                    Snapshot
+                  </span>
+                )}
+                {/* From the record, so a reload shows it too. */}
+                {r.reindex_queued && (
+                  <span
+                    className="block text-ink-dim"
+                    title="A full re-index was requested and runs with the next poll cycle."
+                  >
+                    Re-index queued
+                  </span>
+                )}
+              </td>
+              <td className="tabular-nums text-muted max-sm:inline-block sm:w-[96px] sm:text-right">
+                {r.files.toLocaleString("en-GB")}{" "}
+                {r.files === 1 ? "file" : "files"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }

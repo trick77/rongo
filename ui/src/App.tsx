@@ -832,11 +832,9 @@ export default function App() {
             title="Projects"
             intro={
               <>
-                A project is one product and the repositories it is built from;
-                the list is maintained in{" "}
-                <code className="font-mono">repos.yaml</code>, and credentials
-                never live in it. A repo that drops out of the file is removed
-                here too, index and checkout with it.
+                What Rongo can answer about. The list comes from{" "}
+                <code className="font-mono">repos.yaml</code>; a repository that
+                drops out of the file is removed here too, with its index.
               </>
             }
           >

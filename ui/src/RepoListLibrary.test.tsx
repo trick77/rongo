@@ -119,12 +119,5 @@ describe("a shared library", () => {
     expect(screen.getByText(/used by/).textContent).toContain(
       "billing-api, shop-backend",
     );
-    // Two products, one library: the Projects count says products.
-    expect(screen.getByText("Projects").parentElement?.textContent).toContain(
-      "2",
-    );
-    expect(screen.getByText("Libraries").parentElement?.textContent).toContain(
-      "1",
-    );
   });
 });

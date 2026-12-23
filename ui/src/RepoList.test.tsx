@@ -88,23 +88,24 @@ describe("RepoList", () => {
     // Named twice on purpose: once as the project heading, once as the
     // repository row. A project of one is still a project.
     await screen.findByRole("heading", { name: "peeq" });
-    // Scoped to the table: the strip above it sums the same numbers.
     const table = within(screen.getByRole("table"));
-    expect(table.getByText("412")).toBeTruthy();
-    expect(table.getByText("3120")).toBeTruthy();
-    expect(table.getByText("34")).toBeTruthy();
-    // The full SHA is unreadable in a table and the short form is what a
-    // person compares against the forge.
-    expect(table.getByText("611255a")).toBeTruthy();
+    expect(table.getByText("412 files")).toBeTruthy();
+    // The full SHA is unreadable and the short form is what a person compares
+    // against the forge.
+    expect(table.getByText(/^indexed /).title).toMatch(/ at 611255a\. /);
+    // A healthy repository wears no badge and raises no notice.
+    expect(screen.queryByRole("region")).toBeNull();
   });
 
   it("shows a vanished branch as a loud error", async () => {
     // A silent stop leaves the index frozen at months-old code while the page
     // looks healthy — the one failure this page exists to make visible.
     respondWith(200, [
+      peeq,
       {
         ...peeq,
         name: "shop-backend",
+        project: "shop",
         branch: "release-2024.3",
         last_error: "branch release-2024.3 is gone upstream",
       },
@@ -113,8 +114,39 @@ describe("RepoList", () => {
     render(<RepoList />);
 
     const row = await screen.findByRole("row", { name: /shop-backend/ });
-    expect(row.textContent).toContain("branch release-2024.3 is gone upstream");
     expect(row.getAttribute("data-state")).toBe("error");
+    const notice = screen.getByRole("region", {
+      name: "shop-backend could not be updated",
+    });
+    expect(notice.textContent).toContain(
+      "branch release-2024.3 is gone upstream",
+    );
+    expect(notice.textContent).toMatch(/Answers use the state from /);
+    // Above every project, not in alphabetical order among them.
+    expect(
+      notice.compareDocumentPosition(
+        screen.getByRole("heading", { name: "peeq" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // A reader who may not re-index is not offered it.
+    expect(within(notice).queryByRole("button")).toBeNull();
+  });
+
+  it("lets an administrator retry the failing repository alone", async () => {
+    respondWith(200, [
+      { ...peeq, last_indexed_at: null, last_error: "authentication failed" },
+    ]);
+    render(<RepoList admin />);
+
+    const notice = await screen.findByRole("region");
+    expect(notice.textContent).toContain("no index yet");
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Try again" }),
+    );
+
+    expect(
+      within(screen.getByRole("dialog")).getByRole("heading").textContent,
+    ).toBe("Re-index peeq");
   });
 
   it("hides a disabled repository and accounts for it in one line", async () => {
@@ -234,23 +266,26 @@ describe("wiringSpec", () => {
 });
 
 describe("the Projects page", () => {
-  it("draws one panel per project, with the wiring inside it", async () => {
+  it("draws one table per project, with the wiring folded above it", async () => {
     respondWith(200, shop);
 
     render(<RepoList />);
 
     await screen.findByRole("heading", { name: "shop" });
+    expect(screen.queryByText(/No declared connection/)).toBeNull();
+    const toggle = screen.getByRole("button", { name: "How they connect" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(toggle);
     await screen.findByRole("img", { name: /project wiring/i });
     expect(screen.getByText(/No declared connection/)).toBeTruthy();
     // One table, four rows: the project is one panel, not four.
     expect(screen.getAllByRole("table")).toHaveLength(1);
   });
 
-  it("marks a snapshot where the branch would be, and keeps Indexed as its state", async () => {
+  it("marks a snapshot beside its index time, and never names its made-up branch", async () => {
     // A snapshot's commit never moves on its own, so a correct one-off index
-    // looks exactly like a poller that stopped. The word is the difference,
-    // and it stands in for the branch: the made-up ref "snapshot" is not a
-    // branch anyone chose, and a snapshot is not an outcome of the last run.
+    // looks exactly like a poller that stopped. The word is the difference;
+    // the made-up ref "snapshot" is not a branch anyone chose.
     respondWith(200, [
       {
         ...peeq,
@@ -264,11 +299,9 @@ describe("the Projects page", () => {
     render(<RepoList />);
 
     const row = (await screen.findByText("acme-core")).closest("tr")!;
-    const [name, state] = within(row).getAllByRole("cell");
-    expect(within(name).getByText("Snapshot")).toBeTruthy();
-    expect(within(name).queryByText("snapshot")).toBeNull();
-    expect(within(state).getByText("Indexed")).toBeTruthy();
-    expect(within(state).queryByText("Snapshot")).toBeNull();
+    expect(within(row).getByText("Snapshot")).toBeTruthy();
+    expect(within(row).getByText(/^indexed /)).toBeTruthy();
+    expect(within(row).getByRole("rowheader").title).not.toContain("branch");
   });
 });
 
