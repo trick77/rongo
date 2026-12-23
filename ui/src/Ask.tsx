@@ -1494,10 +1494,15 @@ export default function Ask({
               )}
               <div
                 className={slim ? "max-sm:flex max-sm:items-center" : undefined}
+                // Focus anywhere in the composer keeps it open: moving on to
+                // the role or the language must not hide them.
+                onFocus={() => setWriting(true)}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget))
+                    setWriting(false);
+                }}
               >
                 <textarea
-                  onFocus={() => setWriting(true)}
-                  onBlur={() => setWriting(false)}
                   value={question}
                   onChange={(e) => {
                     setQuestion(e.target.value);
@@ -1547,6 +1552,10 @@ export default function Ask({
                     "flex min-h-11 flex-wrap items-center gap-1.5 px-4 py-1 sm:gap-2 sm:px-6" +
                     (slim ? " max-sm:pr-2 max-sm:pl-0" : "")
                   }
+                  // A tap keeps the focus in the question. Safari focuses no
+                  // button on a tap, so the blur would name no target, fold
+                  // the composer and take this row away before the tap lands.
+                  onMouseDown={(e) => e.preventDefault()}
                 >
                   {/* On the unasked question the role is chosen below, where
                     there is room to say what it means. */}
@@ -1563,10 +1572,6 @@ export default function Ask({
                           key={role}
                           type="button"
                           aria-pressed={audience === role}
-                          // Keeps the focus in the question: losing it folds the
-                          // composer on a phone, and this row with it, before the
-                          // tap has landed.
-                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => setAudience(role)}
                           className={
                             // pointer-coarse:text-base for the same reason the select

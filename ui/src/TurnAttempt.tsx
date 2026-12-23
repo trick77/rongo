@@ -148,20 +148,29 @@ function TurnAttempt({
           {/* A turn read back out of the record has the same timeline a live
                     one drew. `live` keeps its own meaning below, where it
                     decides whether the answer fades in as it arrives. */}
-          <Trace
-            steps={turn.steps}
-            state={traceState(turn)}
-            startedAt={turn.startedAt}
-            endedAt={turn.endedAt}
-            live={turn.live}
-            audience={turn.audience}
-            language={
-              turn.language === "en"
-                ? ""
-                : (languages.find((l) => l.code === turn.language)?.name ??
-                  turn.language)
-            }
-          />
+          {/* None for a row with nothing on it: the record also holds a turn
+              still being answered in another window, and "Answered" above
+              nothing would be untrue. */}
+          {(turn.live ||
+            turn.steps.length > 0 ||
+            turn.text !== "" ||
+            turn.error !== "" ||
+            turn.clarification) && (
+            <Trace
+              steps={turn.steps}
+              state={traceState(turn)}
+              startedAt={turn.startedAt}
+              endedAt={turn.endedAt}
+              live={turn.live}
+              audience={turn.audience}
+              language={
+                turn.language === "en"
+                  ? ""
+                  : (languages.find((l) => l.code === turn.language)?.name ??
+                    turn.language)
+              }
+            />
+          )}
 
           {/* Above the answer, and not ochre: ochre means "your move",
                     and there is no move to make here - the turn already did

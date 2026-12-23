@@ -1,6 +1,6 @@
 import { strict } from "./__tests__/helpers";
 import { describe, it, expect, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Clarify from "./Clarify";
 
@@ -63,6 +63,40 @@ describe("Clarify", () => {
       "billing-core, billing-ui",
     );
     expect(screen.queryByText("ledger")).toBeNull();
+  });
+
+  // The title is domain wording: without the project's name two rows of two
+  // repositories say nothing that tells them apart, before the choice or after.
+  it("names the project of several repositories, on the chosen row too", async () => {
+    const two = [
+      {
+        idx: 0,
+        title: "Checkout",
+        summary: "Orders.",
+        repo: "shop",
+        branch: "main",
+        members: ["shop-backend", "shop-ui"],
+      },
+      {
+        idx: 1,
+        title: "Payout approval",
+        summary: "Claims.",
+        repo: "claims",
+        branch: "main",
+        members: ["claims-service", "commons"],
+      },
+    ];
+    const { rerender } = render(
+      <Clarify candidates={two} onChoose={() => {}} />,
+    );
+    expect(screen.getByText("shop")).toBeTruthy();
+    expect(screen.getByText("claims")).toBeTruthy();
+
+    rerender(<Clarify candidates={two} chosenIdx={0} onChoose={() => {}} />);
+    await userEvent.click(screen.getByText("Chosen: Checkout"));
+    const row = screen.getByText("Chosen").closest("button");
+    expect(row?.textContent).toContain("shop");
+    expect(row?.textContent).toContain("2 repositories");
   });
 
   it("does not fold while the choice is open", () => {
