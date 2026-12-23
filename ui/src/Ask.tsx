@@ -324,7 +324,9 @@ export default function Ask({
   // turn being answered: this is the record being fetched, and it is what
   // tells the empty column to hold the shape of a thread instead of offering
   // the welcome to a reader who has just opened a conversation.
-  const [loading, setLoading] = useState(false);
+  // True from the first render on a thread's own address: the effects of that
+  // render already read it, and would take the empty list for the arrival.
+  const [loading, setLoading] = useState(openThread !== null);
   // The address in the bar names no thread of this reader's: deleted, never
   // real, or somebody else's. Said out loud rather than answered with the
   // welcome — the composer under a dead URL is a soft 404, and it tells the
