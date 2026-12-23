@@ -1530,6 +1530,32 @@ describe("Ask, following the answer", () => {
     expect(view.scrollTop).toBe(0);
   });
 
+  // By its address or on a reload the thread is there on the first render, and
+  // the effects of that render run before the load has announced itself.
+  it("opens a thread at its top when the page starts on it", async () => {
+    let arrive = () => {};
+    const gate = new Promise<void>((r) => (arrive = r));
+    routedFetch([storedTurn]);
+    const answer = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (...args: Parameters<typeof fetch>) => {
+        await gate;
+        return answer(...args);
+      }),
+    );
+    const { container } = render(<Ask threadId="7" onThread={() => {}} />);
+    // Never the welcome, not even for a frame.
+    expect(screen.queryByText("Ask about the code.")).toBeNull();
+    const view = scroller(container);
+    view.scrollTop = 700;
+
+    await act(async () => arrive());
+    await screen.findByText(/Through a grant/);
+    await waitFor(() => expect(view.scrollTop).not.toBe(700));
+    expect(view.scrollTop).toBe(0);
+  });
+
   it("does not fade a stored thread: its answers were read long ago", async () => {
     // Opening a thread mounts every answer at once. A fade there would wash
     // the whole conversation in, as if it were arriving now.
