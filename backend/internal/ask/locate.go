@@ -13,6 +13,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/llm"
 	"github.com/trick77/rongo/internal/projects"
 	"github.com/trick77/rongo/internal/retrieve"
@@ -384,7 +386,7 @@ func (g *Gatherer) Locate(ctx context.Context, question string, sources []Source
 			// before the one it was cut in: kept, and the round goes on.
 			if calls := completeCalls(err, turn.Calls); len(calls) > 0 {
 				g.logger().Warn("locate round cut at the cap; the complete calls kept",
-					"round", round+1, "calls", len(turn.Calls), "kept", len(calls), "err", err)
+					"round", round+1, "calls", len(turn.Calls), "kept", len(calls), logging.Err(err))
 				turn.Calls, err = calls, nil
 			}
 		}
@@ -397,7 +399,7 @@ func (g *Gatherer) Locate(ctx context.Context, question string, sources []Source
 			// the model asked for by name, and it is no worse than what the
 			// walk gathered without it.
 			g.logger().Warn("locate round failed; what landed so far kept",
-				"round", round+1, "err", err)
+				"round", round+1, logging.Err(err))
 			report.Skipped = "call failed"
 			// A round cut at the cap still has the rounds before it: the
 			// model read what they landed, and the pointer is worth most on
@@ -698,7 +700,7 @@ func (g *Gatherer) conclude(ctx context.Context, msgs []llm.ToolMessage) string 
 		llm.ShortGate(), llm.WithoutThinking(), llm.WithGateTemperature(),
 		llm.WithMaxAnswerTokens(locateMaxTokens), llm.WithStep("locate"))
 	if err != nil {
-		g.logger().Warn("locate conclusion failed; the landings are kept", "err", err)
+		g.logger().Warn("locate conclusion failed; the landings are kept", logging.Err(err))
 		return ""
 	}
 	return strings.TrimSpace(turn.Content)
@@ -765,7 +767,7 @@ func (g *Gatherer) runLocateTool(ctx context.Context, call llm.ToolCall, sources
 			Text: args.Query, Repos: repos, K: locateMaxLandings, Stage: stage})
 		if err != nil {
 			// A failed lookup is nothing found, not a failed turn.
-			g.logger().Warn("locate search failed", "query", args.Query, "err", err)
+			g.logger().Warn("locate search failed", "query", args.Query, logging.Err(err))
 			return step.as("search(" + args.Query + ")"), "", "", nil, nil
 		}
 		return step.as("search(" + args.Query + ")"), "", "", hitSources(hits, "locate:search "+args.Query), nil
@@ -788,7 +790,7 @@ func (g *Gatherer) runLocateTool(ctx context.Context, call llm.ToolCall, sources
 		// happens to contain one would silently narrow the scan to it.
 		hits, err := g.locateSearch.Substring(ctx, args.Pattern, locateGrepChunks, repos, "", stage)
 		if err != nil {
-			g.logger().Warn("locate grep failed", "pattern", args.Pattern, "err", err)
+			g.logger().Warn("locate grep failed", "pattern", args.Pattern, logging.Err(err))
 			return step.as("grep(" + args.Pattern + ")"), "", "", nil, nil
 		}
 		// Admits nothing by itself. It shows every matching line, the way a
@@ -1198,7 +1200,7 @@ func (g *Gatherer) admitFound(ctx context.Context, a *admitter, found string, sh
 	}
 	s, ok, err := g.chunkAt(ctx, f.repo, f.path, line)
 	if err != nil {
-		g.logger().Warn("locate could not fetch the place it found", "path", f.path, "err", err)
+		g.logger().Warn("locate could not fetch the place it found", "path", f.path, logging.Err(err))
 		return ""
 	}
 	if !ok || len(within([]Source{s}, stage)) == 0 {

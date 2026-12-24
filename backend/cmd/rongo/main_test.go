@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/llmwire"
 	"github.com/trick77/toolkit/llmwire/llmwiretest"
 
@@ -40,7 +45,37 @@ func TestHealthcheck_probesReadiness(t *testing.T) {
 	}
 }
 
-// kit's OIDC defaults are not rongo's: its transient cookies must carry the
+// The log collector reads every service's lines the same way: one ECS object
+// each, the service named, a duration as a number.
+func TestSetupLogging_writesECSLines(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	var out bytes.Buffer
+	if err := setupLogging(&out, "warn"); err != nil {
+		t.Fatalf("setupLogging() err = %v", err)
+	}
+
+	slog.Info("below the level")
+	slog.Warn("answers still streaming were cut short", "limit", 1500*time.Millisecond, logging.Err(errors.New("boom")))
+
+	var line struct {
+		Level   string         `json:"log.level"`
+		Message string         `json:"message"`
+		Service string         `json:"service.name"`
+		Err     string         `json:"error.message"`
+		Labels  map[string]any `json:"labels"`
+	}
+	// One line only: a second one would not unmarshal.
+	if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+		t.Fatalf("not one JSON object: %v\n%s", err, out.String())
+	}
+	if line.Level != "warn" || line.Service != "rongo" || line.Err != "boom" ||
+		line.Message != "answers still streaming were cut short" || line.Labels["limit_ms"] != 1500.0 {
+		t.Errorf("line = %+v", line)
+	}
+}
+
+// kit's OIDC defaults are not rongo's:its transient cookies must carry the
 // app prefix, or a sibling app on the parent domain overwrites a half-finished
 // login, and the scopes must not ask for groups, which an Authelia client
 // without that scope refuses outright.

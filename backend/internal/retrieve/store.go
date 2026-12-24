@@ -160,7 +160,7 @@ func (s *Store) SearchVectorIn(ctx context.Context, vec []float32, k int, maxDis
 		return nil, fmt.Errorf("vector search: %w", err)
 	}
 	if took >= slowVectorSearch {
-		attrs := []any{"repos", repos, "k", k, "hits", len(out), "took", took.String()}
+		attrs := []any{"repos", repos, "k", k, "hits", len(out), "took", took}
 		if id := llm.ThreadID(ctx); id != "" {
 			attrs = append([]any{"thread", id}, attrs...)
 		}

@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"path"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/edges"
 	"github.com/trick77/rongo/internal/gitrepo"
 	"github.com/trick77/rongo/internal/repodeps"
@@ -213,7 +215,7 @@ func (ix *Indexer) reader(ctx context.Context, spec repos.Spec) (readFile, func(
 	}
 	r, err := bg.NewReader(ctx, spec)
 	if err != nil {
-		ix.log.Warn("batch reader not started; reading a file at a time", "repo", spec.Name, "err", err)
+		ix.log.Warn("batch reader not started; reading a file at a time", "repo", spec.Name, logging.Err(err))
 		return unlimited(ix.git.ReadFile), func() {}
 	}
 	return ix.untilLost(r.ReadFileLimited, unlimited(ix.git.ReadFile)), func() { _ = r.Close() }
@@ -232,7 +234,7 @@ func (ix *Indexer) untilLost(batch, single readFile) readFile {
 				return body, err
 			}
 			lost = true
-			ix.log.Warn("batch reader lost; reading a file at a time", "repo", spec.Name, "err", err)
+			ix.log.Warn("batch reader lost; reading a file at a time", "repo", spec.Name, logging.Err(err))
 		}
 		return single(ctx, spec, sha, path, limit)
 	}
@@ -264,7 +266,7 @@ type structure struct {
 func (ix *Indexer) syncStructure(ctx context.Context, spec repos.Spec, st RepoState, sha string, readAt readFile) structure {
 	paths, err := ix.git.ListPaths(ctx, spec, sha)
 	if err != nil {
-		ix.log.Warn("list paths for repo_deps failed", "repo", st.Name, "err", err)
+		ix.log.Warn("list paths for repo_deps failed", "repo", st.Name, logging.Err(err))
 		return structure{}
 	}
 	// A manifest under node_modules/, third_party/ or a build directory is
@@ -289,7 +291,7 @@ func (ix *Indexer) syncStructure(ctx context.Context, spec repos.Spec, st RepoSt
 		}
 		body, err := read(p)
 		if err != nil {
-			ix.log.Warn("read go.mod failed", "repo", st.Name, "path", p, "err", err)
+			ix.log.Warn("read go.mod failed", "repo", st.Name, "path", p, logging.Err(err))
 			continue
 		}
 		mods[p] = body
@@ -330,17 +332,17 @@ func (ix *Indexer) linkUnits(ctx context.Context, st RepoState, s structure) {
 	// partial rewrite would drop its coordinates over a transient failure.
 	if !s.unread {
 		if err := repodeps.SyncWith(ctx, ix.db, st.Name, s.mods, publishes, requires); err != nil {
-			ix.log.Warn("sync repo_deps failed", "repo", st.Name, "err", err)
+			ix.log.Warn("sync repo_deps failed", "repo", st.Name, logging.Err(err))
 		}
 	}
 	deps := s.deps
 	imports, err := units.ImportDeps(ctx, ix.db, st.Name, s.units, s.aliases)
 	if err != nil {
-		ix.log.Warn("link unit imports failed", "repo", st.Name, "err", err)
+		ix.log.Warn("link unit imports failed", "repo", st.Name, logging.Err(err))
 	}
 	deps = append(deps, imports...)
 	if err := units.Sync(ctx, ix.db, st.Name, s.units, deps); err != nil {
-		ix.log.Warn("sync units failed", "repo", st.Name, "err", err)
+		ix.log.Warn("sync units failed", "repo", st.Name, logging.Err(err))
 	}
 }
 
@@ -454,7 +456,7 @@ func (ix *Indexer) indexOne(ctx context.Context, spec repos.Spec, st RepoState, 
 		// ctags failing on one file is a degradation, not a failure: the
 		// chunker falls back to line windows and the file stays searchable.
 		ix.log.Warn("symbol extraction failed; falling back to line windows",
-			"repo", st.Name, "path", path, "err", err)
+			"repo", st.Name, "path", path, logging.Err(err))
 		syms = nil
 	}
 

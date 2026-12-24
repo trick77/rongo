@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/ship/kit/sse"
 )
 
@@ -28,7 +29,7 @@ type sseStream struct {
 func openStream(w http.ResponseWriter, r *http.Request) (*sseStream, bool) {
 	sw, err := sse.Open(w)
 	if err != nil {
-		slog.WarnContext(r.Context(), "open event stream failed", "err", err)
+		slog.WarnContext(r.Context(), "open event stream failed", logging.Err(err))
 		return nil, false
 	}
 	return &sseStream{w: sw}, true

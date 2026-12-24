@@ -832,7 +832,7 @@ func (l ladder) log(ctx context.Context, margin float64, ask bool) {
 		"candidates", l.candidates,
 		"capped", l.capped,
 		"ranked_by", l.rankedBy,
-		"repos", l.repos,
+		"repositories", l.repos,
 		"projects", l.projects,
 		"named", l.named,
 		"all_repos", l.allRepos,

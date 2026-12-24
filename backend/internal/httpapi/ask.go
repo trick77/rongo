@@ -18,6 +18,7 @@ import (
 	"github.com/trick77/rongo/internal/threads"
 	"github.com/trick77/rongo/internal/usage"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Asker runs one question end to end. An interface so the HTTP layer can be
@@ -653,7 +654,7 @@ func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
 	// Render-only, so a failure costs the chip and never the turn: the paste
 	// is inside the question already.
 	if err := s.deps.Threads.SavePastedTexts(ctx, msg.ID, req.PastedTexts); err != nil {
-		slog.Error("record pasted texts failed", withThread(ctx, "err", err)...)
+		slog.Error("record pasted texts failed", withThread(ctx, logging.Err(err))...)
 	}
 	// The record decides the language, not the request: a thread keeps the one
 	// its first turn was asked in, and AddQuestion hands back what it stored.
@@ -1007,7 +1008,7 @@ func (s *Server) handleReexplain(w http.ResponseWriter, r *http.Request) {
 	}
 	// The row copies the question, so it copies the fold too.
 	if err := s.deps.Threads.SavePastedTexts(ctx, newMsg.ID, msg.PastedTexts); err != nil {
-		slog.Error("record re-explain pasted texts failed", withThread(ctx, "err", err)...)
+		slog.Error("record re-explain pasted texts failed", withThread(ctx, logging.Err(err))...)
 	}
 	// The stored language is the thread's, whatever was asked for. Same rule
 	// as /api/ask: the turn is answered in the language it is filed under.
@@ -1110,7 +1111,7 @@ func (s *Server) headOrdinal(ctx context.Context, subject string, m threads.Mess
 // cleanup must still land.
 func (s *Server) dropThread(ctx context.Context, subject string, id int64) {
 	if _, err := s.deps.Threads.Delete(context.WithoutCancel(ctx), subject, id); err != nil {
-		slog.WarnContext(ctx, "drop empty thread failed", "thread", id, "err", err)
+		slog.WarnContext(ctx, "drop empty thread failed", "thread", strconv.FormatInt(id, 10), logging.Err(err))
 	}
 }
 

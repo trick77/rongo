@@ -154,9 +154,9 @@ func (c *Client) worthAnother(ctx context.Context, o callOptions, err error, u U
 	if !sleep(ctx, wait) {
 		return false
 	}
-	c.log.Warn("llm: call retried, nothing was delivered",
+	c.log.Warn("call retried, nothing was delivered",
 		"step", o.step, "model", c.Deployment(o.lane), "reason", retryReason(err),
-		"wait", wait.String(), "completion_tokens", u.Completion)
+		"wait", wait, "completion_tokens", u.Completion)
 	return true
 }
 

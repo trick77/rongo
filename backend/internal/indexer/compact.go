@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/sched"
 )
 
@@ -208,7 +210,7 @@ func measureVectors(ctx context.Context, db *sql.DB) (c VecCompaction, needed in
 func WarnVectorBloat(ctx context.Context, db *sql.DB, log *slog.Logger, args ...any) {
 	c, needed, err := measureVectors(ctx, db)
 	if err != nil {
-		log.Warn("measuring the vector index failed", append(args, "err", err)...)
+		log.Warn("measuring the vector index failed", append(args, logging.Err(err))...)
 		return
 	}
 	if c.ChunksBefore > 2*needed {
@@ -233,7 +235,7 @@ func CompactVectorsAndLog(ctx context.Context, db *sql.DB, log *slog.Logger, arg
 	c, err := compactVectors(ctx, db, p)
 	stop()
 	if err != nil {
-		log.Warn("compacting the vector index failed", append(args, "err", err)...)
+		log.Warn("compacting the vector index failed", append(args, logging.Err(err))...)
 		return c, false
 	}
 	if c.Compacted {
@@ -266,7 +268,7 @@ func VacuumAndLog(ctx context.Context, db *sql.DB, log *slog.Logger) {
 	start := time.Now()
 	before, err := dbBytes(ctx, db)
 	if err == nil {
-		log.Info("vacuuming the database", "bytes_before", before)
+		log.Info("vacuuming the database", "before_bytes", before)
 		stop := heartbeat(ctx, log, "vacuuming the database, still running", func() []any { return nil })
 		_, err = db.ExecContext(ctx, `VACUUM`)
 		stop()
@@ -280,10 +282,10 @@ func VacuumAndLog(ctx context.Context, db *sql.DB, log *slog.Logger) {
 		after, err = dbBytes(ctx, db)
 	}
 	if err != nil {
-		log.Warn("vacuuming the database failed", "err", err)
+		log.Warn("vacuuming the database failed", logging.Err(err))
 		return
 	}
-	log.Info("database vacuumed", "bytes_before", before, "bytes_after", after, "took", took(start))
+	log.Info("database vacuumed", "before_bytes", before, "after_bytes", after, "took", took(start))
 }
 
 func dbBytes(ctx context.Context, db *sql.DB) (int64, error) {

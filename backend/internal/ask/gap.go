@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/llmwire"
 
 	"github.com/trick77/rongo/internal/edges"
@@ -154,7 +155,7 @@ func (g *Gatherer) FillGaps(ctx context.Context, question string, sources []Sour
 			// The reader left; there is no turn to fill a gap for.
 			return sources, GapReport{}, ctx.Err()
 		}
-		g.logger().Warn("gap call failed; the gathered sources kept", "err", err)
+		g.logger().Warn("gap call failed; the gathered sources kept", logging.Err(err))
 		return sources, GapReport{Skipped: "call failed"}, nil
 	}
 	var reply struct {

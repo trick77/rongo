@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/edges"
 	"github.com/trick77/rongo/internal/store"
 	"github.com/trick77/rongo/internal/symbols"
@@ -385,7 +387,7 @@ func PruneEmbedCache(ctx context.Context, db *sql.DB) (removed, kept int64, err 
 func PruneEmbedCacheAndLog(ctx context.Context, db *sql.DB, log *slog.Logger, args ...any) {
 	removed, kept, err := PruneEmbedCache(ctx, db)
 	if err != nil {
-		log.Warn("pruning the embedding cache failed", append(args, "err", err)...)
+		log.Warn("pruning the embedding cache failed", append(args, logging.Err(err))...)
 		return
 	}
 	if removed > 0 {

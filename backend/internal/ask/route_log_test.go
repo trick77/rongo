@@ -95,7 +95,7 @@ func TestRouteLogsTheRepositoryRung(t *testing.T) {
 		"thread":          "42",
 		"decision":        "ask",
 		"rung":            rungRepository,
-		"repos":           float64(2),
+		"repositories":    float64(2),
 		"named":           float64(0),
 		"spans":           true,
 		"all_repos":       false,

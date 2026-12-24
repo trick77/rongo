@@ -119,8 +119,8 @@ func (s *Service) proxyAdmin(r *http.Request) bool {
 	}
 	if len(r.Header.Values(ProxyGroupsHeader)) == 0 {
 		s.noGroupsOnce.Do(func() {
-			slog.Warn("proxy sent no "+ProxyGroupsHeader+" header; with BACKEND_PROXY_ADMIN_GROUP set nobody is admin",
-				"group", s.proxyAdminGroup)
+			slog.Warn("proxy sent no groups header; with BACKEND_PROXY_ADMIN_GROUP set nobody is admin",
+				"header", ProxyGroupsHeader, "group", s.proxyAdminGroup)
 		})
 		return false
 	}

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/gitrepo"
 	"github.com/trick77/rongo/internal/history"
 	"github.com/trick77/rongo/internal/repos"
@@ -179,17 +181,15 @@ func (p *Poller) Run(ctx context.Context) {
 	// happening" is indistinguishable from a broken indexer, which is exactly
 	// how a fresh deployment reads while it waits.
 	delay := sched.Jittered(p.firstDelay)
-	// .String() for took()'s reason: the JSON handler renders a Duration as
-	// integer nanoseconds, so this line read "first_poll_in":30000000000.
 	p.log.Info("indexing scheduled",
-		"first_poll_in", delay.Round(time.Second).String(), "interval", p.interval.String())
+		"first_poll_in", delay.Round(time.Second), "interval", p.interval)
 	for {
 		if !p.wait(ctx, delay) {
 			return
 		}
 		// A cycle cut short by the shutdown is not a failure.
 		if err := p.PollOnce(ctx); err != nil && ctx.Err() == nil {
-			p.log.Error("poll cycle failed", "err", err)
+			p.log.Error("poll cycle failed", logging.Err(err))
 		}
 		delay = sched.Jittered(p.interval)
 	}
@@ -230,9 +230,9 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 		case err != nil:
 			failed++
 			p.log.Warn("repository poll failed", "repo", st.Name,
-				"took", took(repoStart), "err", err)
+				"took", took(repoStart), logging.Err(err))
 			if markErr := p.state.MarkError(ctx, st.Name, err.Error()); markErr != nil {
-				p.log.Error("recording the failure failed too", "repo", st.Name, "err", markErr)
+				p.log.Error("recording the failure failed too", "repo", st.Name, logging.Err(markErr))
 			}
 		case res.Indexed:
 			indexed++
@@ -305,21 +305,15 @@ func (r pollResult) Mode() string {
 	return "incremental"
 }
 
-// took rounds a duration to something a person reads at a glance, and returns
-// it as a STRING.
-//
-// The string is not cosmetic. Production installs slog.NewJSONHandler, which
-// encodes a time.Duration as integer nanoseconds — `"took":1900000000` — so
-// returning a Duration made the rounding below invisible and put a number
-// nobody reads in seconds on every line. Rendering here is what makes it
-// "1.9s". Milliseconds below a second, because a clone is seconds and a no-op
-// poll is milliseconds and both belong on the same line.
-func took(start time.Time) string {
+// took rounds a duration to something a person reads at a glance.
+// Milliseconds below a second, because a clone is seconds and a no-op poll is
+// milliseconds and both belong on the same line.
+func took(start time.Time) time.Duration {
 	d := time.Since(start)
 	if d < time.Second {
-		return d.Round(time.Millisecond).String()
+		return d.Round(time.Millisecond)
 	}
-	return d.Round(100 * time.Millisecond).String()
+	return d.Round(100 * time.Millisecond)
 }
 
 func (p *Poller) pollRepo(ctx context.Context, st RepoState) (pollResult, error) {
@@ -651,7 +645,7 @@ func (p *Poller) resetIfLost(ctx context.Context, spec repos.Spec, st *RepoState
 	if err != nil || has {
 		return err
 	}
-	p.log.Info(why+"; re-indexing in full", "repo", st.Name, "indexed_sha", st.LastSHA)
+	p.log.Info("re-indexing in full", "repo", st.Name, "reason", why, "indexed_sha", st.LastSHA)
 	if err := p.state.ResetRepo(ctx, st.Name); err != nil {
 		return err
 	}
@@ -668,7 +662,7 @@ func (p *Poller) resetIfLost(ctx context.Context, spec repos.Spec, st *RepoState
 func (p *Poller) warnEmptyStages(ctx context.Context, name string) {
 	empty, err := p.state.EmptyStages(ctx, name)
 	if err != nil {
-		p.log.Warn("checking declared stages failed", "repo", name, "err", err)
+		p.log.Warn("checking declared stages failed", "repo", name, logging.Err(err))
 		return
 	}
 	if len(empty) == 0 {
@@ -677,6 +671,6 @@ func (p *Poller) warnEmptyStages(ctx context.Context, name string) {
 	msg := "declared stage " + strings.Join(empty, ", ") + " matches no indexed path: check the stage's path in repos.yaml"
 	p.log.Warn("declared stage has no files", "repo", name, "stages", empty)
 	if err := p.state.MarkError(ctx, name, msg); err != nil {
-		p.log.Error("recording the stage warning failed", "repo", name, "err", err)
+		p.log.Error("recording the stage warning failed", "repo", name, logging.Err(err))
 	}
 }

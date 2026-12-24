@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"sync"
 
 	"github.com/trick77/rongo/internal/llm"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // errThreadDeleted is why a turn was cancelled, when what cancelled it was the
@@ -100,7 +102,7 @@ func recordLost(ctx context.Context, level slog.Level, msg string, err error) {
 	if err == nil || threadWasDeleted(ctx) {
 		return
 	}
-	slog.Log(context.Background(), level, msg, withThread(ctx, "err", err)...)
+	slog.Log(context.Background(), level, msg, withThread(ctx, logging.Err(err))...)
 }
 
 // withThread puts ctx's thread in front of attrs, so the line shows in
@@ -122,8 +124,10 @@ func withThread(ctx context.Context, attrs ...any) []any {
 // progress is the turn's step and elapsed time (turn.progress): an error
 // names what failed, not that the turn spent thirteen minutes getting there.
 func turnStopped(ctx context.Context, msg string, threadID int64, err error, progress ...any) {
+	// A string, as llm.ThreadID is on every other line of the turn.
+	thread := strconv.FormatInt(threadID, 10)
 	if threadWasDeleted(ctx) {
-		slog.Info("turn stopped, thread deleted", append([]any{"thread", threadID}, progress...)...)
+		slog.Info("turn stopped, thread deleted", append([]any{"thread", thread}, progress...)...)
 		return
 	}
 	// A cancelled turn fails on whatever it was waiting on, and that error
@@ -131,11 +135,11 @@ func turnStopped(ctx context.Context, msg string, threadID int64, err error, pro
 	// chunks iter error", which reads as a corrupt database. The cause says
 	// what happened; context.Canceled is the reader's connection closing.
 	if ctx.Err() != nil {
-		slog.Warn("turn cancelled", append([]any{"thread", threadID,
-			"cause", context.Cause(ctx).Error(), "err", err}, progress...)...)
+		slog.Warn("turn cancelled", append([]any{"thread", thread,
+			"cause", context.Cause(ctx).Error(), logging.Err(err)}, progress...)...)
 		return
 	}
-	slog.Error(msg, append([]any{"thread", threadID, "err", err}, progress...)...)
+	slog.Error(msg, append([]any{"thread", thread, logging.Err(err)}, progress...)...)
 }
 
 // recordMissed is recordFailed for the writes a turn can lose without losing

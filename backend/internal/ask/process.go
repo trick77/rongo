@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/bpmn"
 	"github.com/trick77/rongo/internal/llm"
 )
@@ -82,19 +84,19 @@ func (p *Pipeline) describeProcesses(ctx context.Context, sources []Source) stri
 		refs, err := p.models.Models(ctx, k.repo)
 		if err != nil {
 			slog.Warn("process models unavailable, answering without the wiring",
-				"thread", llm.ThreadID(ctx), "repo", k.repo, "err", err)
+				"thread", llm.ThreadID(ctx), "repo", k.repo, logging.Err(err))
 			byRepo[k.repo] = nil
 			continue
 		}
 		for _, r := range refs {
 			body, err := p.models.ReadModel(ctx, k.repo, r.Path, r.SHA)
 			if err != nil {
-				slog.Warn("process model unreadable", "thread", llm.ThreadID(ctx), "repo", k.repo, "path", r.Path, "err", err)
+				slog.Warn("process model unreadable", "thread", llm.ThreadID(ctx), "repo", k.repo, "path", r.Path, logging.Err(err))
 				continue
 			}
 			m, err := bpmn.Parse(body)
 			if err != nil {
-				slog.Warn("process model unparsable", "thread", llm.ThreadID(ctx), "repo", k.repo, "path", r.Path, "err", err)
+				slog.Warn("process model unparsable", "thread", llm.ThreadID(ctx), "repo", k.repo, "path", r.Path, logging.Err(err))
 				continue
 			}
 			pd := parsed{repo: k.repo, path: r.Path, model: m}

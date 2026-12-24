@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/edges"
 	"github.com/trick77/rongo/internal/history"
 	"github.com/trick77/rongo/internal/llm"
@@ -377,7 +379,7 @@ func releaseLines(ctx context.Context, g *Gatherer, rel Releaser, h Histories, p
 			if ctx.Err() != nil || !errors.Is(err, ErrGitState) {
 				return nil, nil, err
 			}
-			slog.Warn("release: git state not determined", "repo", line.Repo, "image", name, "err", err)
+			slog.Warn("git state not determined", "area", "release", "repo", line.Repo, "image", name, logging.Err(err))
 			line.Note, line.Ahead, line.Commits, line.Detail = NoteUndetermined, "", 0, ""
 			cs = nil
 		}

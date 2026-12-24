@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/llm"
 	"github.com/trick77/rongo/internal/memory"
 	"github.com/trick77/rongo/internal/projects"
@@ -690,7 +692,7 @@ func (p *Pipeline) describeProjects(ctx context.Context, scope Scope) Scope {
 	pm, err := p.projectsOf(ctx, &scope)
 	if err != nil {
 		slog.Warn("projects unavailable, answering without the structure block",
-			"thread", llm.ThreadID(ctx), "err", err)
+			"thread", llm.ThreadID(ctx), logging.Err(err))
 		return scope
 	}
 	scope.Projects = pm.Covered(scope.Known)
@@ -709,7 +711,7 @@ func (p *Pipeline) describeProjects(ctx context.Context, scope Scope) Scope {
 	for _, repo := range scope.Known {
 		us, deps, err := p.router.Units(ctx, repo)
 		if err != nil {
-			slog.Warn("units unavailable, answering without them", "thread", llm.ThreadID(ctx), "repo", repo, "err", err)
+			slog.Warn("units unavailable, answering without them", "thread", llm.ThreadID(ctx), "repo", repo, logging.Err(err))
 			continue
 		}
 		parts += units.Describe(repo, us, deps)
@@ -724,7 +726,7 @@ func (p *Pipeline) describeProjects(ctx context.Context, scope Scope) Scope {
 func (p *Pipeline) declaredStages(ctx context.Context) stages.Set {
 	declared, err := p.router.Stages(ctx)
 	if err != nil {
-		slog.Warn("stages unavailable, answering without them", "thread", llm.ThreadID(ctx), "err", err)
+		slog.Warn("stages unavailable, answering without them", "thread", llm.ThreadID(ctx), logging.Err(err))
 		return nil
 	}
 	return declared
@@ -832,7 +834,7 @@ func (p *Pipeline) gatherSeeded(ctx context.Context, question string, hits []ret
 	pm, perr := p.projectsOf(ctx, &scope)
 	if perr != nil {
 		slog.Warn("projects unavailable, gathering confined to the repositories named or hit",
-			"thread", llm.ThreadID(ctx), "err", perr)
+			"thread", llm.ThreadID(ctx), logging.Err(perr))
 	}
 	ceiling := turnCeiling(scope.Known, hitRepoNames(hits), pm)
 	words := scope.words

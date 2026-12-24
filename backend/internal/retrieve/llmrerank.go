@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/llmwire"
 
 	"github.com/trick77/rongo/internal/llm"
@@ -143,7 +144,7 @@ func (r *LLMReranker) Rerank(ctx context.Context, question string, hits []Hit, k
 		}
 		// The fused order answered every question before the reranker
 		// existed; a gate-lane outage must not turn a search into an error.
-		r.logger().Warn("rerank call failed; fused order kept", "err", err)
+		r.logger().Warn("rerank call failed; fused order kept", logging.Err(err))
 		return cut(hits, k), nil
 	}
 	var reply struct {

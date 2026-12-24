@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/ask"
 	"github.com/trick77/rongo/internal/indexer"
 	"github.com/trick77/rongo/internal/sourceview"
@@ -236,7 +238,7 @@ func (s *Store) window(ctx context.Context, r recorded, files map[string]fileRea
 			if !s.listed(ctx, r.repo) {
 				level = slog.LevelDebug
 			}
-			slog.Log(ctx, level, "source not readable from git, falling back to the chunk rows", "repo", r.repo, "path", r.path, "sha", r.sha, "err", err)
+			slog.Log(ctx, level, "source not readable from git, falling back to the chunk rows", "repo", r.repo, "path", r.path, "sha", r.sha, logging.Err(err))
 		}
 		files[k] = f
 	}
@@ -280,7 +282,7 @@ func (s *Store) commitSource(ctx context.Context, r recorded) (ask.Source, bool,
 	}
 	c, err := s.evidence.RecordedCommit(ctx, r.repo, r.sha)
 	if err != nil {
-		slog.Debug("commit not readable from git", "repo", r.repo, "sha", r.sha, "err", err)
+		slog.Debug("commit not readable from git", "repo", r.repo, "sha", r.sha, logging.Err(err))
 		return ask.Source{}, false, nil
 	}
 	src.Repo, src.Branch, src.SHA, src.Subject, src.Text = c.Repo, c.Branch, c.SHA, c.Subject, c.Body

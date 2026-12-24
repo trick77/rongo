@@ -49,7 +49,7 @@ Numbers: `docs/measurements/`; bullet cites one → read it before overturning.
 - Repos page: read-only, no CRUD; list = `repos.yaml`. One named branch per entry.
 - New extraction rule needs a forced re-index.
 - Credentials never leave the machine: regex, not prompt. New shape → `redact_test.go`, invented value.
-- Log durations as `.String()`: only a string reads the same under every handler.
+- Log durations as `time.Duration`, never `.String()`: kit's ECS handler writes `<key>_ms`, a number a query can compare.
 
 ## UI
 - Warm Editorial dark; `@theme` + fonts as ../loom, ../peeq.
