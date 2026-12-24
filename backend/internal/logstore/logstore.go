@@ -41,8 +41,8 @@ const (
 	// timeFormat is at as stored: UTC at a fixed width, so text order is time
 	// order and the age prune is a string comparison.
 	timeFormat = "2006-01-02T15:04:05.000000000Z"
-	// minSecret is the shortest Options.Secrets value masked: a shorter one
-	// (an OIDC client secret "rongo") would mask ordinary words.
+	// minSecret is the shortest value MaskSecrets masks: a shorter one (an
+	// OIDC client secret "rongo") would mask ordinary words.
 	minSecret = 8
 	// opTimeout bounds one insert or prune, so Close never waits on a
 	// statement stuck behind a lock.
@@ -58,15 +58,17 @@ type Options struct {
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 	// Secrets are values masked wherever they stand, on top of the shapes
-	// redact.Text knows: the process's own tokens, which have no shape.
-	// Empty ones and ones under minSecret bytes are ignored.
+	// redact.Text knows: the process's own tokens, which have no shape
+	// (MaskSecrets).
 	Secrets []string
 }
 
 // Store queues records from its Handler and, once attached to the database,
 // writes them in batches.
 type Store struct {
-	o       Options
+	o Options
+	// mask is MaskSecrets of o.Secrets.
+	mask    func(string) string
 	queue   chan pending
 	dropped atomic.Int64
 	// db is the database once attached; nil before Attach.
@@ -101,14 +103,7 @@ func New(o Options) *Store {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	var secrets []string
-	for _, s := range o.Secrets {
-		if len(s) >= minSecret {
-			secrets = append(secrets, s)
-		}
-	}
-	o.Secrets = secrets
-	s := &Store{o: o, queue: make(chan pending, queueSize), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &Store{o: o, mask: MaskSecrets(o.Secrets), queue: make(chan pending, queueSize), stop: make(chan struct{}), done: make(chan struct{})}
 	s.setDirect(slog.NewTextHandler(os.Stderr, nil))
 	return s
 }

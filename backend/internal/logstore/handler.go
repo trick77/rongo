@@ -144,14 +144,29 @@ func errorText(e error) (text string) {
 // a shape taking part of a secret would leave the rest unmatched) and capped
 // at maxValue.
 func (s *Store) clean(str string) string {
-	for _, secret := range s.o.Secrets {
-		str = strings.ReplaceAll(str, secret, redact.Marker)
-	}
-	str = redact.Text(str)
+	str = redact.Text(s.mask(str))
 	if len(str) <= maxValue {
 		return str
 	}
 	return strings.ToValidUTF8(str[:maxValue], "")
+}
+
+// MaskSecrets returns the function that masks every one of secrets wherever it
+// stands in a string: the stored copy and the stderr lines share it. Empty
+// secrets and ones under minSecret bytes are ignored.
+func MaskSecrets(secrets []string) func(string) string {
+	var known []string
+	for _, s := range secrets {
+		if len(s) >= minSecret {
+			known = append(known, s)
+		}
+	}
+	return func(str string) string {
+		for _, s := range known {
+			str = strings.ReplaceAll(str, s, redact.Marker)
+		}
+		return str
+	}
 }
 
 // levelName maps a slog level to the stored one; anything above error is

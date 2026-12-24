@@ -54,7 +54,7 @@ func TestSetupLogging_writesECSLines(t *testing.T) {
 	prev := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	var out bytes.Buffer
-	if err := setupLogging(&out, "warn"); err != nil {
+	if err := setupLogging(&out, "warn", nil); err != nil {
 		t.Fatalf("setupLogging() err = %v", err)
 	}
 
@@ -75,6 +75,37 @@ func TestSetupLogging_writesECSLines(t *testing.T) {
 	if line.Level != "warn" || line.Service != "rongo" || line.Err != "boom" ||
 		line.Message != "answers still streaming were cut short" || line.Labels["limit_ms"] != 1500.0 {
 		t.Errorf("line = %+v", line)
+	}
+}
+
+// The collected lines leave the host: none of the process's own tokens may
+// stand in one, in the message or in an attr.
+func TestSetupLogging_masksOwnSecrets(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	cfg := config.Config{LogToken: "the log token", AdminToken: "the admin token",
+		OIDCClientSecret: "the client secret", SessionKey: []byte("the session key")}
+	var out bytes.Buffer
+	if err := setupLogging(&out, "", ownSecrets(cfg)); err != nil {
+		t.Fatalf("setupLogging() err = %v", err)
+	}
+
+	for name, secret := range map[string]string{"LogToken": cfg.LogToken, "AdminToken": cfg.AdminToken,
+		"OIDCClientSecret": cfg.OIDCClientSecret, "SessionKey": string(cfg.SessionKey)} {
+		out.Reset()
+		slog.Info("got "+secret+" here", "answer", "sent "+secret, logging.Err(errors.New("refused "+secret)))
+		var line struct {
+			Message string         `json:"message"`
+			Err     string         `json:"error.message"`
+			Labels  map[string]any `json:"labels"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+			t.Fatalf("%s: not one JSON object: %v\n%s", name, err, out.String())
+		}
+		if line.Message != "got <redacted> here" || line.Labels["answer"] != "sent <redacted>" ||
+			line.Err != "refused <redacted>" {
+			t.Errorf("%s: line = %+v", name, line)
+		}
 	}
 }
 

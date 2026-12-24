@@ -75,10 +75,16 @@ func hashPassword(in io.Reader, out io.Writer) error {
 
 // setupLogging makes slog's default kit's ECS log on w, as every other service
 // of the family writes it: one JSON object per line, for the log collector.
-func setupLogging(w io.Writer, level string) error {
+// secrets are masked in every line.
+func setupLogging(w io.Writer, level string, secrets []string) error {
 	_, err := logging.Setup(logging.Options{Level: level, LevelVar: "BACKEND_LOG_LEVEL",
-		Format: logging.ECS, Service: "rongo", Writer: w})
+		Format: logging.ECS, Service: "rongo", Writer: w, Redact: logstore.MaskSecrets(secrets)})
 	return err
+}
+
+// ownSecrets are the process's own tokens, which no log line may show.
+func ownSecrets(cfg config.Config) []string {
+	return []string{cfg.LogToken, cfg.AdminToken, cfg.OIDCClientSecret, string(cfg.SessionKey)}
 }
 
 func main() {
@@ -97,7 +103,7 @@ func main() {
 
 	// At the default level until the config says which: a refused config is a
 	// log line like any other.
-	if err := setupLogging(os.Stderr, ""); err != nil {
+	if err := setupLogging(os.Stderr, "", nil); err != nil {
 		slog.Error("logging setup failed", logging.Err(err))
 		os.Exit(1)
 	}
@@ -121,15 +127,15 @@ func main() {
 	}
 
 	// config already refused a level kit would not parse.
-	if err := setupLogging(os.Stderr, cfg.LogLevel); err != nil {
+	secrets := ownSecrets(cfg)
+	if err := setupLogging(os.Stderr, cfg.LogLevel, secrets); err != nil {
 		slog.Error("configuration refused", logging.Err(err))
 		os.Exit(1)
 	}
 	// Every record from info up is also kept for GET /api/logs, whatever the
 	// stderr level. It queues from here and is written once the database is
-	// attached below; the process's own tokens are masked in it.
-	logs := logstore.New(logstore.Options{Secrets: []string{cfg.LogToken, cfg.AdminToken, cfg.OIDCClientSecret,
-		string(cfg.SessionKey)}})
+	// attached below; the process's own tokens are masked in it too.
+	logs := logstore.New(logstore.Options{Secrets: secrets})
 	slog.SetDefault(slog.New(logs.Handler(slog.Default().Handler())))
 
 	tools, err := exttools.Resolve()
