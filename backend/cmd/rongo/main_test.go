@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -9,9 +10,11 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/trick77/ship/kit/httpx"
 	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/toolkit/llmwire"
 	"github.com/trick77/toolkit/llmwire/llmwiretest"
@@ -72,6 +75,28 @@ func TestSetupLogging_writesECSLines(t *testing.T) {
 	if line.Level != "warn" || line.Service != "rongo" || line.Err != "boom" ||
 		line.Message != "answers still streaming were cut short" || line.Labels["limit_ms"] != 1500.0 {
 		t.Errorf("line = %+v", line)
+	}
+}
+
+// A bound port logs started, a taken one returns its error and logs none.
+func TestServe_logsStartedOnceBound(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	var out bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	taken := httptest.NewServer(nil)
+	t.Cleanup(taken.Close)
+	// Ended already: a server that binds shuts down at once.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	err := serve(ctx, httpx.NewServer(taken.Listener.Addr().String(), nil), "password")
+	if !errors.Is(err, syscall.EADDRINUSE) || out.Len() != 0 {
+		t.Errorf("taken port: err = %v, log %q", err, out.String())
+	}
+	err = serve(ctx, httpx.NewServer("127.0.0.1:0", nil), "password")
+	if err != nil || !strings.Contains(out.String(), "msg=started addr=127.0.0.1:0 auth_mode=password") {
+		t.Errorf("free port: err = %v, log %q", err, out.String())
 	}
 }
 

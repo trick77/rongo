@@ -10,6 +10,8 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -484,12 +486,11 @@ func main() {
 		}()
 	}
 	// kit's server: header and idle timeouts, no WriteTimeout (an answer
-	// streams for minutes). Serve returns when ctx ends and the drain is done,
+	// streams for minutes). serve returns when ctx ends and the drain is done,
 	// or when the listen fails. Then the background workers are stopped and
 	// waited for, so a shutdown cannot leave a git command or a half-written
 	// transaction behind.
-	slog.Info("started", "addr", cfg.Addr, "auth_mode", string(cfg.AuthMode), "version", version.String())
-	err = httpx.Serve(ctx, httpx.NewServer(cfg.Addr, srv), shutdownTimeout)
+	err = serve(ctx, httpx.NewServer(cfg.Addr, srv), cfg.AuthMode)
 	stopPolling()
 	workers.Wait()
 	switch {
@@ -503,6 +504,14 @@ func main() {
 		fail()
 	}
 	slog.Info("stopped")
+}
+
+// serve runs srv until ctx ends and logs started once the port is bound: a
+// taken port logs none.
+func serve(ctx context.Context, srv *http.Server, mode config.AuthMode) error {
+	return httpx.ServeReady(ctx, srv, shutdownTimeout, func(net.Addr) {
+		slog.Info("started", "addr", srv.Addr, "auth_mode", string(mode), "version", version.String())
+	})
 }
 
 // healthcheck is the container probe's exit code. Readiness, not liveness:
