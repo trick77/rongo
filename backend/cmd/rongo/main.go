@@ -71,6 +71,14 @@ func hashPassword(in io.Reader, out io.Writer) error {
 	return err
 }
 
+// setupLogging makes slog's default kit's ECS log on w, as every other service
+// of the family writes it: one JSON object per line, for the log collector.
+func setupLogging(w io.Writer, level string) error {
+	_, err := logging.Setup(logging.Options{Level: level, LevelVar: "BACKEND_LOG_LEVEL",
+		Format: logging.ECS, Service: "rongo", Writer: w})
+	return err
+}
+
 func main() {
 	// Parsed before the config is read: hashing a password needs no
 	// environment, and an operator setting rongo up has none yet.
@@ -85,10 +93,15 @@ func main() {
 		os.Exit(0)
 	}
 
+	// At the default level until the config says which: a refused config is a
+	// log line like any other.
+	if err := setupLogging(os.Stderr, ""); err != nil {
+		slog.Error("logging setup failed", logging.Err(err))
+		os.Exit(1)
+	}
 	cfg, err := config.Load()
 	if err != nil {
-		// Logging is not configured yet, so this goes to stderr directly.
-		fmt.Fprintf(os.Stderr, "config: %v\n", err)
+		slog.Error("configuration refused", logging.Err(err))
 		os.Exit(1)
 	}
 	// The pattern syntax is internal/pathglob's, shared with repos.yaml, so
@@ -97,7 +110,7 @@ func main() {
 	// content in the index while the setting looked right.
 	selector, err := indexer.SelectorOf(cfg.IndexSelect())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "config: %v\n", err)
+		slog.Error("configuration refused", logging.Err(err))
 		os.Exit(1)
 	}
 
@@ -105,10 +118,9 @@ func main() {
 		os.Exit(healthcheck(cfg.Addr))
 	}
 
-	// kit's text log on stderr, as every other service of the family writes
-	// it; config already refused a level kit would not parse.
-	if _, err := logging.Setup(logging.Options{Level: cfg.LogLevel, LevelVar: "BACKEND_LOG_LEVEL"}); err != nil {
-		fmt.Fprintf(os.Stderr, "config: %v\n", err)
+	// config already refused a level kit would not parse.
+	if err := setupLogging(os.Stderr, cfg.LogLevel); err != nil {
+		slog.Error("configuration refused", logging.Err(err))
 		os.Exit(1)
 	}
 	// Every record from info up is also kept for GET /api/logs, whatever the
@@ -120,7 +132,7 @@ func main() {
 
 	tools, err := exttools.Resolve()
 	if err != nil {
-		slog.Error("required external tool missing or wrong", "err", err)
+		slog.Error("required external tool missing or wrong", logging.Err(err))
 		os.Exit(1)
 	}
 	slog.Info("external tools resolved", "git", tools.Git, "ctags", tools.Ctags)
@@ -130,7 +142,7 @@ func main() {
 	// nothing migrated, purged or swept.
 	embedder, models, err := newModelClients(cfg, llm.Config{})
 	if err != nil {
-		slog.Error("model endpoint", "err", err)
+		slog.Error("model endpoint", logging.Err(err))
 		os.Exit(1)
 	}
 
@@ -141,18 +153,18 @@ func main() {
 	defer stop()
 
 	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o750); err != nil {
-		slog.Error("create data directory", "err", err)
+		slog.Error("create data directory", logging.Err(err))
 		os.Exit(1)
 	}
 
 	db, err := store.Open(cfg.DBPath)
 	if err != nil {
-		slog.Error("open database", "err", err)
+		slog.Error("open database", logging.Err(err))
 		os.Exit(1)
 	}
 	defer func() { _ = db.Close() }()
 	if err := migrateForModel(db); err != nil {
-		slog.Error("prepare database", "err", err)
+		slog.Error("prepare database", logging.Err(err))
 		os.Exit(1)
 	}
 	// Deferred after db.Close, so it runs first: the final flush still has
@@ -171,14 +183,14 @@ func main() {
 	// would hold "New question" in its header for good.
 	threadStore := threads.NewStore(db)
 	if err := threadStore.SettleTitles(ctx); err != nil {
-		slog.Error("settle orphaned thread titles", "err", err)
+		slog.Error("settle orphaned thread titles", logging.Err(err))
 		fail()
 	}
 	// The same for the turns themselves: a row still unfinished now was left
 	// by a crash, and a share's ceiling sits below the oldest unfinished row,
 	// so an orphan would hold every later turn off the public page for good.
 	if n, err := threadStore.FailOrphaned(ctx); err != nil {
-		slog.Error("fail orphaned turns", "err", err)
+		slog.Error("fail orphaned turns", logging.Err(err))
 		fail()
 	} else if n > 0 {
 		slog.Warn("marked turns left unfinished by the last shutdown as failed", "turns", n)
@@ -189,14 +201,14 @@ func main() {
 	var sessions *kitauth.Sessions
 	if cfg.SessionKey != nil {
 		if sessions, err = auth.NewSessions(cfg.SessionKey, cfg.CookieSecure, cfg.OIDCAdminGroup); err != nil {
-			slog.Error("session cookie", "err", err)
+			slog.Error("session cookie", logging.Err(err))
 			fail()
 		}
 		authSvc.SetSessions(sessions)
 	}
 	if cfg.AuthMode == config.AuthModePassword {
 		if err := authSvc.SetPasswordAccount(cfg.AdminUser, cfg.AdminPasswordHash); err != nil {
-			slog.Error("password account", "err", err)
+			slog.Error("password account", logging.Err(err))
 			fail()
 		}
 	}
@@ -250,10 +262,10 @@ func main() {
 			"path", cfg.ReposFile)
 	} else if err != nil {
 		slog.Error("repository list is invalid; refusing to start rather than run on a stale one",
-			"path", cfg.ReposFile, "err", err)
+			"path", cfg.ReposFile, logging.Err(err))
 		fail()
 	} else if synced, err := state.SyncSpecs(ctx, specs); err != nil {
-		slog.Error("recording the repository list failed", "err", err)
+		slog.Error("recording the repository list failed", logging.Err(err))
 		fail()
 	} else {
 		// The checkout is left to the poller: its origin check re-clones one
@@ -279,7 +291,7 @@ func main() {
 			// answers; a checkout left behind is disk, and exiting here would
 			// turn a stale directory into a server that will not boot.
 			if err := gitClient.RemoveCheckout(p.Name); err != nil {
-				slog.Error("removing the purged checkout failed", "repo", p.Name, "err", err)
+				slog.Error("removing the purged checkout failed", "repo", p.Name, logging.Err(err))
 			}
 		}
 		// A purged repository's vectors go with its index.
@@ -402,7 +414,7 @@ func main() {
 		oidcSvc, err := kitauth.NewOIDC(discoverCtx, oidcConfig(cfg))
 		cancelDiscover()
 		if err != nil {
-			slog.Error("oidc provider discovery failed", "issuer", cfg.OIDCIssuer, "err", err)
+			slog.Error("oidc provider discovery failed", "issuer", cfg.OIDCIssuer, logging.Err(err))
 			fail()
 		}
 		deps.OIDC = oidcSvc
@@ -476,7 +488,7 @@ func main() {
 	// or when the listen fails. Then the background workers are stopped and
 	// waited for, so a shutdown cannot leave a git command or a half-written
 	// transaction behind.
-	slog.Info("listening", "addr", cfg.Addr, "auth_mode", string(cfg.AuthMode), "version", version.String())
+	slog.Info("started", "addr", cfg.Addr, "auth_mode", string(cfg.AuthMode), "version", version.String())
 	err = httpx.Serve(ctx, httpx.NewServer(cfg.Addr, srv), shutdownTimeout)
 	stopPolling()
 	workers.Wait()
@@ -485,11 +497,12 @@ func main() {
 		// The drain outlasted the limit: kit closed the server, answers still
 		// streaming with it. A stop that took too long, not a failure; the cut
 		// turns are failed at the next boot (FailOrphaned).
-		slog.Warn("answers still streaming were cut short", "limit", shutdownTimeout.String())
+		slog.Warn("answers still streaming were cut short", "limit", shutdownTimeout)
 	case err != nil:
-		slog.Error("server stopped", "err", err)
+		slog.Error("server failed", logging.Err(err))
 		fail()
 	}
+	slog.Info("stopped")
 }
 
 // healthcheck is the container probe's exit code. Readiness, not liveness:
@@ -582,7 +595,7 @@ func newModelClients(cfg config.Config, chat llm.Config) (*embed.Client, *llm.Cl
 	}
 	slog.Info("model lanes",
 		"answer", models.Deployment(llm.LaneAnswer), "gate", models.Deployment(llm.LaneGate),
-		"answer_reasoning", answerReasoning, "gate_temperature", gateTemp, "timeout", cfg.LLMTimeout.String())
+		"answer_reasoning", answerReasoning, "gate_temperature", gateTemp, "timeout", cfg.LLMTimeout)
 	return embedder, models, nil
 }
 

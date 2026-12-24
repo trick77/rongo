@@ -10,6 +10,7 @@ import (
 	"github.com/trick77/rongo/internal/ask"
 	"github.com/trick77/rongo/internal/memory"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // memoryPage is what the Memory page reads: whether the deployment keeps
@@ -164,7 +165,7 @@ func (s *Server) handleAcceptMemory(w http.ResponseWriter, r *http.Request) {
 	added, err := s.deps.Memory.Add(ctx, subject, p.Directive(), messageID)
 	if err != nil {
 		if perr := s.deps.Threads.SetProposal(context.WithoutCancel(ctx), messageID, p); perr != nil {
-			slog.Error("put memory proposal back failed", "message", messageID, "err", perr)
+			slog.Error("put memory proposal back failed", "message_id", messageID, logging.Err(perr))
 		}
 		if errors.Is(err, memory.ErrFull) {
 			lang := ask.LanguageEN
@@ -179,7 +180,7 @@ func (s *Server) handleAcceptMemory(w http.ResponseWriter, r *http.Request) {
 	}
 	if added.Row.ID != 0 {
 		if err := s.deps.Threads.SetMemory(ctx, messageID, added.Row.ID); err != nil {
-			slog.Error("record memory link failed", "message", messageID, "err", err)
+			slog.Error("record memory link failed", "message_id", messageID, logging.Err(err))
 		}
 	}
 	writeJSON(w, wireMemory{

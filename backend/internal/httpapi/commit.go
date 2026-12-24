@@ -8,6 +8,7 @@ import (
 
 	"github.com/trick77/rongo/internal/sourceview"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // CommitReader serves a cited commit out of rongo's own checkout.
@@ -65,7 +66,7 @@ func (s *Server) serveCommit(w http.ResponseWriter, r *http.Request, repo, sha s
 		statuses: []errStatus{
 			{err: sourceview.ErrInvalid, status: http.StatusBadRequest, body: "malformed commit request"},
 			{err: sourceview.ErrNotFound, status: http.StatusNotFound, body: "This commit is not in Rongo's checkout.",
-				log: func(err error) { slog.Info("commit not found", "repo", repo, "sha", sha, "err", err) }},
+				log: func(err error) { slog.Info("commit not found", "repo", repo, "sha", sha, logging.Err(err)) }},
 		},
 	})
 }

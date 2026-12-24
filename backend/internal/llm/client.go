@@ -459,7 +459,7 @@ func NewClient(cfg Config, hc *http.Client) (*Client, error) {
 	}
 	return &Client{
 		wire:            wire,
-		log:             log,
+		log:             log.With("area", "llm"),
 		answer:          answer,
 		gate:            gate,
 		gateTemperature: cfg.GateTemperature,
@@ -622,11 +622,11 @@ func (c *Client) warn(model string, ws []llmwire.Warning) {
 		// does that is told at the first question and not on every line.
 		if w.Kind == llmwire.WarnUnsupported {
 			if _, seen := c.demoted.LoadOrStore(model+"\x00"+w.Feature, true); !seen {
-				c.log.Warn("llm: request knob refused by the model, sent without it", "model", model, "feature", w.Feature, "details", w.Details)
+				c.log.Warn("request knob refused by the model, sent without it", "model", model, "feature", w.Feature, "details", w.Details)
 			}
 			continue
 		}
-		c.log.Debug("llm: wire warning", "kind", w.Kind, "feature", w.Feature, "details", w.Details)
+		c.log.Debug("wire warning", "kind", w.Kind, "feature", w.Feature, "details", w.Details)
 	}
 }
 

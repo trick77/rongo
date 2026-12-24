@@ -156,22 +156,50 @@ func TestStore_fullQueueDropsAndSaysSo(t *testing.T) {
 
 func TestStore_failedInsertGoesToStderrNotTheLog(t *testing.T) {
 	var out bytes.Buffer
-	errOut = &out
-	t.Cleanup(func() { errOut = defaultErrOut })
 	db := storetest.Open(t, 4)
 	if _, err := db.Exec(`DROP TABLE log_records`); err != nil {
 		t.Fatal(err)
 	}
 	s := newStore(Options{})
-	logger(s, &bytes.Buffer{}, slog.LevelInfo).Info("lost")
+	logger(s, &out, slog.LevelInfo).Info("lost")
 	s.Attach(context.Background(), db)
 	s.Close()
-	if !strings.Contains(out.String(), "1 log records not stored") {
+	if !strings.Contains(out.String(), `msg="log records not stored" area=logstore count=1`) {
 		t.Errorf("stderr = %q", out.String())
+	}
+	// The failure itself is not queued, or a broken table would feed itself.
+	if n := len(s.queue); n != 0 {
+		t.Errorf("queued = %d, want 0", n)
 	}
 	// Counted, so the next flush that succeeds records the gap.
 	if n := s.dropped.Load(); n != 1 {
 		t.Errorf("dropped = %d, want 1", n)
+	}
+}
+
+func TestStore_aFailedPruneGoesToStderrNotTheLog(t *testing.T) {
+	db := storetest.Open(t, 4)
+	for i := range 3 {
+		if _, err := db.Exec(`INSERT INTO log_records (at, level, msg) VALUES (?, 'INFO', ?)`,
+			format(fixed), fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`CREATE TRIGGER keep_all BEFORE DELETE ON log_records
+		BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	s := newStore(Options{MaxRows: 1})
+	logger(s, &out, slog.LevelInfo)
+
+	s.prune(context.Background(), db)
+
+	if got := out.String(); !strings.Contains(got, `msg="pruning log records by count failed" area=logstore err=`) {
+		t.Errorf("stderr = %q", got)
+	}
+	if n := len(s.queue); n != 0 {
+		t.Errorf("queued = %d, want 0", n)
 	}
 }
 

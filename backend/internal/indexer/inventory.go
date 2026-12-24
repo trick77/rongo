@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/gitrepo"
 )
 
@@ -50,7 +52,7 @@ func InventoryAttrs(st RepoState) []any {
 		// that has never indexed is the single most common cause of "rongo
 		// cannot find anything in X", and it must not look like one that
 		// indexed zero files.
-		attrs = append(attrs, "indexed", false)
+		attrs = append(attrs, "never_indexed", true)
 	}
 	if !st.LastRunAt.IsZero() {
 		attrs = append(attrs, "last_run_at", st.LastRunAt.UTC().Format(time.RFC3339))
@@ -91,7 +93,7 @@ func LogInventory(ctx context.Context, s *StateStore, log *slog.Logger, path str
 	}
 	states, err := s.All(ctx)
 	if err != nil {
-		log.Warn("repository inventory unavailable", "err", err)
+		log.Warn("repository inventory unavailable", logging.Err(err))
 		return
 	}
 	for _, st := range states {
@@ -155,12 +157,13 @@ func Summarise(states []RepoState) Inventory {
 
 // Attrs renders the summary as slog key/value pairs. Parked, snapshots and
 // failing are omitted at zero: a corpus with none of them should not carry
-// three zeros on every boot, and a non-zero one is worth noticing.
+// three zeros on every boot, and a non-zero one is worth noticing. Not
+// "enabled": that key is a repository's own yes or no.
 func (i Inventory) Attrs() []any {
 	attrs := []any{
 		"projects", i.Projects,
 		"repositories", i.Repos,
-		"enabled", i.Enabled,
+		"enabled_repositories", i.Enabled,
 		"indexed", i.Indexed,
 	}
 	if i.Parked > 0 {

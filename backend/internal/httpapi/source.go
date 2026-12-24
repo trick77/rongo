@@ -9,6 +9,7 @@ import (
 	"github.com/trick77/rongo/internal/auth"
 	"github.com/trick77/rongo/internal/sourceview"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // SourceReader serves a cited file out of rongo's own checkout.
@@ -85,7 +86,9 @@ func (s *Server) serveSource(w http.ResponseWriter, r *http.Request, repo, path,
 			// checkout) is for the log. The reader learns that rongo cannot
 			// show the file.
 			{err: sourceview.ErrNotFound, status: http.StatusNotFound, body: "This file is not in Rongo's checkout at the cited commit.",
-				log: func(err error) { slog.Info("source not found", "repo", repo, "path", path, "sha", sha, "err", err) }},
+				log: func(err error) {
+					slog.Info("source not found", "repo", repo, "path", path, "sha", sha, logging.Err(err))
+				}},
 			{err: sourceview.ErrBinary, status: http.StatusUnsupportedMediaType, body: "This is a binary file; there are no lines to show."},
 			{err: sourceview.ErrTooLarge, status: http.StatusRequestEntityTooLarge, body: "This file is too large to show here."},
 		},

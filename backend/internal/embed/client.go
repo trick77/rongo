@@ -99,7 +99,7 @@ func NewClient(cfg Config, hc *http.Client) (*Client, error) {
 		wire:      wire,
 		model:     Model,
 		dim:       Dim(),
-		log:       cfg.Logger,
+		log:       cfg.Logger.With("area", "embed"),
 		heartbeat: cfg.HeartbeatInterval,
 	}, nil
 }
@@ -124,7 +124,7 @@ func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error
 
 	resp, warnings, err := c.wire.Embed(ctx, llmwire.EmbedRequest{Model: c.model, Inputs: inputs})
 	for _, w := range warnings {
-		c.log.Debug("embed: wire warning", "kind", w.Kind, "feature", w.Feature, "details", w.Details)
+		c.log.Debug("wire warning", "kind", w.Kind, "feature", w.Feature, "details", w.Details)
 	}
 	if err != nil {
 		return nil, embedError(err, time.Since(started))
@@ -155,10 +155,10 @@ func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error
 			}
 		}
 	}
-	c.log.Debug("embed: request done",
+	c.log.Debug("request done",
 		"inputs", len(inputs),
 		"model", c.model,
-		"duration_ms", time.Since(started).Milliseconds(),
+		"took", time.Since(started),
 		"tokens_in", tokens)
 	return resp.Vectors, nil
 }
@@ -179,6 +179,6 @@ func embedError(err error, took time.Duration) error {
 // stop function.
 func (c *Client) startHeartbeat(ctx context.Context, inputs int) func() {
 	return sched.Heartbeat(ctx, c.heartbeat, func() {
-		c.log.Info("embed: still waiting for response", "inputs", inputs, "model", c.model)
+		c.log.Info("still waiting for response", "inputs", inputs, "model", c.model)
 	})
 }

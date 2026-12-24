@@ -8,6 +8,7 @@ import (
 
 	"github.com/trick77/rongo/internal/auth"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/ship/kit/ratelimit"
 )
 
@@ -96,17 +97,17 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	claims, err := s.deps.OIDC.Callback(w, r)
 	if err != nil {
-		slog.WarnContext(r.Context(), "oidc callback failed", "err", err)
+		slog.WarnContext(r.Context(), "oidc callback failed", logging.Err(err))
 		http.Redirect(w, r, "/?auth_error=oidc_callback_failed", http.StatusFound)
 		return
 	}
 	if _, err := s.deps.Auth.AdmitClaims(r.Context(), claims); err != nil {
-		slog.ErrorContext(r.Context(), "admit oidc user failed", "err", err)
+		slog.ErrorContext(r.Context(), "admit oidc user failed", logging.Err(err))
 		http.Redirect(w, r, "/?auth_error=session_failed", http.StatusFound)
 		return
 	}
 	if err := s.deps.Sessions.Issue(w, claims); err != nil {
-		slog.ErrorContext(r.Context(), "issue session failed", "err", err)
+		slog.ErrorContext(r.Context(), "issue session failed", logging.Err(err))
 		http.Redirect(w, r, "/?auth_error=session_failed", http.StatusFound)
 		return
 	}

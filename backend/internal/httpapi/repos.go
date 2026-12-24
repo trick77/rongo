@@ -183,6 +183,6 @@ func (s *Server) handleReindex(w http.ResponseWriter, r *http.Request) {
 		}
 		queued = n
 	}
-	slog.Info("full re-index requested", "by", u.Subject, "repositories", queued)
+	slog.Info("full re-index requested", "user", u.Subject, "repositories", queued)
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"queued": queued})
 }

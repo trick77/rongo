@@ -71,8 +71,9 @@ that file covers the first run. Without an identity provider,
 password is stored as a bcrypt hash made with `rongo -hash-password`, see
 `.env.example`. Either way the session is a signed cookie under
 `BACKEND_SESSION_SECRET`: nothing is stored server-side, and rotating the
-secret signs everyone out. Logs are text on stderr; successful requests show
-at `BACKEND_LOG_LEVEL=debug`.
+secret signs everyone out. Logs are one ECS JSON object per line on stderr
+(text on a terminal outside a container); successful requests show at
+`BACKEND_LOG_LEVEL=debug`.
 
 Everything from info up is also kept in the database for 14 days (about
 50,000 records at most), credentials masked, and served by `GET /api/logs` to

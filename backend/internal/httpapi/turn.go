@@ -72,8 +72,7 @@ func (t *turn) mark(step string) {
 }
 
 // progress is the step the turn was in and how long it had run, as log
-// attributes for the line that reports how it stopped. took as .String():
-// the JSON handler renders a Duration as nanoseconds.
+// attributes for the line that reports how it stopped.
 func (t *turn) progress() []any {
 	t.mu.Lock()
 	step := t.step
@@ -81,7 +80,7 @@ func (t *turn) progress() []any {
 	if step == "" {
 		step = "starting"
 	}
-	return []any{"step", step, "took", time.Since(t.started).Round(time.Millisecond).String()}
+	return []any{"step", step, "took", time.Since(t.started).Round(time.Millisecond)}
 }
 
 // events is what the pipeline reports through: status and detail onto the

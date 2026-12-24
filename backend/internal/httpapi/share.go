@@ -9,6 +9,7 @@ import (
 	"github.com/trick77/rongo/internal/threads"
 	"github.com/trick77/rongo/internal/usage"
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Sharing: a thread readable by anyone holding the link.
@@ -122,7 +123,7 @@ func (s *Server) handlePublicShare(w http.ResponseWriter, r *http.Request) {
 	sh, msgs, err := s.deps.Threads.SharedThread(r.Context(), r.PathValue("token"))
 	if err != nil {
 		if !errors.Is(err, threads.ErrNoShare) {
-			slog.Error("read shared thread failed", "err", err)
+			slog.Error("read shared thread failed", logging.Err(err))
 		}
 		notFound(w)
 		return
@@ -187,7 +188,7 @@ func (s *Server) shareTitle(ctx context.Context, token string) (string, bool, er
 		// A database that cannot answer is not: without this line every link
 		// on the estate quietly unfurls as the site card and the log is silent
 		// about why.
-		slog.Error("read shared title failed", "err", err)
+		slog.Error("read shared title failed", logging.Err(err))
 		return "", false, err
 	}
 	return title, true, nil

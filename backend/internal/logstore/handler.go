@@ -32,7 +32,9 @@ type tee struct {
 
 // Handler returns a handler that passes every record to next and queues the
 // info-and-above ones for the database (Attach writes them). It never blocks.
+// The writer's own failures go to next too, never into the queue.
 func (s *Store) Handler(next slog.Handler) slog.Handler {
+	s.setDirect(next)
 	return &tee{s: s, next: next}
 }
 

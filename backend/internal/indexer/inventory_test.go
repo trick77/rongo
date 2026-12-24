@@ -68,8 +68,8 @@ func TestInventoryAttrs_saysNeverIndexedOutLoud(t *testing.T) {
 	got := attrMap(t, InventoryAttrs(st))
 
 	// Then
-	if got["indexed"] != false {
-		t.Errorf("indexed = %v, want false stated explicitly", got["indexed"])
+	if got["never_indexed"] != true {
+		t.Errorf("never_indexed = %v, want true stated explicitly", got["never_indexed"])
 	}
 	for _, key := range []string{"indexed_sha", "files", "chunks", "branch", "part", "last_run_at"} {
 		if _, ok := got[key]; ok {
@@ -116,7 +116,7 @@ func TestInventoryAttrs_quietWhenThereIsNothingToReport(t *testing.T) {
 			t.Errorf("%s = %v, want it left out at zero", key, got[key])
 		}
 	}
-	if got["projects"] != 1 || got["repositories"] != 1 || got["enabled"] != 1 {
+	if got["projects"] != 1 || got["repositories"] != 1 || got["enabled_repositories"] != 1 {
 		t.Errorf("Attrs() = %v, want the four always-present counts", got)
 	}
 }

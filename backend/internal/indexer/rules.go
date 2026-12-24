@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/rongo/internal/gitrepo"
 	"github.com/trick77/rongo/internal/pathglob"
 	"github.com/trick77/rongo/internal/repos"
@@ -457,7 +459,7 @@ type Swept struct {
 func (ix *Indexer) SweepAll(ctx context.Context, state *StateStore) []Swept {
 	all, err := state.All(ctx)
 	if err != nil {
-		ix.log.Warn("exclusion sweep skipped; repository list unreadable", "err", err)
+		ix.log.Warn("exclusion sweep skipped; repository list unreadable", logging.Err(err))
 		return nil
 	}
 	var out []Swept
@@ -466,19 +468,19 @@ func (ix *Indexer) SweepAll(ctx context.Context, state *StateStore) []Swept {
 		// changes skip reasons, never the rows, so the directories stand.
 		run, err := ix.forStored(ctx, st.Name)
 		if err != nil {
-			ix.log.Warn("exclusion sweep failed", "repo", st.Name, "err", err)
+			ix.log.Warn("exclusion sweep failed", "repo", st.Name, logging.Err(err))
 			continue
 		}
 		s := Swept{Repo: st.Name}
 		changed, counts, err := run.sweep(ctx, st.Name)
 		if err != nil {
-			ix.log.Warn("exclusion sweep failed", "repo", st.Name, "err", err)
+			ix.log.Warn("exclusion sweep failed", "repo", st.Name, logging.Err(err))
 			continue
 		}
 		if changed > 0 {
 			s.Retired = changed
 			if err := state.SetCounts(ctx, st.Name, counts); err != nil {
-				ix.log.Warn("recording the swept totals failed", "repo", st.Name, "err", err)
+				ix.log.Warn("recording the swept totals failed", "repo", st.Name, logging.Err(err))
 			}
 			ix.log.Info("skipped files removed from the index", "repo", st.Name, "files", changed)
 		}
@@ -497,14 +499,14 @@ func (ix *Indexer) SweepAll(ctx context.Context, state *StateStore) []Swept {
 func (ix *Indexer) requestIfReincluded(ctx context.Context, state *StateStore, repo string) int {
 	back, err := ix.reincluded(ctx, repo)
 	if err != nil {
-		ix.log.Warn("checking for re-included files failed", "repo", repo, "err", err)
+		ix.log.Warn("checking for re-included files failed", "repo", repo, logging.Err(err))
 		return 0
 	}
 	if len(back) == 0 {
 		return 0
 	}
 	if _, err := state.RequestReindex(ctx, repo); err != nil {
-		ix.log.Warn("requesting a full re-index failed", "repo", repo, "err", err)
+		ix.log.Warn("requesting a full re-index failed", "repo", repo, logging.Err(err))
 		return 0
 	}
 	ix.log.Info("excluded files are included now; full re-index requested", "repo", repo, "files", len(back))

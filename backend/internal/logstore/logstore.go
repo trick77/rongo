@@ -9,13 +9,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/trick77/ship/kit/logging"
 )
 
 // Defaults for zero Options fields.
@@ -48,12 +49,6 @@ const (
 	opTimeout = 10 * time.Second
 )
 
-// defaultErrOut is where the writer's own failures go: never slog, whose
-// records would come back through the writer.
-var defaultErrOut io.Writer = os.Stderr
-
-var errOut = defaultErrOut
-
 // Options configures a Store.
 type Options struct {
 	// Keep is how long a stored record is kept.
@@ -76,6 +71,10 @@ type Store struct {
 	dropped atomic.Int64
 	// db is the database once attached; nil before Attach.
 	db atomic.Pointer[sql.DB]
+	// direct is where the writer's own failures go: past the tee, whose
+	// records would come back through the writer. Handler points it at the
+	// handler it wraps.
+	direct atomic.Pointer[slog.Logger]
 
 	once sync.Once
 	stop chan struct{}
@@ -109,8 +108,12 @@ func New(o Options) *Store {
 		}
 	}
 	o.Secrets = secrets
-	return &Store{o: o, queue: make(chan pending, queueSize), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &Store{o: o, queue: make(chan pending, queueSize), stop: make(chan struct{}), done: make(chan struct{})}
+	s.setDirect(slog.NewTextHandler(os.Stderr, nil))
+	return s
 }
+
+func (s *Store) setDirect(h slog.Handler) { s.direct.Store(slog.New(h).With("area", "logstore")) }
 
 func (s *Store) now() time.Time { return s.o.Now() }
 
@@ -207,7 +210,7 @@ func (s *Store) flush(ctx context.Context, db *sql.DB, batch []pending) []pendin
 		return batch
 	}
 	if err := insert(ctx, db, batch); err != nil {
-		_, _ = fmt.Fprintf(errOut, "logstore: %d log records not stored: %v\n", len(batch), err)
+		s.direct.Load().Error("log records not stored", "count", len(batch), logging.Err(err))
 		s.dropped.Add(n + logged)
 	} else {
 		s.sincePrune += len(batch)
@@ -276,11 +279,11 @@ func (s *Store) prune(ctx context.Context, db *sql.DB) {
 	defer cancel()
 	if _, err := db.ExecContext(ctx, `DELETE FROM log_records WHERE at < ?`,
 		format(s.now().Add(-s.o.Keep))); err != nil {
-		_, _ = fmt.Fprintf(errOut, "logstore: pruning log records by age: %v\n", err)
+		s.direct.Load().Error("pruning log records by age failed", logging.Err(err))
 		return
 	}
 	if _, err := db.ExecContext(ctx, `DELETE FROM log_records WHERE id <= (SELECT id FROM log_records
 		ORDER BY id DESC LIMIT 1 OFFSET ?)`, s.o.MaxRows); err != nil {
-		_, _ = fmt.Fprintf(errOut, "logstore: pruning log records by count: %v\n", err)
+		s.direct.Load().Error("pruning log records by count failed", logging.Err(err))
 	}
 }

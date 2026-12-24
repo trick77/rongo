@@ -183,14 +183,14 @@ func TestPollOnce_reportsWhatItIndexed(t *testing.T) {
 	if _, found := attr(full, "changed"); found {
 		t.Error("'repository indexed' carries changed on a full run")
 	}
-	// The production handler is slog.NewJSONHandler, which encodes a
-	// time.Duration as integer nanoseconds: `took` must be rendered first.
+	// kit's ECS handler writes a time.Duration as took_ms, a number; a string
+	// could not be compared.
 	finished, ok := cap.find("poll cycle finished")
 	if !ok {
 		t.Fatalf("no 'poll cycle finished' line; logged %v", cap.messages())
 	}
-	if got, _ := attr(finished, "took"); got.Kind() != slog.KindString || !strings.ContainsAny(got.String(), "smµn") {
-		t.Errorf("took = %v (%v), want a string with a unit a person reads", got, got.Kind())
+	if got, _ := attr(finished, "took"); got.Kind() != slog.KindDuration {
+		t.Errorf("took = %v (%v), want a time.Duration", got, got.Kind())
 	}
 
 	// When: one file of three changes
