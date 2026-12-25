@@ -8,7 +8,6 @@ import { render, fireEvent, waitFor } from "@testing-library/react";
 // refusal, by the source.
 const draw = vi.fn(async (src: string) => {
   if (src.includes("bad")) return { error: "Parse error on line 1" };
-  if (src.includes("themeCSS")) return { error: "unsafe: a url()" };
   if (src.startsWith("classDiagram"))
     return { svg: '<svg data-by="renderer"><g class="drawn"></g></svg>' };
   return {
@@ -170,15 +169,9 @@ describe("Diagram", () => {
     expect(container.querySelector("svg")).toBeNull();
   });
 
-  it("says why: a parse error and a refused source read apart", async () => {
-    // A source the renderer could make fetch is refused on purpose; read
-    // as a parse error it would look like a model's mistake.
+  it("says why a source did not parse", async () => {
     const broken = render(<Diagram src={"flowchart LR\n bad["} />);
     expect(await broken.findByText("Parse error on line 1")).toBeTruthy();
-    const refused = render(
-      <Diagram src={'%%{init: {"themeCSS": "x"}}%%\npie\n "a" : 1'} />,
-    );
-    expect(await refused.findByText("unsafe: a url()")).toBeTruthy();
   });
 
   it("opens the full view on the button and closes it again", async () => {

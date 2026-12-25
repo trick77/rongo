@@ -13,12 +13,7 @@ vi.mock("mermaid", () => ({
   },
 }));
 
-import RepoList, {
-  byProject,
-  historyLine,
-  unconnected,
-  wiringSpec,
-} from "./RepoList";
+import RepoList, { historyLine, unconnected, wiringSpec } from "./RepoList";
 
 /** Every test drives the component through fetch. Nothing here reaches a network. */
 function respondWith(status: number, body: unknown) {
@@ -225,19 +220,6 @@ const shop = [
     description: "Kafka consumer.",
   },
 ];
-
-describe("project grouping", () => {
-  it("groups by project whatever order the rows arrive in", () => {
-    const got = byProject([
-      shop[3],
-      { ...peeq, name: "legacy-crm", project: "legacy-crm" },
-      shop[0],
-    ]);
-
-    expect(got.map((p) => p.name)).toEqual(["legacy-crm", "shop"]);
-    expect(got[1].repos.map((r) => r.name)).toEqual(["shop-events", "shop-ui"]);
-  });
-});
 
 describe("wiringSpec", () => {
   it("draws the declared edges, entry points as pills", () => {

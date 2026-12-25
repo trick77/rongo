@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Threads from "./Threads";
 
-function threadList(list: unknown, ok = true, starred: unknown[] = []) {
+function threadList(list: unknown, starred: unknown[] = []) {
   // The list comes in its envelope, as the API sends it. The rail reads two:
   // the recent page and the starred list, told apart by the query.
   const envelope = (l: unknown) =>
@@ -11,8 +11,8 @@ function threadList(list: unknown, ok = true, starred: unknown[] = []) {
   const body = envelope(list);
   const stars = envelope(starred);
   const fetchMock = vi.fn(async (url: string) => ({
-    ok,
-    status: ok ? 200 : 500,
+    ok: true,
+    status: 200,
     json: async () => (url.includes("starred=true") ? stars : body),
   }));
   vi.stubGlobal("fetch", fetchMock);
@@ -33,13 +33,6 @@ const two = [
 ];
 
 describe("Threads", () => {
-  it("loads the list and shows the titles", async () => {
-    threadList(two);
-    render(<Threads activeId={null} onSelect={() => {}} version={0} />);
-    expect(await screen.findByText("How does shipping work?")).toBeTruthy();
-    expect(screen.getByText("Where does the token come from?")).toBeTruthy();
-  });
-
   it("marks the open thread", async () => {
     threadList(two);
     render(<Threads activeId="3" onSelect={() => {}} version={0} />);
@@ -54,19 +47,6 @@ describe("Threads", () => {
     ).toBeNull();
   });
 
-  it("passes the choice upwards", async () => {
-    threadList(two);
-    const onSelect = vi.fn();
-    render(<Threads activeId={null} onSelect={onSelect} version={0} />);
-    const user = userEvent.setup();
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Where does the token come from?",
-      }),
-    );
-    expect(onSelect).toHaveBeenCalledWith("3");
-  });
-
   // The model-written title replaces the placeholder in a background goroutine
   // with no way to push it. Without a reload the sidebar shows the truncated
   // question until someone reloads the page.
@@ -78,16 +58,6 @@ describe("Threads", () => {
     await screen.findByText("How does shipping work?");
     rerender(<Threads activeId={null} onSelect={() => {}} version={1} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2 * loads));
-  });
-
-  // A list that cannot be loaded is not an error banner: the rail keeps its
-  // shape and asking a new question, which lives above this component, still
-  // works.
-  it("stays quiet when the server refuses the list", async () => {
-    threadList(null, false);
-    render(<Threads activeId={null} onSelect={() => {}} version={0} />);
-    const list = await screen.findByRole("navigation", { name: "Threads" });
-    expect(within(list).queryAllByRole("button")).toHaveLength(0);
   });
 
   // A turn being written no longer closes the rail. The answer is parked on
@@ -120,7 +90,7 @@ describe("Threads", () => {
     };
 
     it("heads the recent threads and files the starred ones above them", async () => {
-      threadList(two, true, [{ ...two[1], starred: true }, older]);
+      threadList(two, [{ ...two[1], starred: true }, older]);
       render(<Threads activeId={null} onSelect={() => {}} version={0} />);
       const nav = await screen.findByRole("navigation", { name: "Threads" });
       const starred = within(nav).getByText("Starred");

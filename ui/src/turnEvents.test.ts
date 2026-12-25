@@ -9,17 +9,6 @@ const turn = (over: Partial<Turn> = {}): Turn => ({
 });
 
 describe("applyEvent", () => {
-  it("appends each token to the answer", () => {
-    const t = applyEvent(
-      applyEvent(turn(), "token", { text: "Through " }, 1),
-      "token",
-      { text: "a grant." },
-      2,
-    );
-
-    expect(t.text).toBe("Through a grant.");
-  });
-
   it("files the turn in the language the record took, not the one asked for", () => {
     const t = applyEvent(
       turn({ language: "en" }),

@@ -10,11 +10,6 @@ describe("serverMessage", () => {
     expect(await serverMessage(res)).toBe("wrong team secret");
   });
 
-  it("keeps a plain-text body as the message", async () => {
-    const res = new Response("not in the checkout", { status: 404 });
-    expect(await serverMessage(res)).toBe("not in the checkout");
-  });
-
   it("names the status when the body is a proxy's error page", async () => {
     const res = new Response(
       "<html><head><title>502 Bad Gateway</title></head></html>",

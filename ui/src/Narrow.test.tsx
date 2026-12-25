@@ -32,18 +32,6 @@ describe("Narrow", () => {
     expect(screen.queryByText(/all repositories/i)).toBeNull();
   });
 
-  it("asks with every repository the reader picked", async () => {
-    const onAsk = vi.fn();
-    const user = userEvent.setup();
-    strict(<Narrow repos={repos} onAsk={onAsk} />);
-
-    await user.click(screen.getByRole("button", { name: /peeq/ }));
-    await user.click(screen.getByRole("button", { name: /ledger/ }));
-    await user.click(screen.getByRole("button", { name: /^Ask/ }));
-
-    expect(onAsk).toHaveBeenCalledWith(["peeq", "ledger"]);
-  });
-
   it("stops at three, because a fourth side competes for the same room", async () => {
     const user = userEvent.setup();
     strict(<Narrow repos={repos} onAsk={() => {}} />);

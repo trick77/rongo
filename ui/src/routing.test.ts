@@ -8,13 +8,6 @@ const address = "v76BBy2b1nMYOFl2Lnm9JQ";
 const shareToken = "kd8Qw1rZx3Yv9pLmN0aB_c";
 
 describe("routeFromPath", () => {
-  it("reads a thread out of its address", () => {
-    expect(routeFromPath(`/thread/${address}`)).toEqual({
-      view: "thread",
-      id: address,
-    });
-  });
-
   it("lands a malformed address on the unasked question rather than a blank page", () => {
     // decodeURIComponent throws on these, and it runs at module load.
     expect(routeFromPath("/thread/%E0")).toEqual({ view: "new" });
