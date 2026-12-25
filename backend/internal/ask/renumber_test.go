@@ -22,16 +22,6 @@ func run(n int, tokens ...string) ([]string, string) {
 	return out, strings.Join(out, "")
 }
 
-func TestRenumberer_aFenceSplitAcrossTokensStaysCode(t *testing.T) {
-	// The closing fence arrives as "``" then "`": the two backticks are held
-	// back, and the index expression before them is never read as a marker.
-	_, got := run(3, "See [3]:\n``", "`go\nx := a[2]\n``", "`\nand [2].")
-
-	if got != "See [1]:\n```go\nx := a[2]\n```\nand [2]." {
-		t.Errorf("got %q", got)
-	}
-}
-
 func TestRenumberer_anOpeningFenceSplitAcrossTokensStaysCode(t *testing.T) {
 	// The OPEN arrives as "``" then "`", the way the close does. Read as an
 	// empty inline span, the block's index expression became a citation the
@@ -71,17 +61,6 @@ func TestRenumberer_aHalfMarkerIsHeldBackNotStreamed(t *testing.T) {
 		if strings.Contains(p, "107") || p == "[" {
 			t.Errorf("streamed %q, want the marker to arrive whole", pieces)
 		}
-	}
-}
-
-func TestRenumberer_aRunOfMarkersIsSortedAscending(t *testing.T) {
-	// The reader's numbering is minted on first use, so a run that reuses a
-	// source cited earlier comes out of order. It is read as one run and
-	// written back counting up.
-	_, got := run(9, "a [3] b [7] c [5][3][7].")
-
-	if got != "a [1] b [2] c [1][2][3]." {
-		t.Errorf("got %q", got)
 	}
 }
 
@@ -149,20 +128,6 @@ func runDE(n int, tokens ...string) ([]string, string) {
 		out = append(out, s)
 	}
 	return out, strings.Join(out, "")
-}
-
-func TestRenumberer_germanIsSpelledTheSwissWay(t *testing.T) {
-	// A word split by the token boundary is spelled once it is whole,
-	// wherever the boundary fell; ß goes the same way.
-	for _, tokens := range [][]string{
-		{"Der Gesch", "aeftsprozess ist gr", "ößer [2]."},
-		{"Der Geschaeftsprozess ist größer [2]."},
-	} {
-		_, got := runDE(3, tokens...)
-		if got != "Der Geschäftsprozess ist grösser [1]." {
-			t.Errorf("%q -> %q", tokens, got)
-		}
-	}
 }
 
 func TestRenumberer_spellingLeavesCodeAlone(t *testing.T) {

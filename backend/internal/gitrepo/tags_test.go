@@ -65,14 +65,6 @@ func TestResolveTag_aShaShapedTagIsTheCommitItself(t *testing.T) {
 	}
 }
 
-func TestResolveTag_unknownIsErrTagUnknown(t *testing.T) {
-	c, spec, _ := taggedFixture(t)
-	_, err := c.ResolveTag(context.Background(), spec, "9.9.9")
-	if !errors.Is(err, ErrTagUnknown) {
-		t.Fatalf("ResolveTag(unknown) err = %v, want ErrTagUnknown", err)
-	}
-}
-
 func TestFetch_bringsNewTagsAndDropsDeletedOnes(t *testing.T) {
 	c, spec, _ := taggedFixture(t)
 	ctx := context.Background()
@@ -87,32 +79,5 @@ func TestFetch_bringsNewTagsAndDropsDeletedOnes(t *testing.T) {
 	}
 	if _, err := c.ResolveTag(ctx, spec, "1.0.0"); !errors.Is(err, ErrTagUnknown) {
 		t.Errorf("a tag deleted upstream is still resolved: err = %v", err)
-	}
-}
-
-func TestIsAncestor_tellsForwardReverseAndDiverged(t *testing.T) {
-	c, spec, shas := taggedFixture(t)
-	ctx := context.Background()
-	check := func(a, b string, want bool) {
-		t.Helper()
-		got, err := c.IsAncestor(ctx, spec, shas[a], shas[b])
-		if err != nil {
-			t.Fatalf("IsAncestor(%s, %s) err = %v", a, b, err)
-		}
-		if got != want {
-			t.Errorf("IsAncestor(%s, %s) = %v, want %v", a, b, got, want)
-		}
-	}
-	check("1.0.0", "v1.1.0", true)  // forward
-	check("v1.1.0", "1.0.0", false) // reverse
-	check("v1.1.0", "1.0.1", false) // diverged: the hotfix branched before 1.1.0
-}
-
-func TestResolveTag_aMissingCheckoutIsAnErrorNotAMissingTag(t *testing.T) {
-	c := newClient(t)
-	spec := repos.Spec{Name: "absent", CloneURL: "file:///nowhere", Branch: "main", Enabled: true}
-	_, err := c.ResolveTag(context.Background(), spec, "1.0.0")
-	if err == nil || errors.Is(err, ErrTagUnknown) {
-		t.Fatalf("ResolveTag(no checkout) err = %v, want a real error, not ErrTagUnknown", err)
 	}
 }

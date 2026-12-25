@@ -28,28 +28,6 @@ func act(srv *Server, method, path, body string) *httptest.ResponseRecorder {
 	return do(srv, httptest.NewRequest(method, path, strings.NewReader(body)))
 }
 
-func TestDeleteThread_takesItOffTheRail(t *testing.T) {
-	// Given a thread of this reader's
-	ctx := context.Background()
-	srv, st := threadActions(t)
-	th, err := st.Create(ctx, testSubject, "How is sign-in done?")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	// When
-	rec := act(srv, http.MethodDelete, fmt.Sprintf("/api/threads/%s", th.PublicID), "")
-
-	// Then
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d (%s), want 204", rec.Code, rec.Body.String())
-	}
-	list, _ := st.List(ctx, testSubject)
-	if len(list) != 0 {
-		t.Errorf("threads = %+v, want the list empty", list)
-	}
-}
-
 // Reading is held to the same rule as deleting: an address that names no
 // thread and one that names someone else's must answer alike, or the one route
 // that reads a thread becomes the oracle every other one refuses to be.

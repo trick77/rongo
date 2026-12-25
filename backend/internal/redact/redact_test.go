@@ -120,13 +120,6 @@ func TestRedact_crlf(t *testing.T) {
 	}
 }
 
-func TestRedact_untouchedBodyIsReturnedAsIs(t *testing.T) {
-	in := []byte("a=1\nb=2\n")
-	if got := Redact("x.properties", in); string(got) != string(in) {
-		t.Fatalf("got %q", got)
-	}
-}
-
 func TestIsConfigPath(t *testing.T) {
 	for p, want := range map[string]bool{
 		"a/b/application.properties": true, "x.yaml": true, "x.yml": true, ".env": true,

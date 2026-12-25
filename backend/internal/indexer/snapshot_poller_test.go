@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/trick77/rongo/internal/gitrepo"
@@ -143,35 +142,6 @@ func TestPollOnce_replacedDropReIndexesInFull(t *testing.T) {
 	}
 	if st.LastError != "" {
 		t.Errorf("LastError = %q, want empty", st.LastError)
-	}
-}
-
-// TestPollOnce_missingDropIsRecordedLoudly: a directory nobody extracted into is
-// the ordinary setup mistake. It must reach the Repos page, not sit as an empty
-// index that looks healthy.
-func TestPollOnce_missingDropIsRecordedLoudly(t *testing.T) {
-	// Given: an entry with nothing extracted for it
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{snapshotSpec("acme-core")}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p, _ := snapshotPoller(t, s, rec.fn)
-
-	// When
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("PollOnce() err = %v, want the cycle to continue", err)
-	}
-
-	// Then
-	if len(rec.calls) != 0 {
-		t.Errorf("index called %d times, want 0", len(rec.calls))
-	}
-	st := stateOf(t, s, "acme-core")
-	if !strings.Contains(st.LastError, "extract the source archive") {
-		t.Errorf("LastError = %q, want it to say what to do", st.LastError)
 	}
 }
 

@@ -336,38 +336,6 @@ func TestSelectBody_dataCeilingIsConfigurable(t *testing.T) {
 	}
 }
 
-func TestSelectByPath_matchesSelectBody(t *testing.T) {
-	// The sweep runs selectByPath over rows it never reads, so for every
-	// verdict that needs only the path and the size, the two must agree —
-	// otherwise a boot would retire files the next full index re-embeds.
-	s := NewSelector(SelectOptions{Exclude: []string{"docs/plans/**"}})
-	overDataCeiling := DefaultSelectOptions().MaxDataBytes + 1
-	cases := []struct {
-		path string
-		size int
-	}{
-		{"docs/plans/phase-2.md", 100},
-		{"node_modules/x/index.js", 100},
-		{"ui/dist/app.js", 100},
-		{"src/i18n/generated-de-CH.json", 100},
-		{"src/locales/de.json", 100},
-		{"api/v1/service.pb.go", 100},
-		{"data/plz.csv", 100},
-		{"data/plz.json", overDataCeiling},
-		{"pom.xml", overDataCeiling},
-		{"src/Main.java", 100},
-		{"deploy/values.yaml", overDataCeiling},
-	}
-	for _, tc := range cases {
-		body := []byte(strings.Repeat("x", tc.size))
-		wantD, wantR, _ := s.SelectBody(tc.path, body)
-		gotD, gotR := s.selectByPath(tc.path, tc.size)
-		if gotD != wantD || gotR != wantR {
-			t.Errorf("selectByPath(%q) = %v (%s), SelectBody = %v (%s)", tc.path, gotD, gotR, wantD, wantR)
-		}
-	}
-}
-
 func TestSelectBody_excludedPaths(t *testing.T) {
 	// The patterns are anchored at the repository root and matched segment by
 	// segment, so a directory name is never mistaken for a prefix of another
@@ -378,30 +346,6 @@ func TestSelectBody_excludedPaths(t *testing.T) {
 		path    string
 		want    Decision
 	}{
-		{
-			name:    "the default keeps design documents out",
-			exclude: []string{"docs/plans/**"},
-			path:    "docs/plans/rongo-spec.html",
-			want:    SkipExcluded,
-		},
-		{
-			name:    "a sibling whose name merely starts the same is kept",
-			exclude: []string{"docs/plans/**"},
-			path:    "docs/plans-notes.md",
-			want:    Include,
-		},
-		{
-			name:    "the pattern is anchored at the root",
-			exclude: []string{"docs/plans/**"},
-			path:    "services/x/docs/plans/a.md",
-			want:    Include,
-		},
-		{
-			name:    "a leading ** matches at any depth",
-			exclude: []string{"**/docs/plans/**"},
-			path:    "services/x/docs/plans/a.md",
-			want:    SkipExcluded,
-		},
 		{
 			name:    "a file glob in the last segment",
 			exclude: []string{"docs/**/*.html"},

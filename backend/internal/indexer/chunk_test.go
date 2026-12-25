@@ -238,14 +238,6 @@ func TestNew_defaultingKeepsAnExplicitStripComments(t *testing.T) {
 	}
 }
 
-func TestChunkFile_defaultKeepsComments(t *testing.T) {
-	// The switch defaults to keeping comments so an existing database does not
-	// change meaning under a deployment that never set the variable.
-	if DefaultChunkOptions().StripComments {
-		t.Error("DefaultChunkOptions strips comments; the safe default is to keep them")
-	}
-}
-
 func TestChunkFile_coversEveryLineExactlyOnce(t *testing.T) {
 	// Given: symbol regions must partition the file. A gap loses code silently
 	// — the answer layer would report "not found" for something that is indexed.

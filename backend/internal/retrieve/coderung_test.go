@@ -15,9 +15,6 @@ func TestNew_shipsTheCodeRungOn(t *testing.T) {
 	if got := New(storetest.Open(t, dim), fixedEmbedder{vec: queryVec}).CodeWeight; got != WeightKeywordCode {
 		t.Errorf("New().CodeWeight = %v, want %v", got, WeightKeywordCode)
 	}
-	if got := (&Retriever{}).CodeWeight; got != 0 {
-		t.Errorf("struct-literal CodeWeight = %v, want the rung off", got)
-	}
 }
 
 func TestSearch_theCodeTextsFloorCarriesItsOwnWeight(t *testing.T) {

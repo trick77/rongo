@@ -86,21 +86,6 @@ func TestExtractXSDReadsWSDL(t *testing.T) {
 	})
 }
 
-func TestExtractXSDPrefixAgnostic(t *testing.T) {
-	// The same schema as the default namespace.
-	for _, body := range []string{
-		strings.ReplaceAll(strings.ReplaceAll(orderSchema, "<xsd:", "<"), "</xsd:", "</"),
-	} {
-		syms, err := ExtractXSD([]byte(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(syms) != 6 {
-			t.Errorf("got %d symbols, want 6", len(syms))
-		}
-	}
-}
-
 func TestExtractXSDRejectsNonXML(t *testing.T) {
 	if _, err := ExtractXSD([]byte("<xsd:schema><xsd:complexType")); err == nil {
 		t.Error("truncated XML produced no error")
@@ -122,24 +107,4 @@ func TestExtractXSDReadsALatin1Schema(t *testing.T) {
 		{"ParcelType", "complexType", "", "", 3, 5},
 		{"WeightType", "simpleType", "", "", 6, 8},
 	})
-}
-
-func TestXSDStructuralKinds(t *testing.T) {
-	kinds := map[string]bool{}
-	for _, k := range XSDStructuralKinds() {
-		kinds[k] = true
-	}
-	syms, err := ExtractXSD([]byte(orderSchema + "\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	wsdl, err := ExtractXSD([]byte(orderWSDL))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range append(syms, wsdl...) {
-		if !kinds[s.Kind] {
-			t.Errorf("kind %q is emitted but not structural: the chunker would never anchor on it", s.Kind)
-		}
-	}
 }

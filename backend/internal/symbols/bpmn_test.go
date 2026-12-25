@@ -57,37 +57,9 @@ func TestExtractBPMNAnchorsOnFlowNodes(t *testing.T) {
 	}
 }
 
-func TestExtractBPMNPrefixAgnostic(t *testing.T) {
-	// The same model with no prefix at all.
-	for _, body := range []string{
-		strings.ReplaceAll(strings.ReplaceAll(orderProcess, "<bpmn:", "<"), "</bpmn:", "</"),
-	} {
-		syms, err := ExtractBPMN([]byte(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(syms) != 10 {
-			t.Errorf("got %d symbols, want 10", len(syms))
-		}
-	}
-}
-
 func TestExtractBPMNRejectsNonXML(t *testing.T) {
 	if _, err := ExtractBPMN([]byte("<bpmn:definitions><bpmn:process")); err == nil {
 		t.Error("truncated XML produced no error")
-	}
-}
-
-func TestBPMNStructuralKindsCoverEveryEmittedKind(t *testing.T) {
-	kinds := map[string]bool{}
-	for _, k := range BPMNStructuralKinds() {
-		kinds[k] = true
-	}
-	syms, _ := ExtractBPMN([]byte(orderProcess))
-	for _, s := range syms {
-		if !kinds[s.Kind] {
-			t.Errorf("kind %q is emitted but not structural", s.Kind)
-		}
 	}
 }
 

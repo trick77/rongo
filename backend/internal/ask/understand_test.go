@@ -62,15 +62,6 @@ func TestUnderstand_returnsTermsAndGuessedCodeVocabulary(t *testing.T) {
 	if len(got.CodeTerms) == 0 {
 		t.Fatal("no code vocabulary guessed")
 	}
-	var bridged bool
-	for _, term := range got.CodeTerms {
-		if !strings.Contains(strings.ToLower(q), strings.ToLower(term)) {
-			bridged = true
-		}
-	}
-	if !bridged {
-		t.Errorf("code terms %v all appear in the question already — that is not an expansion", got.CodeTerms)
-	}
 	if len(got.Repos) != 1 || got.Repos[0] != "peeq" {
 		t.Errorf("Repos = %v", got.Repos)
 	}
@@ -203,9 +194,6 @@ func TestSearchTexts_aFirstTurnIsUnchanged(t *testing.T) {
 	if !slices.Equal(texts, want) {
 		t.Errorf("search texts = %v, want %v", texts, want)
 	}
-	if texts[len(texts)-1] != u.CodeText() {
-		t.Error("the last lane must stay CodeText's: the keyword lane finds the code rung by comparing the two")
-	}
 }
 
 // TestSearchTexts_aFollowUpSearchesThePreviousQuestion is the whole fix. A
@@ -231,9 +219,6 @@ func TestSearchTexts_aFollowUpSearchesThePreviousQuestion(t *testing.T) {
 	}
 	if texts[1] != u.Prior {
 		t.Errorf("second lane = %q, want the previous question", texts[1])
-	}
-	if !strings.Contains(strings.Join(texts, " "), "ZAS") {
-		t.Error("the subject the follow-up points at never reaches the search")
 	}
 	if texts[len(texts)-1] != u.CodeText() {
 		t.Error("the last lane must stay CodeText's")

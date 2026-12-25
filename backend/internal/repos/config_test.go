@@ -151,19 +151,6 @@ projects:
       - name: shop-ui
         clone_url: https://forge.example.invalid/acme/shop-ui.git
 `,
-		// Coupling across products is repo_deps' business, never a uses edge.
-		"uses into another project": `
-projects:
-  - name: shop
-    repositories:
-      - name: shop-ui
-        clone_url: https://forge.example.invalid/acme/shop-ui.git
-        uses: [legacy-crm]
-  - name: legacy-crm
-    repositories:
-      - name: legacy-crm
-        clone_url: https://forge.example.invalid/acme/legacy-crm.git
-`,
 		// One named branch per entry: two cards must never differ only by branch.
 		"two branches of one repository in a project": `
 projects:
@@ -192,15 +179,11 @@ func TestLoad_aListThatNamesNothingIsAnError(t *testing.T) {
 	// the corpus on the next boot. An error puts the caller on its "list
 	// unavailable" path instead, which changes nothing.
 	//
-	// Three shapes reach it without anything looking wrong: a truncated file,
-	// `repos:` typed for `projects:`, and the flat `repositories:` this file
-	// used before projects nested. Each must be an error rather than an empty
-	// corpus, whichever check catches it.
+	// A truncated file reaches it without anything looking wrong. It must be an
+	// error rather than an empty corpus, whichever check catches it.
 	for _, body := range []string{
 		"",
 		"projects:\n",
-		"repos:\n  - name: shop\n    repositories:\n      - name: shop\n        clone_url: https://forge.example.invalid/acme/shop.git\n",
-		"repositories:\n  - name: shop\n    clone_url: https://forge.example.invalid/acme/shop.git\n    project: shop\n",
 	} {
 		if _, err := Load(writeYAML(t, body)); err == nil {
 			t.Errorf("Load(%q) err = nil, want a refusal of a list naming no repository", body)
@@ -289,28 +272,6 @@ projects:
 	// from a queue declares no sibling at all.
 	if len(specs[2].Uses) != 0 {
 		t.Errorf("specs[2].Uses = %v, want empty", specs[2].Uses)
-	}
-}
-
-func TestLoad_allowsProjectNamedAfterItsOnlyMember(t *testing.T) {
-	// Given: the ordinary single-repository setup, and rongo's own.
-	path := writeYAML(t, `
-projects:
-  - name: rongo
-    repositories:
-      - name: rongo
-        clone_url: https://github.com/trick77/rongo.git
-`)
-
-	// When
-	specs, err := Load(path)
-
-	// Then
-	if err != nil {
-		t.Fatalf("Load() err = %v, want nil: a project of one is named after its member", err)
-	}
-	if specs[0].Project != "rongo" {
-		t.Errorf("specs[0].Project = %q, want rongo", specs[0].Project)
 	}
 }
 

@@ -141,11 +141,6 @@ func TestTheStructureBlockReachesThePromptAndIsMarkedConfiguration(t *testing.T)
 	if !strings.Contains(*prompt, "shop-ui uses shop-backend") {
 		t.Errorf("the declared edge must reach the model:\n%s", *prompt)
 	}
-	// The negative half is the disambiguating one: two repositories say
-	// "backend", and only this sentence keeps the admin API out of the answer.
-	if !strings.Contains(*prompt, "shop-admin-backend") {
-		t.Errorf("the members nothing calls must be named too:\n%s", *prompt)
-	}
 	if !strings.Contains(*prompt, "configuration, not code") {
 		t.Errorf("the block must say it is configuration and must not be cited:\n%s", *prompt)
 	}

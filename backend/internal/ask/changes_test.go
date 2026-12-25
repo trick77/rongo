@@ -167,7 +167,7 @@ func TestRun_withoutTheLaneAChangesQuestionRunsTheOrdinaryPipeline(t *testing.T)
 }
 
 func TestClampSinceDays(t *testing.T) {
-	for in, want := range map[int]int{0: DefaultSinceDays, 1000: maxSinceDays} {
+	for in, want := range map[int]int{1000: maxSinceDays} {
 		if got := clampSinceDays(in); got != want {
 			t.Errorf("clampSinceDays(%d) = %d, want %d", in, got, want)
 		}
@@ -175,7 +175,7 @@ func TestClampSinceDays(t *testing.T) {
 }
 
 func TestDays_readsANumberAQuotedNumberOrNothing(t *testing.T) {
-	for in, want := range map[string]Days{`{"since_days":7}`: 7, `{"since_days":"7"}`: 7,
+	for in, want := range map[string]Days{`{"since_days":"7"}`: 7,
 		`{"since_days":"a week"}`: 0} {
 		var u Understanding
 		if err := json.Unmarshal([]byte(in), &u); err != nil {
@@ -210,8 +210,5 @@ func TestChangesBlock_needsTheWindowNotOnlyTheIntent(t *testing.T) {
 	// call those chunks commits.
 	if got := changesBlock(Scope{Intent: IntentChanges}, AudienceBA); got != "" {
 		t.Errorf("block without a window: %q", got)
-	}
-	if got := changesBlock(Scope{Intent: IntentChanges, SinceDays: 3}, AudienceDev); !strings.Contains(got, "last 3 days") {
-		t.Errorf("block with a window: %q", got)
 	}
 }

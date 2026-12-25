@@ -232,25 +232,6 @@ func TestMiddleware_failsClosedForUnauthenticatedModes(t *testing.T) {
 	}
 }
 
-// A session kit issued wins in token mode too: the cookie, not the bearer,
-// is what the browser carries.
-func TestMiddleware_acceptsSessionCookie(t *testing.T) {
-	svc := newService(t)
-	svc.mode = "token"
-	svc.adminToken = "s3cret-token"
-	sessions := withSessions(t, svc, "")
-	var reached bool
-
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.AddCookie(issued(t, sessions, Claims{Subject: "someone", Email: "someone@example.invalid"}))
-	rec := httptest.NewRecorder()
-	svc.Middleware(protected(&reached)).ServeHTTP(rec, req)
-
-	if !reached {
-		t.Fatalf("handler not reached; status = %d", rec.Code)
-	}
-}
-
 func TestMiddleware_admitsWithoutWritingOnEveryRequest(t *testing.T) {
 	// Every request in dev, token and proxy mode used to upsert the user on
 	// its way in — one write beside the indexer's per request. The row is

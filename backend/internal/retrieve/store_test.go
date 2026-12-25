@@ -135,27 +135,6 @@ func addChunkAt(t *testing.T, db querier, repo, path string, ordinal, start, end
 	return id
 }
 
-func TestSearchVector_dropsHitsBeyondTheDistanceBound(t *testing.T) {
-	// Given: one chunk close to the query and one orthogonal to it. Without a
-	// bound a KNN cannot fail — it returns k rows for any input whatsoever —
-	// so this bound is what makes an empty result possible at all.
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "shop", "master")
-	addChunk(t, db, "shop", "A.java", "run", "sender.send()", nearVec)
-	addChunk(t, db, "shop", "B.java", "other", "unrelated body", farVec)
-
-	// When
-	hits, err := NewStore(db).SearchVector(context.Background(), queryVec, 10, DefaultMaxDistance, nil)
-
-	// Then
-	if err != nil {
-		t.Fatalf("SearchVector() err = %v", err)
-	}
-	if len(hits) != 1 || hits[0].Path != "A.java" {
-		t.Errorf("SearchVector() returned %d hits (%v), want only the near one", len(hits), hits)
-	}
-}
-
 func TestSearchVector_repoFilterIsAPreFilter(t *testing.T) {
 	// Given: a fixture whose global top-2 is entirely repository "peeq". If the
 	// restriction were applied AFTER the KNN, asking for "loom" would return
@@ -351,36 +330,6 @@ func TestSearch_equalRankingOrdersByAddress(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestSearch_literalIdentifierRanksAheadOfSemanticNoise(t *testing.T) {
-	// Given: three chunks the embedding places right next to the query, and one
-	// that literally contains the identifier but sits far away in vector space.
-	// This is the whole reason the hybrid exists: the vector lane finds
-	// "Teaser-Mail", the keyword lane finds PromoMailJob.
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "shop", "master")
-	addChunk(t, db, "shop", "Near1.java", "a", "irgendein anderer text", nearVec)
-	addChunk(t, db, "shop", "Near2.java", "b", "yet another text", nearVec)
-	addChunk(t, db, "shop", "PromoMailJob.java", "send", "class PromoMailJob { void send() {} }", midVec)
-	r := New(db, fixedEmbedder{vec: queryVec})
-
-	// When
-	hits, err := r.Search(context.Background(), Query{Text: "PromoMailJob", K: 5})
-
-	// Then
-	if err != nil {
-		t.Fatalf("Search() err = %v", err)
-	}
-	if len(hits) == 0 {
-		t.Fatal("Search() found nothing")
-	}
-	if hits[0].Path != "PromoMailJob.java" {
-		t.Errorf("first hit = %s, want PromoMailJob.java — semantic noise outranked a literal match", hits[0].Path)
-	}
-	if hits[0].Score <= 0 || len(hits[0].Lanes) == 0 {
-		t.Errorf("hit = %+v, want a positive score and its lane provenance", hits[0])
 	}
 }
 

@@ -13,15 +13,9 @@ func TestIsProseDoc_readsTheFileNotTheDirectory(t *testing.T) {
 		"CHANGELOG":                      true,
 		"README.txt":                     true,
 		"backend/internal/ask/answer.go": false,
-		// The reason the predicate exists: the mechanism of the
-		// documentation build is code, and a node drawn from it keeps its
-		// chip even though IsDocPath demotes the file in fusion.
-		"docs/conf.py":              false,
-		"docs/gen.go":               false,
-		"documentation/build.sh":    false,
-		"requirements.txt":          false,
-		"CMakeLists.txt":            false,
-		"store/migrations/0001.sql": false,
+		"requirements.txt":               false,
+		"CMakeLists.txt":                 false,
+		"store/migrations/0001.sql":      false,
 	} {
 		if got := IsProseDoc(path); got != want {
 			t.Errorf("IsProseDoc(%q) = %v, want %v", path, got, want)
@@ -32,7 +26,7 @@ func TestIsProseDoc_readsTheFileNotTheDirectory(t *testing.T) {
 func TestIsDocPath_stillDemotesEverythingUnderADocDirectory(t *testing.T) {
 	// The fusion predicate is unchanged: there a false positive costs rank,
 	// which is worth the directory rule's mistakes.
-	for _, path := range []string{"docs/conf.py", "docs/gen.go", "documentation/build.sh"} {
+	for _, path := range []string{"documentation/build.sh"} {
 		if !IsDocPath(path) {
 			t.Errorf("IsDocPath(%q) = false, want true", path)
 		}

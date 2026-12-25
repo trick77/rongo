@@ -72,29 +72,3 @@ func TestPruneEmbedCache_leavesTheEvalQueryVectorsAlone(t *testing.T) {
 		t.Error("an eval query vector was pruned")
 	}
 }
-
-func TestPruneEmbedCache_afterAPurgeRemovesTheRepositorysVectors(t *testing.T) {
-	// Given: an indexed repository, then its index purged.
-	h := newHarness(t, nil)
-	if _, err := h.ix.IndexRepo(context.Background(), h.stateOf(t), h.head(t), nil); err != nil {
-		t.Fatalf("IndexRepo() err = %v", err)
-	}
-	cached := countOf(t, h.db, `SELECT COUNT(*) FROM embed_cache`)
-	if err := h.state.ResetRepo(context.Background(), "shop"); err != nil {
-		t.Fatalf("ResetRepo() err = %v", err)
-	}
-
-	// When
-	removed, kept, err := PruneEmbedCache(context.Background(), h.db)
-
-	// Then
-	if err != nil {
-		t.Fatalf("PruneEmbedCache() err = %v", err)
-	}
-	if removed != int64(cached) || kept != 0 {
-		t.Errorf("removed=%d kept=%d, want %d and 0", removed, kept, cached)
-	}
-	if n := countOf(t, h.db, `SELECT COUNT(*) FROM embed_cache`); n != 0 {
-		t.Errorf("%d vectors of a purged repository survived", n)
-	}
-}

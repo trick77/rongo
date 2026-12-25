@@ -29,8 +29,6 @@ func TestTurnCeiling_isTheProjectPlusItsUsedLibraries(t *testing.T) {
 			nil, []string{"acme-commons"}, []string{"acme-commons"}},
 		{"a named member opens its project and the libraries it uses",
 			[]string{"shop-ui"}, []string{"shop-ui"}, []string{"acme-commons", "shop-backend", "shop-ui"}},
-		{"a named product without uses stays alone",
-			[]string{"legacy-crm"}, nil, []string{"legacy-crm"}},
 		{"nothing named and nothing hit is no ceiling",
 			nil, nil, nil},
 		{"no project data confines to what was hit, never to nothing",

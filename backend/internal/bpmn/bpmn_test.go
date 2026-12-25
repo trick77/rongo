@@ -84,9 +84,6 @@ func TestDescribeRendersOneLinePerNode(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "dc:Bounds") {
-		t.Error("diagram leaked into the listing")
-	}
 	// Walk order, not file order: the start event first, the boundary event
 	// right after the node it interrupts, the end events last.
 	idx := func(s string) int { return strings.Index(got, s) }

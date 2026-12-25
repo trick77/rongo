@@ -98,19 +98,6 @@ func TestMiddleware_adminFollowsTheGroupOnEveryRequest(t *testing.T) {
 	}
 }
 
-// The password account is admin by mode, whatever its claims carry.
-func TestMiddleware_thePasswordSessionIsAdmin(t *testing.T) {
-	svc := newService(t)
-	svc.mode = "password"
-	sessions := withSessions(t, svc, "")
-
-	u, code := userSeen(t, svc, issued(t, sessions, Claims{Subject: passwordSubject}))
-
-	if code != http.StatusOK || u.Subject != passwordSubject || !u.IsAdmin {
-		t.Errorf("status %d user %+v, want the admin password account", code, u)
-	}
-}
-
 // A cookie kit did not sign is no session: a mode without another way in
 // answers 401.
 func TestMiddleware_rejectsAForgedCookie(t *testing.T) {

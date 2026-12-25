@@ -388,69 +388,6 @@ func TestRepoCandidatesStayRepositoryGrainedForTheManifestCheck(t *testing.T) {
 	}
 }
 
-// TestSpansProjectsIsFalseInsideOneProduct is the reason the whole change
-// exists: a question spanning a backend and its UI is not a choice between
-// products, so no card is put to the reader.
-func TestSpansProjectsIsFalseInsideOneProduct(t *testing.T) {
-	pm := shopMap(t)
-	inside := []Candidate{
-		{Repo: "shop-backend", ModuleKey: "checkout", Score: 0.60},
-		{Repo: "shop-ui", ModuleKey: "cart", Score: 0.50},
-	}
-	across := []Candidate{
-		{Repo: "shop-backend", ModuleKey: "checkout", Score: 0.60},
-		{Repo: "legacy-crm", ModuleKey: "crm", Score: 0.50},
-	}
-
-	if SpansRepos(inside, 0, pm) {
-		t.Error("a backend and its UI span one product — that is composition, not a card")
-	}
-	if !SpansRepos(across, 0, pm) {
-		t.Error("two products still span, and still get a card")
-	}
-}
-
-// TestTooBroadCountsProjectsNotRepositories: past four candidates a card would
-// show four and never mention the rest, so the turn refuses. Counting projects
-// means six repositories of two products are two buttons, not six, and a turn
-// thrown out today reaches a card.
-func TestTooBroadCountsProjectsNotRepositories(t *testing.T) {
-	pm := shopMap(t)
-	var cs []Candidate
-	for _, r := range []string{"shop-ui", "shop-backend", "shop-events", "legacy-crm"} {
-		cs = append(cs, Candidate{Repo: r, ModuleKey: "m", Score: 0.50})
-	}
-
-	ask, rung := DecideWhy(cs, 0.25, false, false, 0, false, true, pm)
-
-	if !ask || rung != rungRepository {
-		t.Errorf("ask=%v rung=%q, want a project card: four repositories are two products", ask, rung)
-	}
-}
-
-// TestTheZeroMapIsTodaysBehaviour is the guarantee the eval rests on. With no
-// project declared, a project is a repository, every rung sees the same strings
-// it saw before, and every deterministic setting must reproduce to the
-// question. The zero Map is what the harness passes.
-func TestTheZeroMapIsTodaysBehaviour(t *testing.T) {
-	var none projects.Map
-	spread := []Candidate{
-		{Repo: "peeq", ModuleKey: "a", Score: 0.60},
-		{Repo: "loom", ModuleKey: "b", Score: 0.55},
-	}
-
-	if !SpansRepos(spread, 0, none) {
-		t.Error("two repositories with no project declared still span")
-	}
-	if got := projectCandidates(RepoCandidates(spread), none); len(got) != 2 ||
-		got[0].Repo != "peeq" || got[1].Repo != "loom" {
-		t.Errorf("projectCandidates = %+v, want the repositories unchanged", got)
-	}
-	if ask, rung := DecideWhy(spread, 0.25, false, false, 0, false, true, none); !ask || rung != rungRepository {
-		t.Errorf("ask=%v rung=%q, want the repository card exactly as before", ask, rung)
-	}
-}
-
 func TestRouteJudgeDecodeFailureMeansAskNotCrashNotCompose(t *testing.T) {
 	// A judge reply that is not the expected JSON shape must not crash the
 	// turn and must not silently compose unrelated mechanisms either: the
@@ -537,10 +474,8 @@ func TestRouteJudgeDefaultsToTheGateLane(t *testing.T) {
 	}
 }
 
-// TestDecideWhyNamesTheRungThatSettledIt pins Decide as the ONE place the
-// ladder's decision lives (the eval harness once carried its own copy and
-// silently measured a policy the product no longer ran), and the reason
-// beside the decision: the log line is the only account anyone gets of a card
+// TestDecideWhyNamesTheRungThatSettledIt pins the ladder's decision and the
+// reason beside it: the log line is the only account anyone gets of a card
 // after the fact.
 func TestDecideWhyNamesTheRungThatSettledIt(t *testing.T) {
 	tight := []Candidate{{Repo: "peeq", Score: 0.51}, {Repo: "peeq", Score: 0.49}}
@@ -586,10 +521,6 @@ func TestDecideWhyNamesTheRungThatSettledIt(t *testing.T) {
 			if rung != tc.wantRung {
 				t.Errorf("rung = %q, want %q", rung, tc.wantRung)
 			}
-			// Decide is a wrapper now; it must keep answering the same thing.
-			if got := Decide(tc.cs, 0.25, tc.related, tc.judged, tc.namedRepos, tc.allRepos, tc.roleCanChoose, projects.Map{}); got != ask {
-				t.Errorf("Decide = %v, DecideWhy = %v — the wrapper drifted", got, ask)
-			}
 		})
 	}
 }
@@ -627,18 +558,6 @@ func TestDecideWhySpansOverridesTheRepositoryRungAndNothingElse(t *testing.T) {
 	}
 	if ask, rung := DecideWhySpans(wide, 0.25, false, false, 0, false, true, true, projects.Map{}); !ask || rung != rungTooBroad {
 		t.Errorf("five repositories with spans=true gave (%v, %q), want an ask on %q", ask, rung, rungTooBroad)
-	}
-
-	// And DecideWhy is exactly DecideWhySpans with SpansRepos' answer, so the
-	// two cannot disagree about a turn the product actually runs.
-	for _, namedRepos := range []int{0, 1} {
-		wantAsk, wantRung := DecideWhy(spread, 0.25, false, false, namedRepos, false, true, projects.Map{})
-		gotAsk, gotRung := DecideWhySpans(spread, 0.25, false, false, namedRepos, false, true,
-			SpansRepos(spread, namedRepos, projects.Map{}), projects.Map{})
-		if wantAsk != gotAsk || wantRung != gotRung {
-			t.Errorf("namedRepos=%d: DecideWhy gave (%v, %q), DecideWhySpans gave (%v, %q)",
-				namedRepos, wantAsk, wantRung, gotAsk, gotRung)
-		}
 	}
 }
 

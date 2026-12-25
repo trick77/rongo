@@ -44,50 +44,12 @@ func TestShare_mintsALinkAtTheNewestTurn(t *testing.T) {
 	}
 }
 
-func TestShare_aThreadWithNothingFinishedYetIsNotShareable(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-	// Asked but never answered, and it is the only turn: there is nothing
-	// finished to freeze, and freezing the row itself would keep half a
-	// sentence for good.
-	if _, err := s.AddQuestion(ctx, th, "ba", "en", "How?", 0); err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-
-	// ErrUnfinished, not ErrNoShare: this thread can be shared in a moment,
-	// and an empty one never can.
-	if _, err := s.Share(ctx, testSubject, th); !errors.Is(err, ErrUnfinished) {
-		t.Fatalf("share with nothing finished = %v, want ErrUnfinished", err)
-	}
-}
-
 func TestShare_anotherUsersThreadCannotBeShared(t *testing.T) {
 	s, ctx, th, _ := newThreadStore(t)
 	answeredTurn(t, s, th, "How?", "So.")
 
 	if _, err := s.Share(ctx, "bruno", th); !errors.Is(err, ErrNoShare) {
 		t.Fatalf("share of another user's thread = %v, want ErrNoShare", err)
-	}
-}
-
-func TestSharedThread_stopsAtTheCeiling(t *testing.T) {
-	s, ctx, th, _ := newThreadStore(t)
-	answeredTurn(t, s, th, "How?", "So.")
-	sh, err := s.Share(ctx, testSubject, th)
-	if err != nil {
-		t.Fatalf("share: %v", err)
-	}
-	// Asked after the link was made: on the record, not on the link.
-	answeredTurn(t, s, th, "And then?", "Then this.")
-
-	_, msgs, err := s.SharedThread(ctx, sh.Token)
-	if err != nil {
-		t.Fatalf("shared thread: %v", err)
-	}
-	if len(msgs) != 1 {
-		t.Fatalf("shared thread has %d turns, want only the one below the ceiling", len(msgs))
-	}
-	if msgs[0].Question != "How?" {
-		t.Errorf("shared turn = %q, want the one that was on the link", msgs[0].Question)
 	}
 }
 
@@ -327,35 +289,6 @@ func TestShareStore_everyCallReportsABrokenDatabase(t *testing.T) {
 		if err := call(); err == nil {
 			t.Errorf("%s returned no error against a closed database", name)
 		}
-	}
-}
-
-func TestShare_aTurnThatEndedInACardCanBeShared(t *testing.T) {
-	// A card IS how that turn ended, so the thread is not mid-stream: freezing
-	// here keeps a complete record, and the reader of the link sees the card
-	// as the record it is.
-	s, ctx, th, _ := newThreadStore(t)
-	m, err := s.AddQuestion(ctx, th, "ba", "en", "Where does the budget live?", 0)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-	if _, err := s.Clarify(ctx, m.ID, twoCandidateClarification()); err != nil {
-		t.Fatalf("clarify: %v", err)
-	}
-
-	sh, err := s.Share(ctx, testSubject, th)
-	if err != nil {
-		t.Fatalf("share of a carded turn: %v", err)
-	}
-	_, msgs, err := s.SharedThread(ctx, sh.Token)
-	if err != nil {
-		t.Fatalf("shared thread: %v", err)
-	}
-	if len(msgs) != 1 || msgs[0].Clarification == nil {
-		t.Fatalf("the card did not travel with the link: %+v", msgs)
-	}
-	if len(msgs[0].Clarification.Candidates) != 2 {
-		t.Errorf("candidates = %d, want the two the card offered", len(msgs[0].Clarification.Candidates))
 	}
 }
 

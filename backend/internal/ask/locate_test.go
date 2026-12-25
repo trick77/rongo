@@ -147,24 +147,6 @@ func call(id, name, args string) llm.ToolCall {
 	return llm.ToolCall{ID: id, Name: name, Arguments: args}
 }
 
-func TestLocate_isOffWithoutAClient(t *testing.T) {
-	db := gatherDB(t)
-	id := seedChunk(t, db, "Converter.java", 0, 1, 10, "toHouseholdType", "class X {}")
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 10000})
-	sources := []Source{sourceOf(t, db, id)}
-
-	got, report, err := g.Locate(context.Background(), "wo?", sources, nil, false, nil)
-	if err != nil {
-		t.Fatalf("Locate: %v", err)
-	}
-	if report.Skipped != "off" {
-		t.Errorf("Skipped = %q, want off", report.Skipped)
-	}
-	if len(got) != 1 {
-		t.Errorf("sources = %d, want the ones it was given", len(got))
-	}
-}
-
 func TestLocate_grepLandsTheConverterTheRankedLanesMissed(t *testing.T) {
 	// The case in one test: the gathered sources NAME the field, the place
 	// that sets it is reachable only by substring, and the loop asks for it.

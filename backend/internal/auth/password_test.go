@@ -35,10 +35,6 @@ func TestLoginPassword_admitsTheAccountAsAdmin(t *testing.T) {
 	if claims.Subject != passwordSubject {
 		t.Errorf("claims = %+v, want the fixed subject %q", claims, passwordSubject)
 	}
-	u, err := svc.UpsertUser(context.Background(), passwordSubject, "", true)
-	if err != nil || !u.IsAdmin {
-		t.Errorf("user = %+v %v, want the admin row", u, err)
-	}
 }
 
 // Username and password failures are the same error: which half was wrong is

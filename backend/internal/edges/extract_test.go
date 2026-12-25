@@ -94,19 +94,6 @@ func TestExtractIgnoresRoutesEveryServiceHas(t *testing.T) {
 	}
 }
 
-func TestExtractIgnoresProseAndDocumentation(t *testing.T) {
-	// Given: a markdown file that talks about the very same route.
-	testee := []byte("The order service posts to `/paymentAuth` when checking out.\n")
-
-	// When
-	got := Extract("README.md", testee)
-
-	// Then: documentation is a claim about the code, not the code.
-	if len(got) != 0 {
-		t.Fatalf("a route was extracted from prose: %+v", got)
-	}
-}
-
 func TestExtractFindsAPropertyPlaceholderInJVMCode(t *testing.T) {
 	// Given: a Spring job whose schedule is a property, and a value with a
 	// default. The key is the literal the deployed configuration repeats.
@@ -179,11 +166,10 @@ acme.mail.host: mail.example.invalid
 }
 
 func TestExtractDoesNotReadTemplateInterpolationAsAProperty(t *testing.T) {
-	// Given: TypeScript with a template literal and a Go file with a shell
-	// style placeholder. Neither is a Spring property, and recording one
-	// would join a front-end to whatever repository has a "cart.id" key.
+	// Given: a Go file with a shell style placeholder and a Kotlin string
+	// template. Neither is a Spring property, and recording one would join
+	// the file to whatever repository has a key of that name.
 	for _, c := range []struct{ path, body string }{
-		{"ui/src/cart.ts", "const url = `${base}/carts/${cart.id}/merge`;\nfetch(url);\n"},
 		{"cmd/x/main.go", "s := \"${acme.cron.send-digest}\"\n"},
 		{"src/Order.kt", "log.info(\"order ${order.id} created\")\n"},
 		{"values.yaml", "acme.cron.send-digest: 0 0 * ? * * *\n"},

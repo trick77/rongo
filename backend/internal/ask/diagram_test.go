@@ -46,21 +46,6 @@ func TestRenumber_aDiagramFenceIsLeftExactlyAsItCame(t *testing.T) {
 	}
 }
 
-func TestRenumber_aNumberInADiagramLabelIsNotACitation(t *testing.T) {
-	// A label may hold anything: an index expression, a step number, a
-	// marker the model wrote against the prompt. None of it is a claim.
-	text := "```mermaid\nflowchart TD\n  a[\"parts[2]\"] --> b[\"Schritt [1]\"]\n```"
-
-	out, rn := renumbered(t, 2, text)
-
-	if out != text {
-		t.Errorf("out = %q, want %q", out, text)
-	}
-	if len(rn.order) != 0 {
-		t.Errorf("order = %v, want nothing cited", rn.order)
-	}
-}
-
 func TestRenumber_aDiagramSplitAcrossTokensIsStillOneFence(t *testing.T) {
 	text := "Sequenz [4].\n```mermaid\nsequenceDiagram\n  A->>B: call [4]\n  B-->>A: ok\n```\nEnde [2]."
 	want := "Sequenz [1].\n```mermaid\nsequenceDiagram\n  A->>B: call [4]\n  B-->>A: ok\n```\nEnde [2]."

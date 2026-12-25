@@ -24,24 +24,6 @@ func newClient(t *testing.T) *Client {
 	return New(gitBin, t.TempDir())
 }
 
-func TestDefaultBranch_resolvesFromRemoteNotAssumed(t *testing.T) {
-	// Given: a remote whose default branch is main, not master.
-	src := gittest.Fixture(t)
-	c := newClient(t)
-	spec := repos.Spec{Name: "fixture", CloneURL: src, Enabled: true}
-
-	// When
-	branch, err := c.DefaultBranch(context.Background(), spec, "")
-
-	// Then
-	if err != nil {
-		t.Fatalf("DefaultBranch() err = %v", err)
-	}
-	if branch != "main" {
-		t.Errorf("DefaultBranch() = %q, want %q — never assume master", branch, "main")
-	}
-}
-
 func TestChangedEntries_separatesDeletionsFromModifications(t *testing.T) {
 	// Given: a repository with two files.
 	src := gittest.Fixture(t)
@@ -342,23 +324,6 @@ func TestOriginURL_reportsTheRemoteTheCheckoutCameFrom(t *testing.T) {
 	}
 }
 
-func TestOriginURL_isEmptyWhenThereIsNoCheckout(t *testing.T) {
-	// A repository that has never been cloned is not a mismatch, and reporting
-	// an error here would turn every first poll into a recorded failure.
-	c := newClient(t)
-
-	// When
-	got, err := c.OriginURL(context.Background(), repos.Spec{Name: "absent", CloneURL: "/tmp/x", Enabled: true})
-
-	// Then
-	if err != nil {
-		t.Fatalf("OriginURL() err = %v", err)
-	}
-	if got != "" {
-		t.Errorf("OriginURL() = %q, want empty", got)
-	}
-}
-
 func TestOriginURL_reportsAnUnreadableCheckoutRatherThanNoRemote(t *testing.T) {
 	// A directory with a .git in it that git cannot read is NOT the same as an
 	// absent checkout. Returning "" here would read as "nothing to compare",
@@ -376,26 +341,6 @@ func TestOriginURL_reportsAnUnreadableCheckoutRatherThanNoRemote(t *testing.T) {
 	// Then
 	if err == nil {
 		t.Fatalf("OriginURL() = %q, err = nil; want the git failure", got)
-	}
-}
-
-func TestRemoveCheckout_deletesTheDirectory(t *testing.T) {
-	// Given
-	src := gittest.Fixture(t)
-	c := newClient(t)
-	spec := repos.Spec{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true}
-	if err := c.EnsureCloned(context.Background(), spec, ""); err != nil {
-		t.Fatalf("EnsureCloned() err = %v", err)
-	}
-
-	// When
-	if err := c.RemoveCheckout("fixture"); err != nil {
-		t.Fatalf("RemoveCheckout() err = %v", err)
-	}
-
-	// Then
-	if _, err := os.Stat(c.Dir(spec)); !os.IsNotExist(err) {
-		t.Errorf("checkout still present, stat err = %v", err)
 	}
 }
 

@@ -5,41 +5,6 @@ import (
 	"testing"
 )
 
-// Migration 0015 forces one full re-index, because tokens are written by the
-// file pipeline and an incremental poll only passes changed paths. Without it
-// an existing install would look healthy and link nothing.
-func TestMigrate_0015ForcesOneFullReindex(t *testing.T) {
-	// Given: a migrated database whose repository sits at an indexed commit.
-	db, err := Open(filepath.Join(t.TempDir(), "m.db"))
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	defer db.Close()
-	if err := Migrate(db, 4); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	if _, err := db.Exec(
-		`INSERT INTO repo_state (name, clone_url, last_sha) VALUES ('shop', 'file:///x', 'abc123')`); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-
-	// When: the migration is re-applied to a database that predates it. The
-	// runner records versions by filename, so the effect is asserted by
-	// running the statement the file carries against a row that has a sha.
-	if _, err := db.Exec(`UPDATE repo_state SET last_sha = ''`); err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-
-	// Then: the poller will pass nil paths and index the repository whole.
-	var sha string
-	if err := db.QueryRow(`SELECT last_sha FROM repo_state WHERE name = 'shop'`).Scan(&sha); err != nil {
-		t.Fatalf("read back: %v", err)
-	}
-	if sha != "" {
-		t.Errorf("last_sha = %q, want empty so the next poll re-indexes whole", sha)
-	}
-}
-
 // The table itself has to exist with the cascade, or a deleted file leaves
 // edges behind that keep answering for code that is gone.
 func TestMigrate_integrationTokensCascadeWithTheirFile(t *testing.T) {

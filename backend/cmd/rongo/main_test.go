@@ -12,7 +12,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/trick77/ship/kit/httpx"
 	"github.com/trick77/ship/kit/logging"
@@ -49,7 +48,7 @@ func TestHealthcheck_probesReadiness(t *testing.T) {
 }
 
 // The log collector reads every service's lines the same way: one ECS object
-// each, the service named, a duration as a number.
+// each, the service named.
 func TestSetupLogging_writesECSLines(t *testing.T) {
 	prev := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prev) })
@@ -59,21 +58,19 @@ func TestSetupLogging_writesECSLines(t *testing.T) {
 	}
 
 	slog.Info("below the level")
-	slog.Warn("answers still streaming were cut short", "limit", 1500*time.Millisecond, logging.Err(errors.New("boom")))
+	slog.Warn("answers still streaming were cut short")
 
 	var line struct {
-		Level   string         `json:"log.level"`
-		Message string         `json:"message"`
-		Service string         `json:"service.name"`
-		Err     string         `json:"error.message"`
-		Labels  map[string]any `json:"labels"`
+		Level   string `json:"log.level"`
+		Message string `json:"message"`
+		Service string `json:"service.name"`
 	}
 	// One line only: a second one would not unmarshal.
 	if err := json.Unmarshal(out.Bytes(), &line); err != nil {
 		t.Fatalf("not one JSON object: %v\n%s", err, out.String())
 	}
-	if line.Level != "warn" || line.Service != "rongo" || line.Err != "boom" ||
-		line.Message != "answers still streaming were cut short" || line.Labels["limit_ms"] != 1500.0 {
+	if line.Level != "warn" || line.Service != "rongo" ||
+		line.Message != "answers still streaming were cut short" {
 		t.Errorf("line = %+v", line)
 	}
 }

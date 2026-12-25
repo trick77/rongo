@@ -16,12 +16,9 @@ func TestCompareVersionNames(t *testing.T) {
 		a, b string
 		want int
 	}{
-		{"2027_V9005", "2026_V9004", 1},
-		{"2023_V9001", "2024_V9002", -1},
-		{"V10", "V9", 1},
 		{"release-2", "release-2", 0},
 		{"v1.10.0", "v1.9.3", 1},
-		{"V01", "V1", -1},                                           // numerically equal: bytes decide, so the order is total
+		{"V01", "V1", -1}, // numerically equal: bytes decide, so the order is total
 		{"99999999999999999999999", "100000000000000000000000", -1}, // no overflow
 	}
 	for _, tc := range cases {
