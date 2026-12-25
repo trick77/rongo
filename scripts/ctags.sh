@@ -9,7 +9,10 @@ universal() { ctags --version 2>/dev/null | grep -q 'Universal Ctags'; }
 
 universal && exit 0
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  sudo apt-get update -qq
+  # The runner image lists third-party repositories too, and one of them down
+  # (packages.microsoft.com, 403) fails the update though Ubuntu's own lists
+  # are fresh. The install decides.
+  sudo apt-get update -qq || true
   sudo apt-get install -y -qq --no-install-recommends universal-ctags
   universal && exit 0
 fi
