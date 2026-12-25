@@ -81,10 +81,31 @@ func addChunk(t *testing.T, db *sql.DB, repo, path, symbol, raw string, vec []fl
 	return id
 }
 
+// querier is a database or one transaction of it.
+type querier interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// inOneTx runs seed inside a single transaction: a corpus of thousands of
+// chunks otherwise pays four commits for each.
+func inOneTx(t *testing.T, db *sql.DB, seed func(tx *sql.Tx)) {
+	t.Helper()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	seed(tx)
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+}
+
 // addChunkAt is addChunk with the ordinal and the line range spelled out, for
 // the cases where the address itself is what is under test: two files at one
 // line, or two chunks of one file starting on the same line.
-func addChunkAt(t *testing.T, db *sql.DB, repo, path string, ordinal, start, end int, symbol, raw string, vec []float32) int64 {
+func addChunkAt(t *testing.T, db querier, repo, path string, ordinal, start, end int, symbol, raw string, vec []float32) int64 {
 	t.Helper()
 	var fileID int64
 	err := db.QueryRow(`SELECT id FROM files WHERE repo = ? AND path = ?`, repo, path).Scan(&fileID)

@@ -1,6 +1,7 @@
 package retrieve
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -224,10 +225,13 @@ func TestSearch_aWideTermDoesNotEvictANarrowOnesHits(t *testing.T) {
 	// mapping the rung exists to recover — were cut before fusion saw them.
 	db := storetest.Open(t, dim)
 	addRepo(t, db, "policenantrag", "master")
-	for i := range 200 {
-		addChunkAt(t, db, "policenantrag", fmt.Sprintf("lib/persistence/F%04d.java", i), 0, 1, 2,
-			"sym", "package ch.example.policenantrag; // persistence entity filler", farVec)
-	}
+	inOneTx(t, db, func(tx *sql.Tx) {
+		for i := range 200 {
+			addChunkAt(t, tx, "policenantrag", fmt.Sprintf("lib/persistence/F%04d.java", i), 0, 1, 2,
+				"sym", "package ch.example.policenantrag; // persistence entity filler", farVec)
+		}
+	})
+
 	// The mapping, on a path that sorts LAST so nothing but the term's own
 	// narrowness can carry it.
 	addChunkAt(t, db, "policenantrag", "zzz/Converter.java", 0, 1, 2, "sym", converterCodeOnly, farVec)
@@ -271,24 +275,27 @@ func TestSearchSubstringIn_weighsTheHubShareAgainstTheScopedCorpus(t *testing.T)
 	db := storetest.Open(t, dim)
 	addRepo(t, db, "kept", "master")
 	addRepo(t, db, "big", "master")
-	for i := range substringHubFloor + 10 {
-		body := "package main // filler"
-		if i%2 == 0 {
-			body = "package main // licenceheader boilerplate"
+	inOneTx(t, db, func(tx *sql.Tx) {
+		for i := range substringHubFloor + 10 {
+			body := "package main // filler"
+			if i%20 == 0 {
+				body = "package main // licenceheader boilerplate"
+			}
+			addChunkAt(t, tx, "kept", fmt.Sprintf("k%04d.go", i), 0, 1, 2, "sym", body, farVec)
 		}
-		addChunkAt(t, db, "kept", fmt.Sprintf("k%04d.go", i), 0, 1, 2, "sym", body, farVec)
-	}
-	// A large repository OUT of scope, holding none of the term.
-	for i := range 5000 {
-		addChunkAt(t, db, "big", fmt.Sprintf("b%04d.go", i), 0, 1, 2, "sym", "unrelated", farVec)
-	}
+		// A repository OUT of scope, holding none of the term and large enough
+		// that the term is under the hub share of both together.
+		for i := range 1000 {
+			addChunkAt(t, tx, "big", fmt.Sprintf("b%04d.go", i), 0, 1, 2, "sym", "unrelated", farVec)
+		}
+	})
 
 	hits, err := NewStore(db).SearchSubstringIn(t.Context(), "licenceheader", 40, []string{"kept"}, nil)
 	if err != nil {
 		t.Fatalf("SearchSubstringIn: %v", err)
 	}
 	if len(hits) != 0 {
-		t.Errorf("a term in half the SCOPED corpus returned %d hits; the denominator is not being filtered", len(hits))
+		t.Errorf("a term in a twentieth of the SCOPED corpus returned %d hits; the denominator is not being filtered", len(hits))
 	}
 }
 
