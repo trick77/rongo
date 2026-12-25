@@ -5,6 +5,9 @@ import (
 	"io/fs"
 	"path/filepath"
 	"testing"
+
+	// Its init: this package cannot use storetest, which brings it elsewhere.
+	_ "github.com/trick77/rongo/internal/store/storetest/wasmcache"
 )
 
 // openTemp gives each test its own database file.
