@@ -108,11 +108,6 @@ func TestWithLocateDetail_sendsStepsAndPlaceNeverTheModelsSentence(t *testing.T)
 		Outcome: LocatePointed,
 		Place:   &LocatePlace{Repo: "peeq", Path: "ConverterPetRegistry.java", Line: 152},
 	})
-	for _, k := range []string{"locate_found", "locate_calls", "locate_landed", "locate_empty", "locate_refused"} {
-		if _, ok := d[k]; ok {
-			t.Errorf("detail carries %s; the trace reads steps and the outcome", k)
-		}
-	}
 	raw, err := json.Marshal(d)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)

@@ -17,11 +17,26 @@ var testHash = func() string {
 	return string(h)
 }()
 
-func TestLoad_passwordModeRequiresUserAndHash(t *testing.T) {
-	setEnv(t, map[string]string{"BACKEND_AUTH_MODE": "password", "BACKEND_ADMIN_USER": "admin"})
+func TestLoad_passwordModeRequiresItsWholeBlock(t *testing.T) {
+	block := map[string]string{
+		"BACKEND_SESSION_SECRET":      testSecret,
+		"BACKEND_ADMIN_USER":          "admin",
+		"BACKEND_ADMIN_PASSWORD_HASH": testHash,
+	}
+	for missing := range block {
+		t.Run(missing, func(t *testing.T) {
+			env := map[string]string{"BACKEND_AUTH_MODE": "password"}
+			for k, v := range block {
+				if k != missing {
+					env[k] = v
+				}
+			}
+			setEnv(t, env)
 
-	if _, err := Load(); err == nil {
-		t.Fatal("Load() err = nil, want an error about the password block")
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), missing) {
+				t.Fatalf("Load() err = %v, want it to name %s", err, missing)
+			}
+		})
 	}
 }
 

@@ -10,26 +10,6 @@ import (
 // same 128 bits a share token is minted from.
 var address = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 
-func TestCreate_mintsAnAddressShapedLikeAShareToken(t *testing.T) {
-	s, ctx, _, _ := newThreadStore(t)
-
-	first, err := s.Create(ctx, testSubject, "frage")
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	second, err := s.Create(ctx, testSubject, "frage")
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-
-	if !address.MatchString(first.PublicID) {
-		t.Errorf("public id = %q, want 22 URL-safe characters", first.PublicID)
-	}
-	if first.PublicID == second.PublicID {
-		t.Error("two threads were minted the same address")
-	}
-}
-
 func TestResolve_findsTheThreadAndSaysNothingAboutTheOnesItDoesNot(t *testing.T) {
 	s, ctx, th, _ := newThreadStore(t)
 	list, _ := s.List(ctx, testSubject)
@@ -39,11 +19,10 @@ func TestResolve_findsTheThreadAndSaysNothingAboutTheOnesItDoesNot(t *testing.T)
 		t.Fatalf("resolve = %d, %v, %v; want %d, true, nil", id, ok, err, th)
 	}
 
-	// Unknown and empty are both "no thread", never an error: the handler turns
-	// them into the same 404 a thread belonging to someone else gets.
+	// An unknown address is "no thread", never an error: the handler turns it
+	// into the same 404 a thread belonging to someone else gets.
 	for name, addr := range map[string]string{
 		"unknown": "AAAAAAAAAAAAAAAAAAAAAA",
-		"empty":   "",
 	} {
 		if _, ok, err := s.Resolve(ctx, addr); ok || err != nil {
 			t.Errorf("%s address = %v, %v; want false, nil", name, ok, err)

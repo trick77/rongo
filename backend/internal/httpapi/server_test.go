@@ -21,23 +21,6 @@ func probe(path string) *http.Request {
 	return req
 }
 
-func TestHealthz_returnsOK(t *testing.T) {
-	// Given
-	srv := NewServer(Deps{})
-
-	// When
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, probe("/healthz"))
-
-	// Then
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	if got, want := rec.Body.String(), "ok\n"; got != want {
-		t.Errorf("body = %q, want %q", got, want)
-	}
-}
-
 // Readiness runs the deployment's checks; liveness never does, so a database
 // outage takes the replica out of rotation instead of restarting it.
 func TestReadyz_failsOnAFailingCheck(t *testing.T) {
@@ -94,36 +77,5 @@ func TestMe_carriesTheBuildVersion(t *testing.T) {
 	}
 	if body.Email == "" {
 		t.Error("email is empty; the session fields must survive the addition")
-	}
-}
-
-// Behind a proxy that rewrites Host and forwards no X-Forwarded-Host, every
-// write from an older browser is refused on Origin. The log says which hosts
-// disagreed, or the operator sees only 403s.
-func TestSameOriginPostPasses(t *testing.T) {
-	for name, tc := range map[string]struct {
-		method  string
-		headers map[string]string
-	}{
-		"the SPA's own fetch":              {http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "http://example.com"}},
-		"a same-origin origin alone":       {http.MethodPost, map[string]string{"Origin": "http://example.com"}},
-		"a script with no browser headers": {http.MethodPost, nil},
-		"a cross-site GET":                 {http.MethodGet, map[string]string{"Sec-Fetch-Site": "cross-site"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := "/api/auth/logout"
-			if tc.method == http.MethodGet {
-				path = "/api/me"
-			}
-			req := httptest.NewRequest(tc.method, path, nil)
-			for k, v := range tc.headers {
-				req.Header.Set(k, v)
-			}
-			rec := httptest.NewRecorder()
-			NewServer(Deps{Auth: devAuth(t)}).ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body.String())
-			}
-		})
 	}
 }

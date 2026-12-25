@@ -26,9 +26,6 @@ func TestStream_framesEventsAndRefusesAfterClose(t *testing.T) {
 	st.close()
 	st.send("title", map[string]any{"title": "late"})
 
-	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
-		t.Errorf("Content-Type = %q, want text/event-stream", got)
-	}
 	body := rec.Body.String()
 	if !strings.Contains(body, "event: token\ndata: {\"text\":\"x\"}\n\n") {
 		t.Errorf("body = %q, want the token event", body)

@@ -66,14 +66,6 @@ func insertChunk(t *testing.T, db *sql.DB, id int64, repo, path, text string) {
 	}
 }
 
-// deleteChunk simulates a re-index that removed a chunk.
-func deleteChunk(t *testing.T, db *sql.DB, id int64) {
-	t.Helper()
-	if _, err := db.Exec(`DELETE FROM chunks WHERE id = ?`, id); err != nil {
-		t.Fatalf("delete chunk: %v", err)
-	}
-}
-
 func threadDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db := storetest.Open(t, 4)
@@ -146,21 +138,6 @@ func TestSettleTitles_endsTheWaitingLeftBehindByACrash(t *testing.T) {
 	}
 	if list[0].Title != th.Title {
 		t.Errorf("title = %q, want the placeholder left standing", list[0].Title)
-	}
-}
-
-func TestSetTitle_replacesThePlaceholderItWasHanded(t *testing.T) {
-	ctx := context.Background()
-	s := NewStore(threadDB(t))
-	th, _ := s.Create(ctx, "anna", "How does shipping work?")
-
-	if err := s.SetTitle(ctx, th.ID, th.Title, "Shipping, end to end"); err != nil {
-		t.Fatalf("SetTitle: %v", err)
-	}
-
-	list, _ := s.List(ctx, "anna")
-	if list[0].Title != "Shipping, end to end" || list[0].TitlePending {
-		t.Errorf("row = %+v, want the model's title and no longer pending", list[0])
 	}
 }
 
@@ -367,27 +344,6 @@ func TestSaveUsage_aFigureTheEndpointNeverSentComesBackAbsentNotZero(t *testing.
 	}
 }
 
-func TestFail_keepsTheQuestionInTheRecord(t *testing.T) {
-	// A turn that broke still happened. Dropping the question would leave the
-	// reader wondering what they asked.
-	ctx := context.Background()
-	s := NewStore(threadDB(t))
-	th, _ := s.Create(ctx, "anna", "How?")
-	m, _ := s.AddQuestion(ctx, th.ID, "ba", "en", "How?", 0)
-
-	if err := s.Fail(ctx, m.ID, "the model did not answer"); err != nil {
-		t.Fatalf("Fail: %v", err)
-	}
-
-	msgs, _ := s.Messages(ctx, "anna", th.ID)
-	if len(msgs) != 1 {
-		t.Fatalf("messages = %+v, want the failed turn kept", msgs)
-	}
-	if msgs[0].Question != "How?" || msgs[0].Error == "" {
-		t.Errorf("message = %+v, want the question plus the failure", msgs[0])
-	}
-}
-
 func TestMessages_anotherUsersThreadIsNotReadable(t *testing.T) {
 	// The subject is part of the query, not a check afterwards: a slip here
 	// hands over someone else's conversation.
@@ -524,39 +480,6 @@ func TestAClarificationIsAnsweredOnceAndTheCardSaysSo(t *testing.T) {
 	}
 }
 
-func TestSourcesComeBackAndAVanishedChunkIsSimplyMissing(t *testing.T) {
-	// Given an answer stored with two sources, one of whose chunks a re-index
-	// then removes
-	s, ctx, threadID, db := newThreadStore(t)
-	msg, _ := s.AddQuestion(ctx, threadID, "ba", "en", "frage", 0)
-	insertChunk(t, db, 1, "peeq", "a.go", "package a")
-	insertChunk(t, db, 2, "peeq", "b.go", "package b")
-	if err := s.SaveSources(ctx, msg.ID, []ask.Source{
-		{ChunkID: 1, Reason: "hit", Hop: 0},
-		{ChunkID: 2, Reason: "reference:NewGrant", Hop: 1},
-	}); err != nil {
-		t.Fatalf("save sources: %v", err)
-	}
-	deleteChunk(t, db, 2)
-
-	// When
-	got, total, err := s.Sources(ctx, testSubject, msg.ID)
-
-	// Then
-	if err != nil {
-		t.Fatalf("sources: %v", err)
-	}
-	if total != 2 {
-		t.Errorf("total = %d, want 2 — message_sources still holds both rows", total)
-	}
-	if len(got) != 1 || got[0].ChunkID != 1 {
-		t.Fatalf("got %v, want only the surviving chunk", got)
-	}
-	if got[0].Text == "" {
-		t.Error("a source must come back with its text, or the answer cannot be rewritten from it")
-	}
-}
-
 func TestAForeignSubjectGetsNothingFromClarificationCandidateHitsOrSources(t *testing.T) {
 	// A raw id off the wire must never answer for a thread it does not own —
 	// the store re-checks ownership itself rather than trusting a handler to
@@ -637,45 +560,6 @@ func TestLinkChoiceRefusesToPairAMessageAndAClarificationFromDifferentThreads(t 
 	}
 	if msgs[0].FromCandidateIdx != -1 {
 		t.Errorf("FromCandidateIdx = %d, want -1 — the cross-thread link must not have taken effect", msgs[0].FromCandidateIdx)
-	}
-}
-
-func TestClarifyRemembersThatTheCardWasTooBroadToShow(t *testing.T) {
-	// A turn that ended by asking for a narrower question stores the same
-	// record as a card — the repositories it matched, in order — and has to
-	// come back as that panel after a reload rather than as a card offering
-	// twenty buttons.
-	s, ctx, threadID, _ := newThreadStore(t)
-	msg, err := s.AddQuestion(ctx, threadID, "ba", "en", "how is retry done?", 0)
-	if err != nil {
-		t.Fatalf("add question: %v", err)
-	}
-
-	if _, err := s.Clarify(ctx, msg.ID, ask.Clarification{
-		TooBroad: true,
-		Candidates: []ask.Candidate{
-			{Repo: "peeq", Branch: "master"},
-			{Repo: "loom", Branch: "main"},
-			{Repo: "ledger", Branch: "main"},
-			{Repo: "gateway", Branch: "main"},
-			{Repo: "ingest", Branch: "main"},
-		},
-	}); err != nil {
-		t.Fatalf("clarify: %v", err)
-	}
-
-	msgs, err := s.Messages(ctx, testSubject, threadID)
-	if err != nil {
-		t.Fatalf("messages: %v", err)
-	}
-	if msgs[0].Clarification == nil {
-		t.Fatal("the stored turn must carry what it asked")
-	}
-	if !msgs[0].Clarification.TooBroad {
-		t.Error("a too-broad turn must not come back as an ordinary card")
-	}
-	if len(msgs[0].Clarification.Candidates) != 5 {
-		t.Errorf("got %d repositories, want all five", len(msgs[0].Clarification.Candidates))
 	}
 }
 

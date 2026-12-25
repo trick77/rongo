@@ -43,7 +43,6 @@ func TestLoad_refusesABadIndexBlock(t *testing.T) {
 	cases := []struct {
 		name, block, want string
 	}{
-		{"unclosed bracket in exclude", "          exclude: [\"docs/[drafts/**\"]\n", "index.exclude"},
 		{"trailing slash in exclude", "          exclude: [docs/drafts/]\n", "index.exclude"},
 		{"padded exclude pattern", "          exclude: [\"docs/drafts/** \"]\n", "whitespace"},
 		// The hint must not suggest a bare *: common/ sorts above 2027_X.

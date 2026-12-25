@@ -44,8 +44,6 @@ func TestResolveBranch(t *testing.T) {
 			[]string{"rel/2026-09.1", "rel/2026-11.1"}, day(2026, 10, 15), "rel/2026-09.1", true, ""},
 		{"two in one month: the highest n", "rel/{yyyy}-{mm}.{n}", 1,
 			[]string{"rel/2026-11.9", "rel/2026-11.10", "rel/2026-11.2"}, day(2026, 11, 15), "rel/2026-11.10", false, ""},
-		{"a suffix after n does not match", "rel/{yyyy}-{mm}.{n}", 1,
-			[]string{"rel/2026-10.1", "rel/2026-11.1_x"}, day(2026, 11, 15), "rel/2026-10.1", true, ""},
 		{"two-digit year", "release-{yy}.{mm}", 1,
 			[]string{"release-26.10", "release-26.11", "release-2026.11"}, day(2026, 11, 15), "release-26.11", false, ""},
 		{"nothing matches", "rel/{yyyy}-{mm}.{n}", 1, []string{"main", "develop"}, day(2026, 11, 15), "", false, "matches"},

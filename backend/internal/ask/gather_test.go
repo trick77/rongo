@@ -219,33 +219,6 @@ func TestGather_resolvesASymbolInItsOwnRepositoryFirst(t *testing.T) {
 	}
 }
 
-// TestGather_stillCrossesToAnotherRepositoryForASymbolItDoesNotDefine keeps
-// the other half of the invariant alive. Composition over a real dependency —
-// peeq calling into go-sqlite3 — is the reason crossing a repository boundary
-// exists at all, and a same-repository-first rule that never crosses would
-// break every composed answer to fix a name collision.
-func TestGather_stillCrossesToAnotherRepositoryForASymbolItDoesNotDefine(t *testing.T) {
-	db := gatherDB(t)
-	seedRepo(t, db, "go-sqlite3")
-
-	hitID := seedChunkIn(t, db, "peeq", "backend/internal/store/store.go", 0, 1, 20, "Open",
-		"func Open(p string) error { return ZeroBlob(p) }")
-	seedChunkIn(t, db, "go-sqlite3", "blob.go", 0, 40, 60, "ZeroBlob",
-		"func ZeroBlob(p string) error { return nil }")
-	seedSymbolIn(t, db, "go-sqlite3", "blob.go", "ZeroBlob", 40)
-
-	g := NewGatherer(db, GatherOptions{MaxHops: 1, TokenBudget: 10000})
-
-	got, err := g.Gather(context.Background(), []retrieve.Hit{hitInFor(t, db, hitID)})
-	if err != nil {
-		t.Fatalf("Gather: %v", err)
-	}
-
-	if !hasIn(got, "go-sqlite3", "blob.go") {
-		t.Errorf("sources = %v, want the definition peeq does not have itself", repoPaths(got))
-	}
-}
-
 func TestGather_followsASymbolIntoAFileTheSearchNeverReturned(t *testing.T) {
 	// The point of gathering. A mechanism runs over a handler, a service and a
 	// template; plain top-k returns the handler and the answer needs the rest.

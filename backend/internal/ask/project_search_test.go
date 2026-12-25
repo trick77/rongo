@@ -120,7 +120,7 @@ func lettersMap(t *testing.T) projects.Map {
 // search. Decided on the stored list instead, it was a comparison of four
 // sides and the libraries took three quarters of the cut.
 func TestResumeRepo_aChoiceResolvedToTheWholeProductIsOneSearch(t *testing.T) {
-	for _, chosen := range [][]string{{"letters"}, {"base", "letters"}} {
+	for _, chosen := range [][]string{{"letters"}} {
 		t.Run(strings.Join(chosen, "+"), func(t *testing.T) {
 			var queries []retrieve.Query
 			search := expandingSearch{

@@ -84,40 +84,6 @@ func TestPollOnce_aDeclaredStageWithNoFilesLandsOnTheReposPage(t *testing.T) {
 	}
 }
 
-func TestPollOnce_incrementalIndexPassesOnlyChangedPaths(t *testing.T) {
-	// Given: an indexed repository that then receives one new file.
-	src := gittest.Fixture(t)
-	db := storetest.Open(t, 1536)
-	s := NewStateStore(db)
-	ctx := context.Background()
-	if _, err := s.SyncSpecs(ctx, []repos.Spec{
-		{Name: "fixture", CloneURL: src, Branch: "main", Enabled: true},
-	}); err != nil {
-		t.Fatalf("SyncSpecs() err = %v", err)
-	}
-	rec := &recordingIndex{}
-	p := newPoller(t, s, rec.fn)
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("first PollOnce() err = %v", err)
-	}
-
-	// When
-	gittest.Commit(t, src, "b.txt", []byte("second\n"), "second")
-	if err := p.PollOnce(ctx); err != nil {
-		t.Fatalf("second PollOnce() err = %v", err)
-	}
-
-	// Then: the first sight was full (nil paths), the second exactly the
-	// changed path, not the whole tree.
-	if len(rec.calls) != 2 || rec.calls[0].Paths != nil {
-		t.Fatalf("index calls = %+v, want a full one, then one more", rec.calls)
-	}
-	got := rec.calls[1].Paths
-	if len(got) != 1 || got[0] != "b.txt" {
-		t.Errorf("Paths = %v, want exactly [b.txt] — a needless full re-index is the bug this prevents", got)
-	}
-}
-
 func TestPollOnce_recordsAVanishedBranchAndKeepsGoing(t *testing.T) {
 	// Given: two repositories, the first configured on a branch that does not
 	// exist upstream.

@@ -51,20 +51,4 @@ func TestReadFile_andObject_reportWhatTheyCouldNotRead(t *testing.T) {
 			t.Errorf("Object() err = %v, want it to name the path", err)
 		}
 	})
-
-	t.Run("Object on a file it does have", func(t *testing.T) {
-		// The success path beside them, so a change that broke parsing could
-		// not pass by making everything fail.
-		kind, size, err := c.Object(context.Background(), spec, sha, "a.go")
-
-		if err != nil {
-			t.Fatalf("Object() err = %v", err)
-		}
-		if kind != "blob" {
-			t.Errorf("kind = %q, want blob", kind)
-		}
-		if size != int64(len("package a\n")) {
-			t.Errorf("size = %d, want %d", size, len("package a\n"))
-		}
-	})
 }

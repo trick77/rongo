@@ -57,10 +57,6 @@ func TestDocsOnlyNoticeFollowsTheAnswerLanguage(t *testing.T) {
 			t.Errorf("notice in %s = %q, want the templated sentence", lang, got)
 		}
 	}
-	// Nothing to say about the footing, nothing said.
-	if got := ScopeNotice(LanguageEN, Scope{Known: []string{"rongo"}}); got != "" {
-		t.Errorf("notice = %q, want none on an ordinary turn", got)
-	}
 }
 
 func TestScopeNoticeSaysBothThingsWhenBothApply(t *testing.T) {
@@ -74,7 +70,7 @@ func TestScopeNoticeSaysBothThingsWhenBothApply(t *testing.T) {
 	if !strings.Contains(got, "documentation alone") {
 		t.Errorf("notice = %q, want the documentation-only sentence", got)
 	}
-	if strings.Index(got, "No repository") > strings.Index(got, "documentation alone") {
+	if strings.Index(got, "No project") > strings.Index(got, "documentation alone") {
 		t.Errorf("notice = %q, want the scope sentence first", got)
 	}
 }

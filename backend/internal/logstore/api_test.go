@@ -161,3 +161,24 @@ func TestServeHTTP_beforeAttachIsAnEmptyPage(t *testing.T) {
 		t.Errorf("%d %s", code, body)
 	}
 }
+
+// threadSeeded is an attached store over records whose thread attrs are the
+// given values in order, ids 1..n; "" leaves the attr out.
+func threadSeeded(t *testing.T, threads ...string) *Store {
+	t.Helper()
+	db := storetest.Open(t, 4)
+	for i, th := range threads {
+		attrs := `{"repo":"r"}`
+		if th != "" {
+			attrs = fmt.Sprintf(`{"repo":"r","thread":%q}`, th)
+		}
+		if _, err := db.Exec(`INSERT INTO log_records (at, level, msg, attrs) VALUES (?, 'INFO', ?, ?)`,
+			format(fixed.Add(time.Duration(i)*time.Second)), fmt.Sprintf("m%d", i+1), attrs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := newStore(Options{})
+	s.Attach(context.Background(), db)
+	t.Cleanup(s.Close)
+	return s
+}

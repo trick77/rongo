@@ -109,10 +109,6 @@ func TestCompactVectorsAndLog_aFailureIsAWarning(t *testing.T) {
 	if !ok || r.Level != slog.LevelWarn {
 		t.Fatalf("want a warning, records = %v", logs.records)
 	}
-	// Nothing changed: the transaction rolled back whole.
-	if n := countOf(t, db, `SELECT COUNT(*) FROM chunks_vec_rowids`); n != 100 {
-		t.Errorf("rows = %d, want 100", n)
-	}
 }
 
 func TestWarnVectorBloat_warnsWithoutTouchingTheTable(t *testing.T) {

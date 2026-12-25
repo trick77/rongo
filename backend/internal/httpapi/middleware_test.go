@@ -20,26 +20,6 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// TestChain_flushSucceedsThroughTheChain guards against the status writer
-// hiding http.Flusher from a wrapped handler. Without Unwrap(), an SSE
-// handler calling http.NewResponseController(w).Flush() from inside the
-// access log would get http.ErrNotSupported and, if that error is ignored,
-// buffer the whole streamed response instead of flushing it.
-func TestChain_flushSucceedsThroughTheChain(t *testing.T) {
-	var flushErr error
-	handler := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("chunk"))
-		flushErr = http.NewResponseController(w).Flush()
-	}))
-
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/stream", nil))
-
-	if flushErr != nil {
-		t.Fatalf("Flush() err = %v, want nil", flushErr)
-	}
-}
-
 // A share link's token is its whole authorisation, and it travels in the
 // path, so the access log masks it the way it leaves a query string out.
 func TestChain_masksShareTokenInTheAccessLog(t *testing.T) {

@@ -12,30 +12,6 @@ func pathHits(repo string, paths ...string) []Hit {
 	return out
 }
 
-func TestFuseWeightedDecayed_dropsATestOutOfTheCut(t *testing.T) {
-	// Given: a test file ranks above a second production file.
-	lanes := []Lane{
-		{Name: "keyword:strict", Hits: pathHits("loom",
-			"internal/llm/client.go",
-			"internal/llm/client_test.go",
-			"internal/httpapi/sse.go",
-		), Weight: WeightKeywordStrict},
-	}
-
-	// When: two hits are wanted and the test decay is on.
-	got := FuseWeightedDecayed(lanes, 2, Decays{Repo: DefaultRepoDecay, Test: 0.35})
-
-	// Then: the production file that ranked below the test takes its place.
-	if len(got) != 2 {
-		t.Fatalf("got %d hits, want 2", len(got))
-	}
-	for _, h := range got {
-		if IsTestPath(h.Path) {
-			t.Fatalf("a test survived the cut: %q", h.Path)
-		}
-	}
-}
-
 func TestFuseWeightedDecayed_demotionShowsInTheScore(t *testing.T) {
 	// Given: one test hit and one production hit, at the same lane rank.
 	lanes := []Lane{

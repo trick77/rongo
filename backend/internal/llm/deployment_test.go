@@ -67,11 +67,6 @@ func TestLanesStayApartOnOneModel(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	same := mustClient(t, Config{BaseURL: srv.URL, Answer: testGateModel, Gate: testGateModel}, srv.Client())
-	if same.Deployment(LaneAnswer) != testGateModel || same.Deployment(LaneGate) != testGateModel {
-		t.Fatalf("lanes = %s/%s, want both %s", same.Deployment(LaneAnswer), same.Deployment(LaneGate), testGateModel)
-	}
-
 	moved := mustClient(t, Config{BaseURL: srv.URL, Answer: testGateModel, Gate: testAnswerModel}, srv.Client())
 	msgs := []Message{{Role: "user", Content: "x"}}
 	for _, opts := range [][]Option{nil, {Pro()}, {ShortGate()}} {

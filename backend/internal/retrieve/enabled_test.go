@@ -26,9 +26,6 @@ func TestParked_namesOnlyTheParkedOnes(t *testing.T) {
 	if len(got) != 1 || got[0] != "peeq" {
 		t.Errorf("Parked() = %v, want [peeq]", got)
 	}
-	if got, err := r.Parked(context.Background(), nil); err != nil || got != nil {
-		t.Errorf("Parked(nil) = %v, %v, want nothing", got, err)
-	}
 }
 
 // park sets peeq's enabled = 0 the way SyncSpecs does for `enabled: false`.

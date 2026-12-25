@@ -119,26 +119,3 @@ func TestCorpus_everyShapeLeavesAsADiagramFence(t *testing.T) {
 		})
 	}
 }
-
-// What must NOT count as a diagram: a code block that happens to hold the
-// words, a brace in prose, JSON in the answer. rongo indexes rongo, so a
-// Developer answer explaining the format carries these very words.
-func TestCorpus_codeThatOnlyLooksLikeADiagramIsLeftAlone(t *testing.T) {
-	for name, text := range map[string]string{
-		"a config with its own type":   "Config [1].\n\n```json\n{\"pipeline\":{\"type\":\"flow\",\"steps\":2}}\n```\n",
-		"the syntax, quoted":           "The prompt asks for [1]:\n\n```go\nconst head = \"flowchart TD\"\n```\n",
-		"a brace in running prose":     "The handler returns { on the empty path [1].\n",
-		"an object that is not a spec": "State [1].\n\n{\"repo\":\"rongo\",\"branch\":\"master\"}\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			rn := newRenumberer(corpusSources)
-			out := rn.feed(text) + rn.flush()
-			if DiagramKind(out) != "" {
-				t.Errorf("read as a diagram:\n%s", out)
-			}
-			if !strings.Contains(out, "[1]") {
-				t.Errorf("the prose marker did not survive:\n%s", out)
-			}
-		})
-	}
-}

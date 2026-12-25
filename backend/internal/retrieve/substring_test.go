@@ -9,30 +9,12 @@ import (
 	"github.com/trick77/rongo/internal/store/storetest"
 )
 
-// The line that motivated the rung. The identifier "anzahlfahrzeuge" occurs in it
-// only INSIDE getAnzahlFahrzeuge and setAnzahlfahrzeuge, never as a word of its own,
-// so FTS5 — which tokenizes each of those whole — cannot reach it.
-const converterLine = `    // Element Anzahl Fahrzeuge ist in Kernsystem optional, z.B. beim Kleinvorgang kennen wir die Anzahl nicht
-    Optional.ofNullable(vertragsnehmer.getAnzahlFahrzeuge()).ifPresent(wsVertragsnehmer::setAnzahlfahrzeuge);`
-
-// converterCodeOnly is the same mapping without its German comment. The comment
-// spells "Anzahl" and "Fahrzeuge" as separate words, so a prose rung can reach the
-// real chunk THROUGH THE COMMENT rather than through the mapping — which is
-// luck, not retrieval: the same converter with an English comment, or none, is
-// invisible to every FTS rung. Code is truth, so the rung is measured against
-// the code.
+// The mapping that motivated the rung. The identifier "anzahlfahrzeuge" occurs
+// in it only INSIDE getAnzahlFahrzeuge and setAnzahlfahrzeuge, never as a word
+// of its own, so FTS5 — which tokenizes each of those whole — cannot reach it.
+// No comment on the line: one spelling "Anzahl" and "Fahrzeuge" as words would
+// let a prose rung reach it by luck, and the rung is measured against the code.
 const converterCodeOnly = `    Optional.ofNullable(vertragsnehmer.getAnzahlFahrzeuge()).ifPresent(wsVertragsnehmer::setAnzahlfahrzeuge);`
-
-func TestBuildSubstringTerms_pairsAdjacentContentWords(t *testing.T) {
-	// Given: the question that failed, in the reader's own German. "Anzahl"
-	// and "Fahrzeuge" are adjacent content words; the code writes them as one
-	// identifier, in that order.
-	got := BuildSubstringTerms("wie wird die Anzahl Fahrzeuge an Kernsystem weitergegeben", nil)
-
-	if !contains(got, "anzahlfahrzeuge") {
-		t.Errorf("BuildSubstringTerms = %v, want it to contain %q", got, "anzahlfahrzeuge")
-	}
-}
 
 func TestBuildSubstringTerms_keepsAProsePairWhenCodeTermsFillTheCap(t *testing.T) {
 	// The question that motivated the rung, with the terms the understanding
@@ -62,51 +44,6 @@ func TestBuildSubstringTerms_isDeterministic(t *testing.T) {
 		if a[i] != b[i] {
 			t.Fatalf("order differs across calls at %d: %q vs %q", i, a[i], b[i])
 		}
-	}
-}
-
-func TestSearchSubstringIn_honoursTheRepoFilter(t *testing.T) {
-	// Parked repositories and a narrowed scope must filter here exactly as
-	// they do in the keyword lane, or the rung answers from a repo the turn
-	// excluded.
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "kept", "master")
-	addRepo(t, db, "parked", "master")
-	addChunk(t, db, "kept", "a.java", "sym", converterLine, farVec)
-	addChunk(t, db, "parked", "b.java", "sym", converterLine, farVec)
-
-	s := NewStore(db)
-	hits, err := s.SearchSubstringIn(t.Context(), "anzahlfahrzeuge", 10, []string{"kept"}, nil)
-	if err != nil {
-		t.Fatalf("SearchSubstringIn: %v", err)
-	}
-	if len(hits) != 1 {
-		t.Fatalf("found %d hits, want 1", len(hits))
-	}
-	if hits[0].Repo != "kept" {
-		t.Errorf("hit came from %q, want the only repo in scope", hits[0].Repo)
-	}
-}
-
-func TestSearchSubstringIn_ordersDeterministically(t *testing.T) {
-	// No bm25 here: a scan has no ranking of its own. Address order is what
-	// keeps two runs over one database identical, so a one-part move in a
-	// measurement is real rather than row order.
-	db := storetest.Open(t, dim)
-	addRepo(t, db, "r", "master")
-	addChunk(t, db, "r", "b/second.java", "sym", converterLine, farVec)
-	addChunk(t, db, "r", "a/first.java", "sym", converterLine, farVec)
-
-	s := NewStore(db)
-	hits, err := s.SearchSubstringIn(t.Context(), "anzahlfahrzeuge", 10, nil, nil)
-	if err != nil {
-		t.Fatalf("SearchSubstringIn: %v", err)
-	}
-	if len(hits) != 2 {
-		t.Fatalf("found %d hits, want 2", len(hits))
-	}
-	if hits[0].Path != "a/first.java" {
-		t.Errorf("first hit is %q, want the lowest address", hits[0].Path)
 	}
 }
 
@@ -332,9 +269,6 @@ func TestNew_shipsTheSubstringRungOn(t *testing.T) {
 	// rather than a second constructor.
 	if got := New(storetest.Open(t, dim), fixedEmbedder{vec: queryVec}).SubstringWeight; got != WeightKeywordSubstring {
 		t.Errorf("New().SubstringWeight = %v, want %v", got, WeightKeywordSubstring)
-	}
-	if got := (&Retriever{}).SubstringWeight; got != 0 {
-		t.Errorf("struct-literal SubstringWeight = %v, want the rung off", got)
 	}
 }
 

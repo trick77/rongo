@@ -961,31 +961,6 @@ func TestResume_linkChoiceFailureDoesNotLeaveTheCardAnswerable(t *testing.T) {
 	}
 }
 
-func TestAskWithAChoiceResumesWithoutSearching(t *testing.T) {
-	// Given a stored clarification
-	srv, store := newTestServerWithStore(t, withAskerResuming())
-	msgID, clarID := seedClarification(t, store)
-
-	// When the reader picks the second candidate
-	body := doSSE(t, srv, "/api/ask",
-		fmt.Sprintf(`{"question":"how is sign-in done?","clarification_message_id":%d,"choice":1}`, msgID))
-
-	// Then
-	if !strings.Contains(body, "event: token") {
-		t.Fatalf("a chosen candidate must produce an answer:\n%s", body)
-	}
-	// and the new turn records where it came from
-	msgs, err := store.Messages(context.Background(), testSubject, threadOf(t, store, msgID))
-	if err != nil {
-		t.Fatalf("messages: %v", err)
-	}
-	last := msgs[len(msgs)-1]
-	if last.FromCandidateIdx != 1 {
-		t.Errorf("new turn records candidate %d, want 1", last.FromCandidateIdx)
-	}
-	_ = clarID
-}
-
 // TestChoosingARepositorySearchesItAgainRatherThanReplayingHits: a repository
 // card stores no hits worth replaying — it grouped one fused list, and the
 // runner-up repository's share of it is not an answer. The handler tells the

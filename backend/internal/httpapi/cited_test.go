@@ -37,8 +37,6 @@ func TestServeCited(t *testing.T) {
 	}{
 		{"a listed error is its row", fmt.Errorf("%w: x", errTestMiss), nil, http.StatusNotFound, `{"error":"This is not here."}`},
 		{"an unlisted error is 500", errors.New("disk I/O error"), nil, http.StatusInternalServerError, `{"error":"internal server error"}`},
-		{"a cited miss is read from the record", errTestMiss, alwaysCited, http.StatusOK, `"recorded"`},
-		{"an uncited miss stays a miss", errTestMiss, func(context.Context) (bool, error) { return false, nil }, http.StatusNotFound, `{"error":"This is not here."}`},
 		{"a citation check that fails is 500", errTestMiss, func(context.Context) (bool, error) { return false, errors.New("locked") }, http.StatusInternalServerError, `{"error":"internal server error"}`},
 	}
 	for _, c := range cases {

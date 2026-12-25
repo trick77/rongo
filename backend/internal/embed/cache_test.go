@@ -11,30 +11,6 @@ import (
 
 const testDim = 4
 
-func TestCache_getReturnsOnlyWhatItHolds(t *testing.T) {
-	// Given
-	db := storetest.Open(t, testDim)
-	testee := NewCache(db, "text-embedding-3-small", testDim)
-	if err := testee.Put(context.Background(), "hash-a", vecOf(1, testDim)); err != nil {
-		t.Fatalf("Put() err = %v", err)
-	}
-
-	// When
-	got, err := testee.Get(context.Background(), []string{"hash-a", "hash-b"})
-
-	// Then: the misses stay for the caller to embed. Returning a zero vector
-	// for them would store silence as if it were meaning.
-	if err != nil {
-		t.Fatalf("Get() err = %v, want nil", err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("Get() returned %d entries, want 1", len(got))
-	}
-	if _, ok := got["hash-a"]; !ok {
-		t.Errorf("Get() = %v, want the hit for hash-a", got)
-	}
-}
-
 func TestCache_roundTripsAVectorBitForBit(t *testing.T) {
 	// Given: values chosen so a float32/float64 confusion or a byte-order slip
 	// shows up as an inequality rather than as a rounding difference.

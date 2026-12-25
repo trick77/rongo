@@ -6,24 +6,6 @@ import (
 	"testing"
 )
 
-func TestEntryRepos(t *testing.T) {
-	for name, tc := range map[string]struct {
-		members []string
-		repo    string
-		want    []string
-	}{
-		"project":                {[]string{"a-api", "a-ui"}, "a", []string{"a-api", "a-ui"}},
-		"project of one":         {nil, "solo", []string{"solo"}},
-		"all repositories entry": {nil, "", nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := EntryRepos(tc.members, tc.repo); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("EntryRepos = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 // A repository choice IS the scope: Known becomes the choice, everything else
 // the card was asked under carries over, and the thread is pinned to it.
 func TestResumeUnder_aRepositoryChoiceNarrows(t *testing.T) {

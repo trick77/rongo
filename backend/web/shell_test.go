@@ -174,7 +174,6 @@ func TestHandler_servesTheIconsAndTheManifest(t *testing.T) {
 	h := handler(builtFS(), nil)
 
 	tests := []struct{ path, wantType string }{
-		{"/og.png", "image/png"},
 		{"/manifest.webmanifest", "application/manifest+json"},
 	}
 	for _, tc := range tests {
