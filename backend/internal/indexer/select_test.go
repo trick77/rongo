@@ -341,6 +341,7 @@ func TestSelectByPath_matchesSelectBody(t *testing.T) {
 	// verdict that needs only the path and the size, the two must agree —
 	// otherwise a boot would retire files the next full index re-embeds.
 	s := NewSelector(SelectOptions{Exclude: []string{"docs/plans/**"}})
+	overDataCeiling := DefaultSelectOptions().MaxDataBytes + 1
 	cases := []struct {
 		path string
 		size int
@@ -352,10 +353,10 @@ func TestSelectByPath_matchesSelectBody(t *testing.T) {
 		{"src/locales/de.json", 100},
 		{"api/v1/service.pb.go", 100},
 		{"data/plz.csv", 100},
-		{"data/plz.json", 100000},
-		{"pom.xml", 100000},
+		{"data/plz.json", overDataCeiling},
+		{"pom.xml", overDataCeiling},
 		{"src/Main.java", 100},
-		{"deploy/values.yaml", 100000},
+		{"deploy/values.yaml", overDataCeiling},
 	}
 	for _, tc := range cases {
 		body := []byte(strings.Repeat("x", tc.size))

@@ -1,6 +1,7 @@
 package retrieve
 
 import (
+	"database/sql"
 	"fmt"
 	"reflect"
 	"testing"
@@ -21,33 +22,35 @@ func equivalenceCorpus(t *testing.T) *Store {
 	addRepo(t, db, "app", "master")
 	addRepo(t, db, "lib", "main")
 	addRepo(t, db, "parked", "master")
-	for i := range 1500 {
-		body := "package main // filler"
-		switch {
-		case i%2 == 0:
-			body = "package main // licenceheader boilerplate"
-		case i%100 == 7:
-			body = "x.getAnzahlFahrzeuge(); y.setAnzahlfahrzeuge(1)"
-		case i%100 == 13:
-			body = "val größefahrzeug = fahrzeug.getGrößefahrzeug()"
+	inOneTx(t, db, func(tx *sql.Tx) {
+		for i := range 1500 {
+			body := "package main // filler"
+			switch {
+			case i%2 == 0:
+				body = "package main // licenceheader boilerplate"
+			case i%100 == 7:
+				body = "x.getAnzahlFahrzeuge(); y.setAnzahlfahrzeuge(1)"
+			case i%100 == 13:
+				body = "val größefahrzeug = fahrzeug.getGrößefahrzeug()"
+			}
+			// The kind changes every hundred chunks, so each identifier — one
+			// chunk per hundred — lands in every kind.
+			path := fmt.Sprintf("src/f%04d.go", i)
+			switch (i / 100) % 4 {
+			case 1:
+				path = fmt.Sprintf("src/f%04d_test.go", i)
+			case 2:
+				path = fmt.Sprintf("docs/f%04d.md", i)
+			case 3:
+				path = fmt.Sprintf("intg/f%04d.yaml", i)
+			}
+			addChunkAt(t, tx, "app", path, 0, 1, 2, "sym", body, farVec)
 		}
-		// The kind changes every hundred chunks, so each identifier — one
-		// chunk per hundred — lands in every kind.
-		path := fmt.Sprintf("src/f%04d.go", i)
-		switch (i / 100) % 4 {
-		case 1:
-			path = fmt.Sprintf("src/f%04d_test.go", i)
-		case 2:
-			path = fmt.Sprintf("docs/f%04d.md", i)
-		case 3:
-			path = fmt.Sprintf("intg/f%04d.yaml", i)
+		for i := range 10 {
+			addChunkAt(t, tx, "lib", fmt.Sprintf("l%02d.go", i), 0, 1, 2, "sym", "lib.AnzahlFahrzeuge + new Größefahrzeug()", farVec)
+			addChunkAt(t, tx, "parked", fmt.Sprintf("p%02d.go", i), 0, 1, 2, "sym", "parked.AnzahlFahrzeuge", farVec)
 		}
-		addChunkAt(t, db, "app", path, 0, 1, 2, "sym", body, farVec)
-	}
-	for i := range 10 {
-		addChunkAt(t, db, "lib", fmt.Sprintf("l%02d.go", i), 0, 1, 2, "sym", "lib.AnzahlFahrzeuge + new Größefahrzeug()", farVec)
-		addChunkAt(t, db, "parked", fmt.Sprintf("p%02d.go", i), 0, 1, 2, "sym", "parked.AnzahlFahrzeuge", farVec)
-	}
+	})
 	if _, err := db.Exec(`UPDATE repo_state SET enabled = 0 WHERE name = 'parked'`); err != nil {
 		t.Fatalf("park: %v", err)
 	}
