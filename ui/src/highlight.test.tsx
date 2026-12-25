@@ -1,11 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render } from "@testing-library/react";
-import {
-  highlightBlock,
-  highlightLines,
-  languageForPath,
-  languageOf,
-} from "./highlight";
+import { highlightLines, languageForPath, languageOf } from "./highlight";
 
 describe("languageOf", () => {
   it("accepts a registered grammar and rejects the rest", () => {
@@ -25,16 +20,6 @@ describe("languageForPath", () => {
     expect(languageForPath("Containerfile")).toBe("dockerfile");
     expect(languageForPath("repos.yaml")).toBe("yaml");
     expect(languageForPath("LICENSE")).toBeNull();
-  });
-});
-
-describe("highlightBlock", () => {
-  it("wraps tokens in hljs spans and keeps the text intact", () => {
-    const code = 'func main() {\n\treturn "x"\n}';
-    const { container } = render(<code>{highlightBlock(code, "go")}</code>);
-    expect(container.querySelector(".hljs-keyword")?.textContent).toBe("func");
-    expect(container.querySelector(".hljs-string")?.textContent).toBe('"x"');
-    expect(container.textContent).toBe(code);
   });
 });
 

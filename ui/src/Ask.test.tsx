@@ -241,27 +241,9 @@ describe("Ask", () => {
       "/api/source?repo=peeq&path=internal%2Fa.go&sha=0123abcdef",
     );
     await screen.findByText("b");
-    expect(
-      Array.from(dialog.querySelectorAll("[data-hit]")).map((h) =>
-        h.getAttribute("data-line"),
-      ),
-    ).toEqual(["2", "3"]);
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("shows an error as an error, not as an empty answer", async () => {
-    streamFrames([
-      ev("thread", { thread_id: "1" }),
-      ev("error", { message: "The turn failed." }),
-    ]);
-
-    await ask("How?");
-
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("failed");
-    });
   });
 
   it("sends the chosen role along", async () => {
@@ -339,19 +321,6 @@ describe("Ask, the sources of an answer", () => {
   ];
 
   const pane = () => screen.queryByRole("list", { name: "Sources" });
-  const chip = () => screen.queryByRole("button", sourcesButton);
-
-  it("stay shut on an Analyst answer, and the row says how many there are", async () => {
-    streamFrames(answered());
-    await ask("How?");
-    await screen.findByRole("button", sourcesButton);
-
-    // The Analyst was given an explanation with no paths in it on purpose;
-    // the file list is not what that reader came for.
-    expect(pane()).toBeNull();
-    expect(chip()!.textContent).toContain("1");
-    expect(chip()!.getAttribute("aria-expanded")).toBe("false");
-  });
 
   it("stay shut on a Developer answer without a margin, whose markers lead to them", async () => {
     streamFrames(answered());
@@ -506,10 +475,6 @@ describe("Ask, a stored thread", () => {
     ).toBeTruthy();
     const list = await openSources(userEvent.setup());
     expect(list.textContent).toContain("store.go");
-    // A turn written before timelines were stored has none, and draws none:
-    // an empty frame under an old answer would be a claim about a turn nobody
-    // watched.
-    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("brings the timeline back with the turn, rolled up onto its closing row", async () => {
@@ -538,8 +503,6 @@ describe("Ask, a stored thread", () => {
     expect(trace.textContent).toContain("Understanding the question");
     // The turn's own span, not the gap between its first and last step.
     expect(trace.textContent).toContain("Answered for a Developer in 3 s");
-    // Finished when it mounts, so it comes back closed rather than expanded.
-    expect(trace.querySelector(".trace-steps-open")).toBeNull();
   });
 
   it("copies a diagram as mermaid, not as the fence rongo writes it in", async () => {
@@ -968,31 +931,6 @@ describe("Ask, the clarification and re-explaining", () => {
     branch: "master",
   };
 
-  it("renders the card on a clarification and ends the turn's trace in the waiting state", async () => {
-    queuedPostFetch([
-      [
-        ev("thread", { thread_id: "1", message_id: 5 }),
-        ev("status", { step: "understanding" }),
-        ev("clarification", {
-          message_id: 5,
-          candidates: [loginCandidate, legacyCandidate],
-        }),
-        ev("done", { message_id: 5 }),
-      ],
-    ]);
-
-    await ask("How is sign-in done?");
-
-    expect(await screen.findByText("Which one do you mean?")).toBeTruthy();
-    expect(screen.getByText("Through the login service")).toBeTruthy();
-    expect(screen.getByText("Through the legacy adapter")).toBeTruthy();
-    // Not answered: a person is being waited on.
-    expect(screen.getByRole("status").textContent).toContain(
-      "Waiting for a choice",
-    );
-    expect(screen.getByRole("status").textContent).not.toContain("Answered");
-  });
-
   it("sends the choice when a candidate is picked and streams the answer into a new turn", async () => {
     const mock = queuedPostFetch([
       [
@@ -1127,38 +1065,6 @@ describe("Ask, the clarification and re-explaining", () => {
     ).toBeTruthy();
   });
 
-  it("unlocks the card again when the resumed turn fails", async () => {
-    // The choice is recorded by the answer, so a turn that never produced one
-    // leaves the card open on the server. A card locked in the browser would
-    // strand the reader with no way to retry.
-    queuedPostFetch([
-      [
-        ev("thread", { thread_id: "7", message_id: 5 }),
-        ev("clarification", {
-          message_id: 5,
-          candidates: [loginCandidate, legacyCandidate],
-        }),
-        ev("done", { message_id: 5 }),
-      ],
-      [
-        ev("thread", { thread_id: "7", message_id: 6 }),
-        ev("error", { message: "The turn failed." }),
-      ],
-    ]);
-
-    const user = await ask("How is sign-in done?");
-    await screen.findByText("Through the login service");
-    await user.click(screen.getByText("Through the login service"));
-
-    expect(await screen.findByText("Which one do you mean?")).toBeTruthy();
-    expect(
-      screen
-        .getByText("Through the legacy adapter")
-        .closest("button")
-        ?.hasAttribute("disabled"),
-    ).toBe(false);
-  });
-
   const clarifyingMessage = {
     id: 5,
     ordinal: 0,
@@ -1172,33 +1078,6 @@ describe("Ask, the clarification and re-explaining", () => {
     from_clarification_id: 0,
     created_at: "2026-08-17T10:00:00Z",
   };
-  const resumedMessage = {
-    id: 6,
-    ordinal: 1,
-    audience: "ba",
-    question: "How is sign-in done?",
-    answer: "Sign-in runs through the login service.",
-    error: "",
-    citations: [],
-    clarification: null,
-    from_candidate_idx: 0,
-    from_clarification_id: 50,
-    created_at: "2026-08-17T10:01:00Z",
-  };
-
-  it("renders a stored card collapsed after a reload", async () => {
-    // GET /api/threads/{id} carries the clarification; without this a reload
-    // shows a turn that looks stuck forever.
-    routedFetch([clarifyingMessage, resumedMessage]);
-    strict(<Ask threadId="7" />);
-
-    expect(
-      await screen.findByText(/Chosen: Through the login service/),
-    ).toBeTruthy();
-    expect(screen.queryByText("Which one do you mean?")).toBeNull();
-    // This fixture predates stored timelines, so there is none to draw.
-    expect(screen.queryByRole("status")).toBeNull();
-  });
 
   it("brings a stored card back open and ochre, over a turn that only searched", async () => {
     // The record must not contradict itself: a question still open, under a

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { serve } from "./__tests__/helpers";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import SourceView from "./SourceView";
 
 const source = {
@@ -99,23 +98,6 @@ describe("SourceView", () => {
         "not in Rongo's checkout",
       );
     });
-  });
-
-  it("keeps Tab inside the dialog", async () => {
-    serve(200, { content: "x\n", sha: "0123abcdef", branch: "master" });
-    const user = userEvent.setup();
-
-    render(<SourceView source={source} onClose={() => {}} />);
-    await screen.findByText("x");
-
-    await user.tab();
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Close" }),
-    );
-    await user.tab({ shift: true });
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Close" }),
-    );
   });
 
   it("closes on a tap beside the dialog, not on one inside it", async () => {

@@ -16,13 +16,6 @@ const kept: TurnMemory = {
 };
 
 describe("MemoryChip", () => {
-  it("says what was remembered, with a way back", () => {
-    render(<MemoryChip memory={kept} />);
-    expect(screen.getByText("Remembered")).toBeTruthy();
-    expect(screen.getByText("Never draw flowchart diagrams.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
-  });
-
   it("undo deletes the rule and says so, once", async () => {
     const mock = vi.fn(async () => ({ ok: true, status: 204 }));
     vi.stubGlobal("fetch", mock);

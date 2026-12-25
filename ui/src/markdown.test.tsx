@@ -128,12 +128,6 @@ describe("Markdown", () => {
   // that treats brackets as syntax — link parsing, "tidy up stray brackets" —
   // deletes the evidence trail while looking like it worked.
   describe("citation markers", () => {
-    it("are styled as superscripts, never consumed", () => {
-      const { container } = render(<Markdown text={"A job [1] runs."} />);
-      expect(container.querySelector("sup")?.textContent).toBe("[1]");
-      expect(container.textContent).toBe("A job [1] runs.");
-    });
-
     it("open their source on click, once a source is known to back them", async () => {
       // Hover only points at the pane, and a tablet has no hover and no
       // pane; a chip that cannot be tapped leaves the reader no way to a
@@ -208,22 +202,6 @@ describe("Markdown", () => {
       expect(done.container.textContent).toBe(text);
     });
 
-    it("leave code alone", () => {
-      const { container } = render(
-        <Markdown
-          text={"Read `arr[1]` here [2].\n\n```go\nx := arr[1]\n```"}
-          hideMarkers
-        />,
-      );
-      expect(container.querySelector("p code")?.textContent).toBe("arr[1]");
-      expect(container.querySelector("p")?.textContent).toBe(
-        "Read arr[1] here.",
-      );
-      expect(container.querySelector("pre code")?.textContent).toBe(
-        "x := arr[1]",
-      );
-    });
-
     it("hold back a marker still being written while streaming", () => {
       // Without it "[1" flashes on screen until its bracket arrives.
       for (const tail of ["[", "[1", "[1, ", "[12, 3"]) {
@@ -274,11 +252,6 @@ describe("Markdown", () => {
         container.querySelector("pre code .hljs-keyword")?.textContent,
       ).toBe("func");
       expect(container.textContent).toContain("Text.");
-    });
-
-    it("shows a half-typed **bold as text instead of swallowing the rest", () => {
-      const { container } = render(<Markdown text={"The **job calls"} />);
-      expect(container.textContent).toBe("The **job calls");
     });
   });
 

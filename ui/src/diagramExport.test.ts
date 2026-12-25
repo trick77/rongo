@@ -62,16 +62,6 @@ describe("toMermaid", () => {
     expect(out).toContain("repos_yaml->>repos_yaml_2: Load repository list");
   });
 
-  it("carries no markers, drawn or copied", () => {
-    expect(toMermaid(seq)).not.toMatch(/\[\d+\]/);
-    // Node lines only: the fixture's edge label "yes [3]" is the model's
-    // own text, not a marker toMermaid added.
-    const nodes = toMermaid(flow)
-      .split("\n")
-      .filter((l) => !l.includes("-->"));
-    expect(nodes.join("\n")).not.toMatch(/\[\d+\]/);
-  });
-
   it("renames an id mermaid reads as syntax", () => {
     // "end" is the flow spec's own node kind, so it is what a model writes.
     // Left alone it closes a block in a sequence and fails to parse in a

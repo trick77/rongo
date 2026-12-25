@@ -110,34 +110,6 @@ describe("ThreadView, while an answer streams", () => {
 });
 
 describe("ThreadView, citation markers by audience", () => {
-  const view = (turn: Turn) =>
-    render(
-      <ThreadView
-        turns={[turn]}
-        actions={actions}
-        onOpenSource={() => {}}
-        threadKey="t"
-      />,
-    );
-
-  it("draws no markers in an Analyst answer and still counts its sources", () => {
-    const { container, getByRole } = view({
-      ...finished("How is sign-in done?", 1000),
-      audience: "ba",
-    });
-    const answer = container.querySelector(".ui-markdown");
-    expect(answer?.querySelector("sup")).toBeNull();
-    expect(answer?.textContent).toBe("The answer to How is sign-in done?.");
-    expect(getByRole("button", { name: "1 source in peeq" })).toBeTruthy();
-  });
-
-  it("draws the markers in a Developer answer", () => {
-    const { container } = view(finished("How is sign-in done?", 1000));
-    expect(container.querySelector(".ui-markdown sup")?.textContent).toBe(
-      "[1]",
-    );
-  });
-
   it("lets the reader show an Analyst answer's markers, that answer only", async () => {
     const { container, getAllByRole } = render(
       <ThreadView

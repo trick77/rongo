@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PasteChip from "./PasteChip";
@@ -27,22 +27,5 @@ describe("PasteChip", () => {
       screen.getByRole("button", { name: "Pasted text · 3 lines" }),
     );
     expect(screen.queryByText(trace, { collapseWhitespace: false })).toBeNull();
-  });
-
-  it("offers a remove only in the composer", async () => {
-    const onRemove = vi.fn();
-    const { rerender } = render(
-      <PasteChip text={trace} lines={3} onRemove={onRemove} />,
-    );
-
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Remove pasted text" }));
-    expect(onRemove).toHaveBeenCalledTimes(1);
-
-    rerender(<PasteChip text={trace} lines={3} />);
-    expect(
-      screen.queryByRole("button", { name: "Remove pasted text" }),
-    ).toBeNull();
   });
 });

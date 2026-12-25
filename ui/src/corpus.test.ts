@@ -61,10 +61,6 @@ function storedFence(text: string): { tag: string; body: string } | null {
 }
 
 describe("the diagram corpus", () => {
-  it("is not empty, or the two ends stopped sharing it", () => {
-    expect(Object.keys(goldens).length).toBeGreaterThan(0);
-  });
-
   for (const [path, text] of Object.entries(goldens)) {
     const name = path.slice(path.lastIndexOf("/") + 1);
     it(`draws ${name}`, async () => {

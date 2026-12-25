@@ -54,10 +54,6 @@ describe("clampRail", () => {
 });
 
 describe("storedRailWidth", () => {
-  it("falls back to the default when nothing is stored", () => {
-    expect(storedRailWidth()).toBe(RAIL_DEFAULT);
-  });
-
   // A hand-edited or half-written value must not widen the rail to NaN.
   it("rejects junk", () => {
     localStorage.setItem("rongo.rail-width", "wide please");

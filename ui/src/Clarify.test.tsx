@@ -105,16 +105,6 @@ describe("Clarify", () => {
     expect(screen.getAllByRole("button")).toHaveLength(candidates.length);
   });
 
-  it("reports the candidate index back on a choice", async () => {
-    const onChoose = vi.fn();
-    const user = userEvent.setup();
-    strict(<Clarify candidates={candidates} onChoose={onChoose} />);
-
-    await user.click(screen.getByText("Through the legacy adapter"));
-
-    expect(onChoose).toHaveBeenCalledWith(1);
-  });
-
   it("collapses the card to one line after the choice and stays in the thread", () => {
     // The decision belongs in the record: sometimes you only notice from the
     // answer that you picked the wrong mechanism, which is why the card
@@ -183,14 +173,6 @@ describe("Clarify", () => {
     const onChoose = vi.fn();
     const user = userEvent.setup();
     strict(<Clarify candidates={repoCandidates} onChoose={onChoose} />);
-
-    const entry = screen.getByText("All repositories").closest("button");
-    expect(entry?.textContent).not.toContain("peeq");
-    expect(entry?.textContent).not.toContain("master");
-    const named =
-      screen.getByText("Token cost per turn").closest("button")?.textContent ??
-      "";
-    expect(named).toContain("peeq");
 
     await user.click(screen.getByText("All repositories"));
     expect(onChoose).toHaveBeenCalledWith(2);

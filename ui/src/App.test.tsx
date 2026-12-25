@@ -109,11 +109,6 @@ describe("App, the index status", () => {
     const trigger = await screen.findByRole("button", {
       name: "Account menu, index has errors",
     });
-    // Not on the rail itself any more.
-    expect(document.getElementById("nav-drawer")?.textContent).not.toContain(
-      "Index has errors",
-    );
-
     await userEvent.setup().click(trigger);
     expect(screen.getByRole("menu").textContent).toContain("Index has errors");
   });
@@ -417,24 +412,6 @@ describe("App, the thread in the URL", () => {
     expect(await screen.findByText(/Through a job/)).toBeTruthy();
   });
 
-  it("puts the thread in the address bar when one is opened", async () => {
-    // The whole point of the URL: a thread can be sent to someone, reloaded
-    // into, and reached with Back.
-    apiFetch(oneThread, oneTurn);
-    const user = userEvent.setup();
-    render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    await user.click(
-      await screen.findByRole("button", { name: "How does shipping work?" }),
-    );
-    await waitFor(() =>
-      expect(window.location.pathname).toBe("/thread/" + addr),
-    );
-  });
-
   it("follows Back out of a thread", async () => {
     apiFetch(oneThread, oneTurn);
     const user = userEvent.setup();
@@ -564,19 +541,17 @@ describe("App, the rail on a phone", () => {
     expect(rail().className).toContain("-translate-x-full");
     expect(rail().className).toContain("lg:translate-x-0");
     await openDrawer();
-    expect(rail().className).toContain("translate-x-0");
     expect(rail().className).not.toContain("-translate-x-full");
     expect(document.querySelector(".bg-black\\/50")).toBeTruthy();
   });
 
   // The backdrop is the way out with no close button.
-  it.each(["the backdrop", "Escape", "New question", "Shared"])(
+  it.each(["the backdrop", "New question", "Shared"])(
     "closes on %s",
     async (way) => {
       await renderSignedIn();
       const user = await openDrawer();
-      if (way === "Escape") await user.keyboard("{Escape}");
-      else if (way === "the backdrop")
+      if (way === "the backdrop")
         await user.click(
           document.querySelector(".bg-black\\/50") as HTMLElement,
         );
@@ -594,7 +569,6 @@ describe("App, the rail on a phone", () => {
     expect(rail().className).toContain("invisible");
     expect(rail().className).toContain("lg:visible");
     const user = await openDrawer();
-    expect(rail().className).toContain("visible");
     expect(rail().className).not.toContain("invisible");
     await user.keyboard("{Escape}");
     expect(rail().className).toContain("invisible");

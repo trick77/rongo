@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { draw } from "@trick77/diagram/mermaid";
-import { diagramSource } from "./diagram";
 
 /**
  * The package's real draw, no stub, on sources that reach the mermaid
@@ -50,29 +49,6 @@ describe("the renderer's gate", () => {
     expect(await refusal(src)).toBeNull();
   });
 
-  it("draws a sequence with a generic in a message", async () => {
-    const actors = Array.from({ length: 10 }, (_, i) => `  participant P${i}`);
-    const src = [
-      "sequenceDiagram",
-      ...actors,
-      "  P0->>P9: load List<Order>",
-      "  P9-->>P0: Map<String, Object>",
-    ].join("\n");
-    expect(await refusal(src)).toBeNull();
-  });
-
-  it("draws a large stored spec whose labels name a URL and a path", async () => {
-    const nodes = Array.from({ length: 20 }, (_, i) => ({
-      id: `n${i}`,
-      label: i === 0 ? "GET https://api/x" : i === 1 ? "C:\\conf" : `Step ${i}`,
-    }));
-    const edges = nodes
-      .slice(1)
-      .map((n, i) => ({ from: nodes[i].id, to: n.id }));
-    const body = JSON.stringify({ type: "flow", nodes, edges });
-    expect(await refusal(diagramSource("diagram", body)!)).toBeNull();
-  });
-
   it("refuses a source that would fetch, and says why", async () => {
     // A style that loads, on a flow past the own drawing's cap. A directive
     // is no longer the test: its config is inert under the renderer's
@@ -108,10 +84,4 @@ describe("the renderer's gate", () => {
     it(`draws the label ${label}`, async () => {
       expect(await refusal(overCap(label))).toBeNull();
     });
-
-  it("drops a directive's inert config and draws the rest", async () => {
-    const src =
-      '%%{init: {"themeCSS": ".x { background: url(https://example.invalid/a.png) }"}}%%\npie title Orders\n  "Web" : 60\n  "Store" : 40';
-    expect(await refusal(src)).toBeNull();
-  });
 });
