@@ -1,6 +1,7 @@
 package storetest
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/trick77/rongo/internal/store"
@@ -35,5 +36,14 @@ func TestOpen_twoCallsAreTwoDatabases(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("second database saw %d rows of the first", n)
+	}
+}
+
+func TestOpenCopy_reportsWhatItCannotDo(t *testing.T) {
+	if _, err := openCopy(filepath.Join(t.TempDir(), "rongo.db"), 0); err == nil {
+		t.Error("a dimension Migrate refuses opened a database")
+	}
+	if _, err := openCopy(filepath.Join(t.TempDir(), "missing", "rongo.db"), 4); err == nil {
+		t.Error("a path that cannot be written opened a database")
 	}
 }

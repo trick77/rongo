@@ -5,6 +5,7 @@ go 1.27.2
 require (
 	github.com/asg017/sqlite-vec-go-bindings v0.1.7-alpha.2
 	github.com/ncruces/go-sqlite3 v0.23.3
+	github.com/tetratelabs/wazero v1.12.0
 	github.com/trick77/ship/kit v0.27.0
 	github.com/trick77/ship/kit/auth v0.4.7
 	github.com/trick77/toolkit v0.19.0
@@ -17,7 +18,6 @@ require (
 	github.com/coreos/go-oidc/v3 v3.22.0 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.9 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
-	github.com/tetratelabs/wazero v1.12.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 )
