@@ -85,7 +85,7 @@ function haltReason(search: string): string | null {
     return "Logged out. The session at the provider is still live — log out there as well to end it.";
   }
   if (params.has("auth_error")) {
-    return "Sign-in could not be completed. Try again; if it keeps failing, the reason is in the server log.";
+    return "Login could not be completed. Try again; if it keeps failing, the reason is in the server log.";
   }
   return null;
 }
@@ -209,10 +209,10 @@ function LoginForm() {
       setError(
         res.status === 401
           ? "Wrong username or password."
-          : `Sign-in failed (HTTP ${res.status}).`,
+          : `Login failed (HTTP ${res.status}).`,
       );
     } catch {
-      setError("Sign-in failed: the server could not be reached.");
+      setError("Login failed: the server could not be reached.");
     }
     setBusy(false);
   };
@@ -220,7 +220,7 @@ function LoginForm() {
   const field =
     "mt-1 h-[38px] w-full rounded-ui-sm border border-border bg-bg px-3 text-ink outline-none focus:border-accent";
   return (
-    <form onSubmit={submit} className="max-w-xs" aria-label="Sign in">
+    <form onSubmit={submit} className="max-w-xs" aria-label="Log in">
       <label className="block text-sm text-muted">
         Username
         <input
@@ -253,7 +253,7 @@ function LoginForm() {
         disabled={busy || username === "" || password === ""}
         className="mt-4 rounded-full bg-accent-fill px-4 py-2 text-sm font-medium text-ink hover:bg-accent-strong disabled:opacity-50"
       >
-        Sign in
+        Log in
       </button>
     </form>
   );
@@ -502,7 +502,7 @@ export default function App() {
         ) : (
           <p className="text-sm text-muted">
             {session.state === "checking" && "Checking the session …"}
-            {session.state === "out" && "Redirecting to sign-in …"}
+            {session.state === "out" && "Redirecting to login …"}
             {session.state === "halted" && session.message}
           </p>
         )}
@@ -511,7 +511,7 @@ export default function App() {
             href="/api/auth/login"
             className="mt-4 inline-block rounded-full bg-accent-fill px-4 py-2 text-sm font-medium text-ink hover:bg-accent-strong"
           >
-            Sign in
+            Log in
           </a>
         )}
       </main>
@@ -914,7 +914,7 @@ export default function App() {
             intro={
               <>
                 Every link below is readable by anyone who has it, without
-                signing in. A link is frozen at the turn it was made: later
+                logging in. A link is frozen at the turn it was made: later
                 questions are not on it until you update it. Revoking is
                 immediate, and sharing again returns the same link.
               </>

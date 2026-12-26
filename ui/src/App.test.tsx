@@ -165,7 +165,7 @@ describe("App", () => {
 
     render(<App />);
 
-    await screen.findByRole("link", { name: "Sign in" });
+    await screen.findByRole("link", { name: "Log in" });
     expect(href).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -183,7 +183,7 @@ describe("App", () => {
 
     render(<App />);
 
-    await screen.findByRole("link", { name: "Sign in" });
+    await screen.findByRole("link", { name: "Log in" });
     expect(
       screen.getByText(/^Logged out\. .*log out there as well/),
     ).toBeTruthy();
@@ -207,11 +207,11 @@ describe("App", () => {
     it("posts the credentials and reloads the app on success", async () => {
       const { href, fetchMock } = renderForm(204);
       const user = userEvent.setup();
-      await screen.findByRole("form", { name: "Sign in" });
+      await screen.findByRole("form", { name: "Log in" });
 
       await user.type(screen.getByLabelText("Username"), "admin");
       await user.type(screen.getByLabelText("Password"), "hunter2");
-      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      await user.click(screen.getByRole("button", { name: "Log in" }));
 
       await waitFor(() => expect(href).toHaveBeenCalledWith("/"));
       expect(fetchMock).toHaveBeenCalledWith(
@@ -226,18 +226,32 @@ describe("App", () => {
     it("shows one generic error on a 401 and stays on the form", async () => {
       const { href } = renderForm(401);
       const user = userEvent.setup();
-      await screen.findByRole("form", { name: "Sign in" });
+      await screen.findByRole("form", { name: "Log in" });
 
       await user.type(screen.getByLabelText("Username"), "admin");
       await user.type(screen.getByLabelText("Password"), "wrong");
-      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      await user.click(screen.getByRole("button", { name: "Log in" }));
 
       await screen.findByRole("alert");
       expect(screen.getByRole("alert").textContent).toBe(
         "Wrong username or password.",
       );
       expect(href).not.toHaveBeenCalled();
-      expect(screen.getByRole("form", { name: "Sign in" })).toBeTruthy();
+      expect(screen.getByRole("form", { name: "Log in" })).toBeTruthy();
+    });
+
+    it("says so when the server cannot be reached", async () => {
+      const { href, fetchMock } = renderForm(204);
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      const user = userEvent.setup();
+      await user.type(await screen.findByLabelText("Username"), "admin");
+      await user.type(screen.getByLabelText("Password"), "hunter2");
+      await user.click(screen.getByRole("button", { name: "Log in" }));
+
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Login failed: the server could not be reached.",
+      );
+      expect(href).not.toHaveBeenCalled();
     });
   });
 

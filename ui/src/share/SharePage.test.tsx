@@ -66,7 +66,7 @@ describe("SharePage", () => {
     // session has no move to make.
     expect(screen.queryByLabelText("Question")).toBeNull();
     expect(screen.queryByRole("button", { name: "New question" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
     expect(screen.queryByText("Explain as Developer")).toBeNull();
     expect(screen.queryByText("And then?")).toBeNull();
   });
