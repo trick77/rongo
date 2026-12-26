@@ -121,7 +121,7 @@ export default function ShareDialog({
         ) : (
           <>
             Anyone with the link can read “{title}” as it stands now, without
-            signing in. Questions asked later are not included.
+            logging in. Questions asked later are not included.
           </>
         )}
       </p>
@@ -176,7 +176,7 @@ export default function ShareDialog({
 
       <p className="mt-3 text-xs/5 text-faint">
         The answers, the sources they cite and the files behind them are
-        readable without signing in. The thread's total token count and cost are
+        readable without logging in. The thread's total token count and cost are
         shared; the per-turn breakdown is not.
       </p>
 
