@@ -8,7 +8,7 @@ import {
   escapeAngles,
   fits,
   ownKinds,
-  toIR,
+  readIR,
 } from "@trick77/diagram/mermaid";
 import { diagramSource } from "./diagram";
 import { fenceRe } from "./markdown";
@@ -173,8 +173,7 @@ describe("rongo's drawing of the corpus", () => {
       )?.[1];
       expect(text, `${file} is missing from the corpus`).toBeDefined();
       const src = escapeAngles(fence(text!)!.body);
-      const d = await mermaid.mermaidAPI.getDiagramFromText(src);
-      const ir = toIR(d.type, d.db);
+      const ir = await readIR(mermaid, src);
       expect(ir?.kind, file).toBe(want);
       expect(fits(ir!), `${file} is past the caps`).toBe(true);
     }
@@ -208,8 +207,7 @@ describe("rongo's drawing of the corpus", () => {
         .filter((l) => !/^\s*(click|classDef|class|style|linkStyle)\b/.test(l))
         .join("\n");
       const kept = (labelled.match(/#lt;|#gt;/g) ?? []).length;
-      const d = await mermaid.mermaidAPI.getDiagramFromText(escaped);
-      const ir = toIR(d.type, d.db);
+      const ir = await readIR(mermaid, escaped);
       if (ir === null) return;
       const drawn = labels(ir).join("");
       expect((drawn.match(/[<>]/g) ?? []).length).toBe(kept + generics(src));
