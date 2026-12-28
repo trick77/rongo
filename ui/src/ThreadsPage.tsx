@@ -291,7 +291,6 @@ export default function ThreadsPage({
       {!searching && (
         <div ref={list.sentinelRef} aria-hidden="true" className="h-px" />
       )}
-      {/* eslint-disable-next-line react-hooks/refs -- state, not refs: the rule reads useInfiniteList's whole return as a ref for its sentinelRef */}
       {!searching && list.loadingMore && list.hasMore && (
         <p className="mt-3 px-3 text-[13px] text-muted">Loading more…</p>
       )}

@@ -30,6 +30,7 @@ export function useLoaded<T extends object>(
   deps: unknown[],
 ): [Loaded<T>, Dispatch<SetStateAction<Loaded<T>>>] {
   const [loaded, setLoaded] = useState<Loaded<T>>({ state: "loading" });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller's deps, passed in
   useEffect(() => {
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- back to loading whenever deps change
