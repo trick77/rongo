@@ -40,6 +40,7 @@ export function useInfiniteList<T>(
   // search cannot land its rows over the newer list.
   const requestSeq = useRef(0);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller's resetKeys, passed in
   useEffect(() => {
     const seq = ++requestSeq.current;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a reset keyed on resetKeys, before page one is asked for
