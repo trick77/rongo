@@ -65,7 +65,7 @@ services:
     user: "1000:1000"
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     read_only: true
     # rongo is PID 1 in here and reaps only the git it runs itself. git fetch
     # forks a detached helper (gc --auto, a session leader: the zombies showed
