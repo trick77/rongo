@@ -53,9 +53,6 @@
 #    env_file form (path/required) below. `docker compose version` says which.
 services:
   rongo:
-    build:
-      context: .
-      dockerfile: backend/Containerfile
     image: ghcr.io/trick77/rongo:latest
     restart: unless-stopped
     # Longer than the server's own 20 s drain (cmd/rongo/shutdown.go): a stop
