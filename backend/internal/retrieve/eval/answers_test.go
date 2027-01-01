@@ -164,9 +164,8 @@ func judgeLLM(t *testing.T) *llm.Client {
 }
 
 // evalLLMConfig builds the model config the same way the product does: the
-// models from BACKEND_LLM_MODEL and BACKEND_LLM_GATE_MODEL, the host, the key
-// variable and the opencode identity llmwire's, from the model's provider
-// entry. An unset model FAILS the run rather than skipping it: a skipped
+// models from BACKEND_LLM_MODEL and BACKEND_LLM_GATE_MODEL, the host and the
+// key variable llmwire's, from the model's provider entry. An unset model FAILS the run rather than skipping it: a skipped
 // eval reads as "nothing to see", and rongo has no model to fall back to.
 // BACKEND_LLM_REASONING is read too, so a pinned answer level is measured.
 func evalLLMConfig(t *testing.T, timeout time.Duration) llm.Config {

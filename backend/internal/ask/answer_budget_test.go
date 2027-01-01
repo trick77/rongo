@@ -54,8 +54,9 @@ func TestAnswerCap_fitsTheDefaultTimeoutOnEveryModel(t *testing.T) {
 }
 
 // On every shipped model the unpinned answer call sends exactly what an
-// answer call with no knob sends, and Balanced only where that no-knob cap,
-// as llmwire plans it, would not stream inside config.DefaultLLMTimeout.
+// answer call with no knob sends. Balanced only where that no-knob cap, as
+// llmwire plans it, would not stream inside config.DefaultLLMTimeout, and the
+// model's lowest level only where Balanced's would not either.
 func TestAnswerReasoning_isNoKnobUnlessItOutrunsTheDefaultTimeout(t *testing.T) {
 	reg := llmwire.Default()
 	gate := reg.ChatModels(llmwire.Needs{Tools: true})[0]
@@ -96,13 +97,17 @@ func TestAnswerReasoning_isNoKnobUnlessItOutrunsTheDefaultTimeout(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := sent.Reasoning(); got == "" || got != p.Reasoning.Balanced {
-				t.Errorf("no-knob cap %d outruns %d: reasoning = %q, want balanced (%q)", noKnobCap, budget, got, p.Reasoning.Balanced)
+			want := p.Reasoning.Balanced
+			if answerMaxTokens+p.Reasoning.Overhead[want] > budget {
+				want = p.Reasoning.EffortValues[0]
+			}
+			if got := sent.Reasoning(); got == "" || got != want {
+				t.Errorf("no-knob cap %d outruns %d: reasoning = %q, want %q", noKnobCap, budget, got, want)
 			}
 			if got, _ := sent.MaxTokens(); got > budget {
-				t.Errorf("balanced cap = %d, still past %d", got, budget)
+				t.Errorf("%s cap = %d, still past %d", want, got, budget)
 			}
-			t.Logf("no-knob cap %d outruns %d: sends balanced (%s)", noKnobCap, budget, p.Reasoning.Balanced)
+			t.Logf("no-knob cap %d outruns %d: sends %s", noKnobCap, budget, want)
 		})
 	}
 }

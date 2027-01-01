@@ -178,9 +178,63 @@ func TestReasoning_aPinnedLevelWinsOnBothSidesOfTheBound(t *testing.T) {
 	}
 }
 
-// noKnobCap and the Balanced allowance mirror llmwire's plan, which llmwire
-// does not export. Checked against the cap llmwire actually puts on the wire
-// for a no-knob and a Balanced request, on
+// Where Balanced's cap outruns the timeout too, a model that always thinks
+// gets its lowest level, if that fits. Read on the shipped models of that
+// shape, each at bounds of its own.
+func TestReasoning_minimalOnlyWhereBalancedOutrunsTheTimeoutToo(t *testing.T) {
+	reg := llmwire.Default()
+	ran := 0
+	for _, model := range reg.ChatModels(llmwire.Needs{Streaming: true}) {
+		srv := llmwiretest.NewServer(t)
+		c, err := NewClient(Config{BaseURL: srv.URL, APIKey: "k", Answer: model,
+			Gate: reg.ChatModels(llmwire.Needs{Tools: true})[0]}, srv.Server.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.answerMinimal < 0 || c.answerMinimal >= c.answerBalanced || c.answerBalanced >= c.answerNoKnob {
+			continue
+		}
+		ran++
+		p, err := reg.Lookup(model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		balanced, minimal := c.planCap(defaultMaxAnswerTokens, c.answerBalanced), c.planCap(defaultMaxAnswerTokens, c.answerMinimal)
+		for _, tc := range []struct {
+			name  string
+			bound int
+			want  string
+		}{
+			{"balanced fits", balanced, p.Reasoning.Balanced},
+			{"only minimal fits", balanced - 1, p.Reasoning.EffortValues[0]},
+			{"minimal just fits", minimal, p.Reasoning.EffortValues[0]},
+			{"nothing fits", minimal - 1, p.Reasoning.Balanced},
+		} {
+			c.answerBound = tc.bound
+			say(t, c)
+			if got := srv.Last().Reasoning(); got != tc.want {
+				t.Errorf("%s, %s: reasoning = %q, want %q", model, tc.name, got, tc.want)
+			}
+		}
+	}
+	if ran == 0 {
+		t.Fatal("no shipped model always thinks and has three allowances; the rule is untested")
+	}
+}
+
+// Minimal would switch thinking off on a model that allows it, so such a model
+// stays on Balanced even where that does not fit.
+func TestReasoning_anAnswerNeverStopsThinkingToFit(t *testing.T) {
+	c, srv := laneClient(t, llmtest.Deep, "", time.Minute)
+	say(t, c)
+	if got := srv.Last().Reasoning(); got != llmwiretest.BalancedSent {
+		t.Errorf("reasoning = %q, want balanced (%q)", got, llmwiretest.BalancedSent)
+	}
+}
+
+// noKnobCap and the Balanced and Minimal allowances mirror llmwire's plan,
+// which llmwire does not export. Checked against the cap llmwire actually puts
+// on the wire for a request with no knob and with each intent, on
 // every shipped streaming model and the synthetic ones, so a llmwire bump
 // that changes its rule fails here.
 func TestNoKnobCap_isWhatLlmwirePlans(t *testing.T) {
@@ -224,6 +278,12 @@ func TestNoKnobCap_isWhatLlmwirePlans(t *testing.T) {
 					}
 					if got, want := c.planCap(n, c.answerBalanced), sent(n, llmwire.ReasoningBalanced()); got != want {
 						t.Errorf("budget %d: Balanced cap = %d, llmwire sent %d", n, got, want)
+					}
+					if c.answerMinimal < 0 {
+						continue
+					}
+					if got, want := c.planCap(n, c.answerMinimal), sent(n, llmwire.ReasoningMinimal()); got != want {
+						t.Errorf("budget %d: Minimal cap = %d, llmwire sent %d", n, got, want)
 					}
 				}
 			})

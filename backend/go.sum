@@ -14,8 +14,8 @@ github.com/trick77/ship/kit v0.28.4 h1:q0wmQ3754JIddLz/PUseaq6iRxoMnHQH1Vh1x87mb
 github.com/trick77/ship/kit v0.28.4/go.mod h1:cE+kQhN2nb5j2ML174YKdGrC41M2GxnILzQLqFupsHE=
 github.com/trick77/ship/kit/auth v0.4.10 h1:GBMeo7DFNhPNS+EIbvu4x3naw4gTLaA+slccdINm/ro=
 github.com/trick77/ship/kit/auth v0.4.10/go.mod h1:2WOCcm9KTWaPlqVA5TiGaduaRwQTsOLNbMubaVJn9Tk=
-github.com/trick77/toolkit v0.22.2 h1:YxO4GkXgVPp/fOc2SPdHeHMCZ4ZCxt0katxKElv588o=
-github.com/trick77/toolkit v0.22.2/go.mod h1:ypJ3KOGv9/ULNdt5msELbYxpLSeBy4r+sGAJfmZn7Ic=
+github.com/trick77/toolkit v0.23.0 h1:QJUW0TRXlCOzDxQyOmMSa2LpoKsmtkTP5xR0F+WE7T0=
+github.com/trick77/toolkit v0.23.0/go.mod h1:ypJ3KOGv9/ULNdt5msELbYxpLSeBy4r+sGAJfmZn7Ic=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=

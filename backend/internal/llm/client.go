@@ -88,7 +88,8 @@ type Config struct {
 	// AnswerReasoning is the effort level answer-lane calls send
 	// (BACKEND_LLM_REASONING); empty sends none, and the model runs at its own
 	// default, unless that call's cap would outrun Timeout: then llmwire's
-	// Balanced intent where it is shorter (see request). NewClient refuses a
+	// Balanced intent where it is shorter, or Minimal where only that fits and
+	// the model still thinks (see request). NewClient refuses a
 	// level the answer model's profile does not list. A call asked not to
 	// think (WithoutThinking) still sends minimal.
 	AnswerReasoning string
@@ -363,10 +364,12 @@ type Client struct {
 	gateTemperature *float64
 	answerReasoning string
 	// answerNoKnob and answerBalanced are the answer model's reasoning
-	// allowance with no knob and with Balanced, answerMaxOutput its output
+	// allowance with no knob and with Balanced, answerMinimal with Minimal (-1
+	// where that is no answer, see minimalOverhead), answerMaxOutput its output
 	// limit (0 = none); see planCap.
 	answerNoKnob    int
 	answerBalanced  int
+	answerMinimal   int
 	answerMaxOutput int64
 	// answerBound is the most tokens a call streams inside the call timeout;
 	// see streamBound.
@@ -466,6 +469,7 @@ func NewClient(cfg Config, hc *http.Client) (*Client, error) {
 		answerReasoning: cfg.AnswerReasoning,
 		answerNoKnob:    noKnobOverhead(answerProfile.Reasoning),
 		answerBalanced:  balancedOverhead(answerProfile.Reasoning),
+		answerMinimal:   minimalOverhead(answerProfile.Reasoning),
 		answerMaxOutput: answerProfile.Limits.MaxOutput,
 		answerBound:     streamBound(callTimeout),
 		turnMaxTokens:   cfg.TurnMaxTokens,
@@ -507,6 +511,21 @@ func balancedOverhead(r llmwire.Reasoning) int {
 	return llmwire.DefaultReasoningOverhead
 }
 
+// minimalOverhead is the allowance llmwire adds for ReasoningMinimal() on a
+// model that cannot stop thinking: its lowest level's. -1 on any other model:
+// there Minimal switches thinking off, and an answer a person reads is not
+// worth that (mimo-v2.6-flash gets one-step arithmetic wrong without it).
+// Mirrored like noKnobOverhead.
+func minimalOverhead(r llmwire.Reasoning) int {
+	if !r.Supported || r.CanBeDisabled || len(r.EffortValues) == 0 {
+		return -1
+	}
+	if n, ok := r.Overhead[r.EffortValues[0]]; ok {
+		return n
+	}
+	return llmwire.DefaultReasoningOverhead
+}
+
 // noKnobCap is the wire cap of an answer-lane call of budget answer that
 // sends no reasoning knob.
 func (c *Client) noKnobCap(answer int) int { return c.planCap(answer, c.answerNoKnob) }
@@ -539,7 +558,7 @@ func requireLane(reg *llmwire.Registry, variable, model string, needs llmwire.Ne
 
 // requireLevel refuses an answer reasoning level the answer model's profile
 // does not list, naming the levels it does. Empty is unpinned (no knob, or
-// Balanced, which llmwire resolves from the profile) and always fits.
+// Balanced or Minimal, which llmwire resolves from the profile) and always fits.
 func requireLevel(p *llmwire.Profile, level string) error {
 	if level == "" || p.Reasoning.Accepts(level) {
 		return nil
@@ -589,8 +608,9 @@ func (c *Client) request(msgs []Message, o callOptions) llmwire.ChatRequest {
 	// read by a person and runs at the level the deployment pinned, else at
 	// the model's own default (no knob) — unless the no-knob cap would not
 	// stream inside the call timeout (Config.Timeout) and Balanced's cap is
-	// shorter: then Balanced. A model Balanced would not shorten keeps its
-	// default; at config.DefaultLLMTimeout ask's
+	// shorter: then Balanced, or Minimal where Balanced's cap would not stream
+	// in time either and Minimal's does. A model Balanced would not shorten
+	// keeps its default; at config.DefaultLLMTimeout ask's
 	// TestAnswerCap_fitsTheDefaultTimeoutOnEveryModel catches one that does
 	// not fit.
 	switch {
@@ -601,6 +621,10 @@ func (c *Client) request(msgs []Message, o callOptions) llmwire.ChatRequest {
 	case o.lane == LaneAnswer && c.noKnobCap(o.maxTokens) > c.answerBound &&
 		c.planCap(o.maxTokens, c.answerBalanced) < c.noKnobCap(o.maxTokens):
 		req.Reasoning = llmwire.ReasoningBalanced()
+		if c.planCap(o.maxTokens, c.answerBalanced) > c.answerBound && c.answerMinimal >= 0 &&
+			c.planCap(o.maxTokens, c.answerMinimal) <= c.answerBound {
+			req.Reasoning = llmwire.ReasoningMinimal()
+		}
 	}
 	// A pinned level was checked against the profile at boot, so it keeps
 	// llmwire's strict validation; only the soft knobs may be demoted.

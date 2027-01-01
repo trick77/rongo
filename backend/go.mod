@@ -8,7 +8,7 @@ require (
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/trick77/ship/kit v0.28.4
 	github.com/trick77/ship/kit/auth v0.4.10
-	github.com/trick77/toolkit v0.22.2
+	github.com/trick77/toolkit v0.23.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	golang.org/x/mod v0.44.0
